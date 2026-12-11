@@ -13,6 +13,9 @@ pub const TOKEN: &str = "s3cret-token";
 /// A running driver.
 pub struct Driver {
     pub addr: SocketAddr,
+    /// The address for secure WebSocket, if the driver serves it.
+    #[cfg(feature = "tls")]
+    pub tls_addr: Option<SocketAddr>,
     pub handle: IntegrationHandle,
     shutdown: oneshot::Sender<()>,
     run: JoinHandle<Result<(), Error>>,
@@ -34,6 +37,8 @@ impl Driver {
             .mdns(false);
         let integration = configure(builder).bind().await.unwrap();
         let addr = integration.local_addr();
+        #[cfg(feature = "tls")]
+        let tls_addr = integration.tls_local_addr();
         let handle = integration.handle();
         let (shutdown, stop) = oneshot::channel::<()>();
         let run = tokio::spawn(integration.run_until(async {
@@ -41,6 +46,8 @@ impl Driver {
         }));
         Self {
             addr,
+            #[cfg(feature = "tls")]
+            tls_addr,
             handle,
             shutdown,
             run,

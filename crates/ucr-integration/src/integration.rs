@@ -20,7 +20,7 @@ use crate::entity::{MediaPlayer, VoiceAssistant};
 use crate::env::Environment;
 use crate::media::MediaBrowser;
 use crate::setup::{self, ErasedFlow, SetupFlow};
-use crate::transport::{self, Config};
+use crate::transport::{self, Config, Listener, Security};
 use crate::voice::VoiceHandler;
 use crate::{DeviceState, DriverMetadata, Error, MessageTracing};
 
@@ -49,8 +49,11 @@ const DEFAULT_PORT: u16 = 9090;
 /// # }
 /// ```
 pub struct Integration {
-    listener: TcpListener,
+    listeners: Vec<Listener>,
     local_addr: SocketAddr,
+    /// The address of the listener for secure WebSocket.
+    #[cfg(feature = "tls")]
+    tls_local_addr: Option<SocketAddr>,
     config: Arc<Config>,
     command_timeout: Duration,
     commands: mpsc::Sender<Command>,
@@ -68,6 +71,7 @@ pub struct Integration {
 #[cfg(feature = "mdns")]
 struct Advertise {
     metadata: Arc<DriverMetadata>,
+    secure: crate::mdns::Secure,
     hostname: Option<String>,
 }
 
@@ -77,6 +81,10 @@ impl Integration {
         IntegrationBuilder {
             metadata,
             listen: None,
+            #[cfg(feature = "tls")]
+            tls: None,
+            #[cfg(feature = "tls")]
+            tls_only: false,
             tracing: None,
             mdns: None,
             setup: None,
@@ -102,8 +110,18 @@ impl Integration {
 
     /// The address the driver listens on. If it was configured with port 0, this is the port the
     /// operating system chose.
+    ///
+    /// A driver that serves secure WebSocket only (`listen_tls_only` of the builder, feature
+    /// `tls`) listens on this address for it.
     pub fn local_addr(&self) -> SocketAddr {
         self.local_addr
+    }
+
+    /// The address the driver listens on for secure WebSocket, or `None` if it does not serve
+    /// it. If it was configured with port 0, this is the port the operating system chose.
+    #[cfg(feature = "tls")]
+    pub fn tls_local_addr(&self) -> Option<SocketAddr> {
+        self.tls_local_addr
     }
 
     /// Serves Remotes until the task is cancelled.
@@ -151,10 +169,11 @@ impl Integration {
         let advertisement = self.advertise.and_then(|advertise| {
             let token = self.config.token.is_some();
             let hostname = advertise.hostname.as_deref();
-            crate::mdns::publish(&advertise.metadata, self.local_addr.port(), token, hostname)
+            let port = self.local_addr.port();
+            crate::mdns::publish(&advertise.metadata, port, advertise.secure, token, hostname)
         });
         let mut server = tokio::spawn(transport::serve(
-            self.listener,
+            self.listeners,
             self.config,
             self.commands,
             stop.clone(),
@@ -206,6 +225,10 @@ pub struct IntegrationBuilder {
     metadata: DriverMetadata,
     // `None`: the environment decides, or else the default.
     listen: Option<SocketAddr>,
+    #[cfg(feature = "tls")]
+    tls: Option<(SocketAddr, crate::TlsConfig)>,
+    #[cfg(feature = "tls")]
+    tls_only: bool,
     tracing: Option<MessageTracing>,
     mdns: Option<bool>,
     setup: Option<ErasedFlow>,
@@ -222,6 +245,40 @@ impl IntegrationBuilder {
     #[must_use]
     pub fn listen(mut self, addr: impl Into<SocketAddr>) -> Self {
         self.listen = Some(addr.into());
+        self
+    }
+
+    /// Serves secure WebSocket (`wss`) on `addr`, next to plain WebSocket on the address of
+    /// [`listen`](Self::listen). Port 0 lets the operating system choose a free port, see
+    /// [`Integration::tls_local_addr`].
+    ///
+    /// The mDNS advertisement names the secure port, so a Remote that finds the driver can
+    /// use it. The Remote has to trust the certificate. See [`TlsConfig`](crate::TlsConfig)
+    /// for an example.
+    #[cfg(feature = "tls")]
+    #[must_use]
+    pub fn listen_tls(
+        mut self,
+        addr: impl Into<SocketAddr>,
+        tls: impl Into<crate::TlsConfig>,
+    ) -> Self {
+        self.tls = Some((addr.into(), tls.into()));
+        self.tls_only = false;
+        self
+    }
+
+    /// Serves secure WebSocket (`wss`) on `addr` and no plain WebSocket at all: the address of
+    /// [`listen`](Self::listen) and the environment variables for it are not used. See
+    /// [`listen_tls`](Self::listen_tls).
+    #[cfg(feature = "tls")]
+    #[must_use]
+    pub fn listen_tls_only(
+        mut self,
+        addr: impl Into<SocketAddr>,
+        tls: impl Into<crate::TlsConfig>,
+    ) -> Self {
+        self.tls = Some((addr.into(), tls.into()));
+        self.tls_only = true;
         self
     }
 
@@ -331,7 +388,7 @@ impl IntegrationBuilder {
     ///
     /// # Errors
     ///
-    /// [`Error::Bind`] if the address cannot be listened on, [`Error::InvalidEnvironment`] if
+    /// [`Error::Bind`] if an address cannot be listened on, [`Error::InvalidEnvironment`] if
     /// one of the variables has a value that cannot be used.
     pub async fn bind(self) -> Result<Integration, Error> {
         let environment = Environment::of_process()?;
@@ -354,9 +411,31 @@ impl IntegrationBuilder {
     async fn bind_in(mut self, environment: Environment) -> Result<Integration, Error> {
         let (addr, tracing, mdns) = self.resolve(&environment);
         self.config.tracing = tracing;
-        let bind = |source| Error::Bind { addr, source };
-        let listener = TcpListener::bind(addr).await.map_err(bind)?;
-        let local_addr = listener.local_addr().map_err(bind)?;
+        let mut listeners = Vec::with_capacity(2);
+        #[cfg(feature = "tls")]
+        let tls_local_addr = match self.tls {
+            Some((addr, tls)) => {
+                let (socket, bound) = listen(addr).await?;
+                let security = Security::Tls(tls.acceptor);
+                listeners.push(Listener { socket, security });
+                Some(bound)
+            }
+            None => None,
+        };
+        // The address of the secure listener if it is the only one.
+        #[cfg(feature = "tls")]
+        let secure_only = tls_local_addr.filter(|_| self.tls_only);
+        #[cfg(not(feature = "tls"))]
+        let secure_only = None;
+        let local_addr = match secure_only {
+            Some(secure) => secure,
+            None => {
+                let (socket, bound) = listen(addr).await?;
+                let security = Security::Plain;
+                listeners.push(Listener { socket, security });
+                bound
+            }
+        };
 
         let (commands, commands_rx) = mpsc::channel(COMMAND_QUEUE);
         let metadata = Arc::new(self.metadata);
@@ -376,13 +455,23 @@ impl IntegrationBuilder {
         #[cfg(feature = "mdns")]
         let advertise = mdns.then_some(Advertise {
             metadata,
+            #[cfg(feature = "tls")]
+            secure: match (tls_local_addr, secure_only) {
+                (_, Some(_)) => crate::mdns::Secure::Only,
+                (Some(addr), None) => crate::mdns::Secure::Port(addr.port()),
+                (None, None) => crate::mdns::Secure::No,
+            },
+            #[cfg(not(feature = "tls"))]
+            secure: crate::mdns::Secure::No,
             hostname: environment.mdns_hostname,
         });
         #[cfg(not(feature = "mdns"))]
         let _ = mdns;
         Ok(Integration {
-            listener,
+            listeners,
             local_addr,
+            #[cfg(feature = "tls")]
+            tls_local_addr,
             config: Arc::new(self.config),
             command_timeout: self.command_timeout,
             commands,
@@ -393,6 +482,14 @@ impl IntegrationBuilder {
             advertise,
         })
     }
+}
+
+/// Listens on `addr`. Returns the socket and the address it is bound to.
+async fn listen(addr: SocketAddr) -> Result<(TcpListener, SocketAddr), Error> {
+    let bind = |source| Error::Bind { addr, source };
+    let socket = TcpListener::bind(addr).await.map_err(bind)?;
+    let bound = socket.local_addr().map_err(bind)?;
+    Ok((socket, bound))
 }
 
 /// Completes when the process is asked to end.

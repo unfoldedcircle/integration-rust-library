@@ -14,6 +14,7 @@ mod remote;
 mod select;
 mod sensor;
 mod switch;
+pub mod ui;
 mod voice_assistant;
 pub(crate) mod worker;
 
@@ -84,6 +85,12 @@ pub trait EntityKind: sealed::Sealed + Send + Sync + 'static {
 
     #[doc(hidden)]
     fn attributes(update: Self::Update) -> Map<String, Value>;
+
+    /// Checks what the kind can check of a definition. The error names the problem.
+    #[doc(hidden)]
+    fn validate(_features: &[String], _options: &Map<String, Value>) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// The command handler of an entity that has no commands, such as a [`Sensor`].

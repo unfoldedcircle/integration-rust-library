@@ -1,9 +1,12 @@
 //! The WebSocket server: accepts Remotes and runs one task per connection.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use futures_util::future::join_all;
 use futures_util::{SinkExt, StreamExt};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
@@ -27,7 +30,7 @@ use crate::protocol::{self, ParseError, trace};
 const AUTH_HEADER: &str = "auth-token";
 /// WebSocket close code "going away".
 const CLOSE_AWAY: u16 = 1001;
-/// How long a Remote has to complete the WebSocket handshake.
+/// How long a Remote has to complete the TLS handshake, and then the WebSocket handshake.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long writing one message may take.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -47,27 +50,65 @@ pub(crate) struct Config {
     pub(crate) tracing: MessageTracing,
 }
 
-/// Accepts connections until `shutdown` is cancelled, then closes them.
+/// A socket Remotes connect to.
+pub(crate) struct Listener {
+    pub(crate) socket: TcpListener,
+    pub(crate) security: Security,
+}
+
+/// What the connections of a listener speak below WebSocket.
+#[derive(Clone)]
+pub(crate) enum Security {
+    /// Nothing: plain WebSocket.
+    Plain,
+    /// TLS: secure WebSocket.
+    #[cfg(feature = "tls")]
+    Tls(tokio_rustls::TlsAcceptor),
+}
+
+/// Accepts connections on all listeners until `shutdown` is cancelled, then closes them.
 pub(crate) async fn serve(
-    listener: TcpListener,
+    listeners: Vec<Listener>,
+    config: Arc<Config>,
+    commands: mpsc::Sender<Command>,
+    shutdown: CancellationToken,
+) {
+    // The listeners number their connections together.
+    let last_conn = Arc::new(AtomicU64::new(0));
+    let accepting = listeners.into_iter().map(|listener| {
+        accept(
+            listener,
+            last_conn.clone(),
+            config.clone(),
+            commands.clone(),
+            shutdown.clone(),
+        )
+    });
+    join_all(accepting).await;
+}
+
+/// Accepts the connections of one listener until `shutdown` is cancelled, then closes them.
+async fn accept(
+    listener: Listener,
+    last_conn: Arc<AtomicU64>,
     config: Arc<Config>,
     commands: mpsc::Sender<Command>,
     shutdown: CancellationToken,
 ) {
     let mut connections = JoinSet::new();
-    let mut next_conn: ConnId = 0;
     loop {
         tokio::select! {
             () = shutdown.cancelled() => break,
             // Forget connection tasks that have ended.
             Some(_) = connections.join_next() => {}
-            accepted = listener.accept() => match accepted {
+            accepted = listener.socket.accept() => match accepted {
                 Ok((stream, peer)) => {
-                    next_conn += 1;
-                    let span = info_span!("conn", id = next_conn, %peer);
-                    let task = connection(
-                        next_conn,
+                    let conn: ConnId = last_conn.fetch_add(1, Ordering::Relaxed) + 1;
+                    let span = info_span!("conn", id = conn, %peer);
+                    let task = secure(
+                        conn,
                         stream,
+                        listener.security.clone(),
                         config.clone(),
                         commands.clone(),
                         shutdown.clone(),
@@ -90,14 +131,38 @@ pub(crate) async fn serve(
     }
 }
 
-/// Serves one Remote until its connection ends.
-async fn connection(
+/// Does the TLS handshake of a connection that needs one, then serves the Remote.
+async fn secure(
     conn: ConnId,
     stream: TcpStream,
+    security: Security,
     config: Arc<Config>,
     commands: mpsc::Sender<Command>,
     shutdown: CancellationToken,
 ) {
+    match security {
+        Security::Plain => connection(conn, stream, config, commands, shutdown).await,
+        #[cfg(feature = "tls")]
+        Security::Tls(acceptor) => {
+            match timeout(HANDSHAKE_TIMEOUT, acceptor.accept(stream)).await {
+                Ok(Ok(stream)) => connection(conn, stream, config, commands, shutdown).await,
+                Ok(Err(error)) => info!(%error, "connection rejected: TLS handshake failed"),
+                Err(_) => info!("connection rejected: TLS handshake not completed in time"),
+            }
+        }
+    }
+}
+
+/// Serves one Remote until its connection ends.
+async fn connection<S>(
+    conn: ConnId,
+    stream: S,
+    config: Arc<Config>,
+    commands: mpsc::Sender<Command>,
+    shutdown: CancellationToken,
+) where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
     let Some((mut ws, header_auth)) = handshake(stream, &config).await else {
         return;
     };
@@ -222,10 +287,10 @@ async fn connection(
 
 /// Upgrades the connection to WebSocket. With a token configured, a token in the request must
 /// match; the returned flag tells whether one did.
-async fn handshake(
-    stream: TcpStream,
-    config: &Config,
-) -> Option<(WebSocketStream<TcpStream>, bool)> {
+async fn handshake<S>(stream: S, config: &Config) -> Option<(WebSocketStream<S>, bool)>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
     let mut header_auth = false;
     let check_token = |request: &Request, response: Response| {
         let given = request.headers().get(AUTH_HEADER);
@@ -261,7 +326,10 @@ async fn handshake(
 }
 
 /// Writes a message. Returns whether the connection is still usable.
-async fn write(ws: &mut WebSocketStream<TcpStream>, message: Message) -> bool {
+async fn write<S>(ws: &mut WebSocketStream<S>, message: Message) -> bool
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
     match timeout(WRITE_TIMEOUT, ws.send(message)).await {
         Ok(Ok(())) => true,
         Ok(Err(error)) => {
