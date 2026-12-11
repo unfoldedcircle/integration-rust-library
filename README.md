@@ -10,10 +10,11 @@ driver, sets it up, subscribes to its entities and sends them commands. The libr
 ⚠️ The library is under development and not ready for use yet. What exists so far:
 
 - `ucr-integration`: the WebSocket server, authentication, driver metadata and device state; entities with typed
-  commands and state updates (switch, button, and every other entity type in an untyped form); message tracing.
+  commands and state updates (switch, button, and every other entity type in an untyped form); devices that group
+  entities, with their connection state and a signal for when a Remote uses them; message tracing.
 - `ucr-integration-testing`: a simulated Remote for testing a driver without a device.
 
-Devices, the remaining typed entities, setup flows, voice assistant audio streaming, the configuration store and mDNS
+The remaining typed entities, setup flows, voice assistant audio streaming, the configuration store and mDNS
 advertisement follow.
 
 ## Example
