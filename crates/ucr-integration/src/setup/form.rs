@@ -1,0 +1,497 @@
+//! The pages a setup flow shows to the user.
+
+use uc_api::model::settings as wire;
+
+use crate::Text;
+
+/// A page with fields for the user to fill in.
+///
+/// ```
+/// use ucr_integration::setup::{Field, Form};
+///
+/// let form = Form::new("Connect to the hub")
+///     .field(Field::label("info", "Note", "The hub must be in pairing mode."))
+///     .field(Field::text("address", "IP address").pattern(r"^[0-9.]+$"))
+///     .field(Field::number("port", "Port", 8080).min(1).max(65535))
+///     .field(Field::password("pin", "PIN"))
+///     .field(Field::checkbox("tls", "Use TLS", true))
+///     .field(Field::dropdown("room", "Room", [("living", "Living room"), ("kitchen", "Kitchen")]));
+/// ```
+///
+/// The user's values come back as [`InputValues`](super::InputValues), by the id of the field.
+#[derive(Debug, Clone)]
+pub struct Form {
+    title: Text,
+    fields: Vec<wire::Setting>,
+}
+
+impl Form {
+    /// A page with a title and no fields yet.
+    pub fn new(title: impl Into<Text>) -> Self {
+        Self {
+            title: title.into(),
+            fields: Vec::new(),
+        }
+    }
+
+    /// Adds a field below the ones added before.
+    #[must_use]
+    pub fn field(mut self, field: impl Into<Field>) -> Self {
+        self.fields.push(field.into().0);
+        self
+    }
+
+    /// The page with a text at its top, for a Remote that cannot show an error with a page.
+    pub(crate) fn with_message(mut self, message: Text) -> Self {
+        let field = Field::label("ucr_setup_message", "⚠", message);
+        self.fields.insert(0, field.0);
+        self
+    }
+
+    pub(crate) fn to_wire(&self) -> wire::SettingsPage {
+        wire::SettingsPage {
+            title: self.title.to_map(),
+            settings: self.fields.clone(),
+        }
+    }
+}
+
+/// A field of a [`Form`]. Created by the functions of this type, one per kind of field.
+///
+/// Every field has an id, by which the flow reads the user's value, and a label shown next to
+/// it.
+#[derive(Debug, Clone)]
+pub struct Field(wire::Setting);
+
+impl Field {
+    fn new(id: impl Into<String>, label: impl Into<Text>, field: wire::Field) -> Self {
+        Self(wire::Setting {
+            id: id.into(),
+            label: label.into().to_map(),
+            field,
+        })
+    }
+
+    /// A single line of text.
+    pub fn text(id: impl Into<String>, label: impl Into<Text>) -> TextField {
+        TextField::new(id, label, TextKind::Text)
+    }
+
+    /// A single line of text that is not shown while it is typed.
+    pub fn password(id: impl Into<String>, label: impl Into<Text>) -> TextField {
+        TextField::new(id, label, TextKind::Password)
+    }
+
+    /// Several lines of text.
+    pub fn textarea(id: impl Into<String>, label: impl Into<Text>) -> TextField {
+        TextField::new(id, label, TextKind::Textarea)
+    }
+
+    /// A number, with the value it has at first.
+    pub fn number(
+        id: impl Into<String>,
+        label: impl Into<Text>,
+        value: impl Into<f64>,
+    ) -> NumberField {
+        NumberField {
+            id: id.into(),
+            label: label.into(),
+            value: value.into(),
+            min: None,
+            max: None,
+            steps: None,
+            decimals: None,
+            unit: None,
+        }
+    }
+
+    /// A checkbox, checked or not at first. Its value is `true` or `false`, see
+    /// [`InputValues::checked`](super::InputValues::checked).
+    pub fn checkbox(id: impl Into<String>, label: impl Into<Text>, checked: bool) -> Field {
+        let checkbox = wire::Checkbox { value: checked };
+        Self::new(id, label, wire::Field::Checkbox(checkbox))
+    }
+
+    /// A choice of one item. Each item has an id, which is the value of the field, and a label.
+    pub fn dropdown<I, L>(
+        id: impl Into<String>,
+        label: impl Into<Text>,
+        items: impl IntoIterator<Item = (I, L)>,
+    ) -> DropdownField
+    where
+        I: Into<String>,
+        L: Into<Text>,
+    {
+        let item = |(id, label): (I, L)| wire::DropdownItem {
+            id: id.into(),
+            label: label.into().to_map(),
+        };
+        DropdownField {
+            id: id.into(),
+            label: label.into(),
+            items: items.into_iter().map(item).collect(),
+            selected: None,
+        }
+    }
+
+    /// A text for the user to read. It has no value.
+    pub fn label(id: impl Into<String>, label: impl Into<Text>, text: impl Into<Text>) -> Field {
+        let text = wire::Label {
+            value: text.into().to_map(),
+        };
+        Self::new(id, label, wire::Field::Label(text))
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum TextKind {
+    Text,
+    Password,
+    Textarea,
+}
+
+/// A text, password or textarea field. Created by [`Field::text`], [`Field::password`] and
+/// [`Field::textarea`].
+#[derive(Debug, Clone)]
+pub struct TextField {
+    id: String,
+    label: Text,
+    kind: TextKind,
+    value: Option<String>,
+    pattern: Option<String>,
+}
+
+impl TextField {
+    fn new(id: impl Into<String>, label: impl Into<Text>, kind: TextKind) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            kind,
+            value: None,
+            pattern: None,
+        }
+    }
+
+    /// Sets the text the field has at first.
+    #[must_use]
+    pub fn value(mut self, value: impl Into<String>) -> Self {
+        self.value = Some(value.into());
+        self
+    }
+
+    /// Sets a regular expression the text has to match before the user can submit the page.
+    /// A textarea has no pattern; it is ignored there.
+    #[must_use]
+    pub fn pattern(mut self, regex: impl Into<String>) -> Self {
+        self.pattern = Some(regex.into());
+        self
+    }
+}
+
+impl From<TextField> for Field {
+    fn from(field: TextField) -> Self {
+        let (value, regex) = (field.value, field.pattern);
+        let wire = match field.kind {
+            TextKind::Text => wire::Field::Text(wire::Text { value, regex }),
+            TextKind::Password => wire::Field::Password(wire::Password { value, regex }),
+            TextKind::Textarea => wire::Field::Textarea(wire::Textarea { value }),
+        };
+        Field::new(field.id, field.label, wire)
+    }
+}
+
+/// A number field. Created by [`Field::number`].
+#[derive(Debug, Clone)]
+pub struct NumberField {
+    id: String,
+    label: Text,
+    value: f64,
+    min: Option<f64>,
+    max: Option<f64>,
+    steps: Option<i32>,
+    decimals: Option<u8>,
+    unit: Option<Text>,
+}
+
+impl NumberField {
+    /// Sets the smallest value the user can enter.
+    #[must_use]
+    pub fn min(mut self, min: impl Into<f64>) -> Self {
+        self.min = Some(min.into());
+        self
+    }
+
+    /// Sets the largest value the user can enter.
+    #[must_use]
+    pub fn max(mut self, max: impl Into<f64>) -> Self {
+        self.max = Some(max.into());
+        self
+    }
+
+    /// Sets by how much the value changes with one step of the input control.
+    #[must_use]
+    pub fn steps(mut self, steps: i32) -> Self {
+        self.steps = Some(steps);
+        self
+    }
+
+    /// Sets how many decimal places the user can enter. Without it the number is whole.
+    #[must_use]
+    pub fn decimals(mut self, decimals: u8) -> Self {
+        self.decimals = Some(decimals);
+        self
+    }
+
+    /// Sets the unit shown next to the number, for example `ms`.
+    #[must_use]
+    pub fn unit(mut self, unit: impl Into<Text>) -> Self {
+        self.unit = Some(unit.into());
+        self
+    }
+}
+
+impl From<NumberField> for Field {
+    fn from(field: NumberField) -> Self {
+        // A number without decimal places is sent as an integer.
+        let whole = field.decimals.unwrap_or(0) == 0;
+        let number = |value: f64| {
+            if whole {
+                wire::IntOrFloat::Int(value.round() as i32)
+            } else {
+                wire::IntOrFloat::Float(value as f32)
+            }
+        };
+        let wire = wire::Number {
+            value: number(field.value),
+            min: field.min.map(number),
+            max: field.max.map(number),
+            steps: field.steps,
+            decimals: field.decimals,
+            unit: field.unit.map(|unit| unit.to_map()),
+        };
+        Field::new(field.id, field.label, wire::Field::Number(wire))
+    }
+}
+
+/// A dropdown field. Created by [`Field::dropdown`].
+#[derive(Debug, Clone)]
+pub struct DropdownField {
+    id: String,
+    label: Text,
+    items: Vec<wire::DropdownItem>,
+    selected: Option<String>,
+}
+
+impl DropdownField {
+    /// Sets the item that is selected at first, by its id. Without it the first item is.
+    #[must_use]
+    pub fn selected(mut self, id: impl Into<String>) -> Self {
+        self.selected = Some(id.into());
+        self
+    }
+}
+
+impl From<DropdownField> for Field {
+    fn from(field: DropdownField) -> Self {
+        let wire = wire::Dropdown {
+            value: field.selected,
+            items: field.items,
+        };
+        Field::new(field.id, field.label, wire::Field::Dropdown(wire))
+    }
+}
+
+/// A page that asks the user to do something and confirm it, for example to press a button on
+/// a device.
+///
+/// ```
+/// use ucr_integration::setup::Confirmation;
+///
+/// let confirmation = Confirmation::new("Pairing")
+///     .message("Press the button on the hub, then continue.")
+///     .footer("The button is on the back.");
+/// ```
+#[derive(Debug, Clone)]
+pub struct Confirmation {
+    title: Text,
+    message: Option<Text>,
+    image: Option<String>,
+    footer: Option<Text>,
+}
+
+impl Confirmation {
+    /// A confirmation page with a title.
+    pub fn new(title: impl Into<Text>) -> Self {
+        Self {
+            title: title.into(),
+            message: None,
+            image: None,
+            footer: None,
+        }
+    }
+
+    /// Sets the text below the title. Markdown is supported.
+    #[must_use]
+    pub fn message(mut self, message: impl Into<Text>) -> Self {
+        self.message = Some(message.into());
+        self
+    }
+
+    /// Sets an image shown below the message: a PNG or JPEG, base64 encoded, at most 32768
+    /// characters.
+    #[must_use]
+    pub fn image(mut self, base64: impl Into<String>) -> Self {
+        self.image = Some(base64.into());
+        self
+    }
+
+    /// Sets the text below the message and the image. Markdown is supported.
+    #[must_use]
+    pub fn footer(mut self, footer: impl Into<Text>) -> Self {
+        self.footer = Some(footer.into());
+        self
+    }
+
+    pub(crate) fn to_wire(&self) -> wire::ConfirmationPage {
+        wire::ConfirmationPage {
+            title: self.title.to_map(),
+            message1: self.message.as_ref().map(Text::to_map),
+            image: self.image.clone(),
+            message2: self.footer.as_ref().map(Text::to_map),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    fn field(field: impl Into<Field>) -> Value {
+        serde_json::to_value(field.into().0).unwrap()
+    }
+
+    #[test]
+    fn text_fields() {
+        assert_eq!(
+            field(Field::text("address", "IP address")),
+            json!({ "id": "address", "label": { "en": "IP address" }, "field": { "text": {} } })
+        );
+        assert_eq!(
+            field(
+                Field::text("address", "IP")
+                    .value("10.0.0.5")
+                    .pattern("^[0-9.]+$")
+            )["field"],
+            json!({ "text": { "value": "10.0.0.5", "regex": "^[0-9.]+$" } })
+        );
+        assert_eq!(
+            field(Field::password("pin", "PIN").pattern("^[0-9]{4}$"))["field"],
+            json!({ "password": { "regex": "^[0-9]{4}$" } })
+        );
+        assert_eq!(
+            field(
+                Field::textarea("notes", "Notes")
+                    .value("a\nb")
+                    .pattern("ignored")
+            )["field"],
+            json!({ "textarea": { "value": "a\nb" } })
+        );
+    }
+
+    #[test]
+    fn number_fields() {
+        assert_eq!(
+            field(Field::number("port", "Port", 8080))["field"],
+            json!({ "number": { "value": 8080 } })
+        );
+        let delay = Field::number("delay", "Delay", 2.5)
+            .min(0)
+            .max(10)
+            .steps(1)
+            .decimals(1)
+            .unit(Text::en("s").with("de", "Sek."));
+        assert_eq!(
+            field(delay)["field"],
+            json!({ "number": {
+                "value": 2.5, "min": 0.0, "max": 10.0, "steps": 1, "decimals": 1,
+                "unit": { "en": "s", "de": "Sek." }
+            } })
+        );
+    }
+
+    #[test]
+    fn checkbox_dropdown_and_label() {
+        assert_eq!(
+            field(Field::checkbox("tls", "Use TLS", true))["field"],
+            json!({ "checkbox": { "value": true } })
+        );
+        let rooms = [("living", "Living room"), ("kitchen", "Kitchen")];
+        assert_eq!(
+            field(Field::dropdown("room", "Room", rooms).selected("kitchen"))["field"],
+            json!({ "dropdown": {
+                "value": "kitchen",
+                "items": [
+                    { "id": "living", "label": { "en": "Living room" } },
+                    { "id": "kitchen", "label": { "en": "Kitchen" } }
+                ]
+            } })
+        );
+        assert_eq!(
+            field(Field::dropdown("room", "Room", rooms))["field"]["dropdown"]["value"],
+            Value::Null
+        );
+        assert_eq!(
+            field(Field::label("info", "Note", "Read this."))["field"],
+            json!({ "label": { "value": { "en": "Read this." } } })
+        );
+    }
+
+    #[test]
+    fn a_form_is_a_settings_page() {
+        let form = Form::new("Settings")
+            .field(Field::text("a", "A"))
+            .field(Field::checkbox("b", "B", false));
+        let page = serde_json::to_value(form.to_wire()).unwrap();
+        assert_eq!(page["title"], json!({ "en": "Settings" }));
+        let ids: Vec<_> = page["settings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| &s["id"])
+            .collect();
+        assert_eq!(ids, ["a", "b"]);
+
+        // The message for a Remote that cannot show an error comes first.
+        let page = serde_json::to_value(form.with_message("Wrong PIN".into()).to_wire()).unwrap();
+        assert_eq!(
+            page["settings"][0]["field"],
+            json!({ "label": { "value": { "en": "Wrong PIN" } } })
+        );
+        assert_eq!(page["settings"].as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn a_confirmation_page() {
+        let page = Confirmation::new("Pairing").to_wire();
+        assert_eq!(
+            serde_json::to_value(page).unwrap(),
+            json!({ "title": { "en": "Pairing" } })
+        );
+        let page = Confirmation::new("Pairing")
+            .message("Press the button.")
+            .image("aGVsbG8=")
+            .footer("It is on the back.")
+            .to_wire();
+        assert_eq!(
+            serde_json::to_value(page).unwrap(),
+            json!({
+                "title": { "en": "Pairing" },
+                "message1": { "en": "Press the button." },
+                "image": "aGVsbG8=",
+                "message2": { "en": "It is on the back." }
+            })
+        );
+    }
+}

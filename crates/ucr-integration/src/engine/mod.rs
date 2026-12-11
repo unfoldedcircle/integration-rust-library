@@ -21,6 +21,7 @@ use crate::entity::CommandError;
 use crate::entity::worker::Job;
 use crate::protocol::entity::EntityDef;
 use crate::protocol::outgoing;
+use crate::setup::{self, ErasedFlow, FlowLink};
 
 /// How many commands may wait for the engine. Senders wait when the queue is full.
 pub(crate) const COMMAND_QUEUE: usize = 256;
@@ -152,13 +153,17 @@ impl Workers {
 
 /// Runs the engine until `shutdown` is cancelled.
 ///
-/// `sender` is the engine's own queue, for the timers it starts.
+/// `sender` is the engine's own queue, for the timers and setup flows it starts. `flow` is the
+/// setup flow of the driver, if it has one.
 pub(crate) async fn run(
     mut core: Core,
     mut commands: mpsc::Receiver<Command>,
     sender: mpsc::WeakSender<Command>,
+    flow: Option<ErasedFlow>,
     shutdown: CancellationToken,
 ) {
+    // The setup flow that is running.
+    let mut setup: Option<FlowLink> = None;
     let mut links = Links::default();
     let mut workers = Workers::default();
     // Where the driver reads whether a device is wanted, by device id.
@@ -229,8 +234,15 @@ pub(crate) async fn run(
                 effects
             }
             Command::Input(input) => {
-                if let Input::Disconnected { conn } = input {
-                    links.0.remove(&conn);
+                match &input {
+                    Input::Disconnected { conn } => {
+                        links.0.remove(conn);
+                    }
+                    // The flow has returned.
+                    Input::SetupFinished { setup: id, .. } => {
+                        setup.take_if(|link| link.setup == *id);
+                    }
+                    _ => {}
                 }
                 core.handle(input)
             }
@@ -253,6 +265,23 @@ pub(crate) async fn run(
                             let _ = sender.send(timeout).await;
                         }
                     });
+                }
+                Effect::StartSetup { setup: id, request } => {
+                    if let (Some(flow), Some(engine)) = (&flow, sender.upgrade()) {
+                        setup = Some(setup::spawn(flow, id, request, engine));
+                    }
+                }
+                Effect::SetupReply { setup: id, data } => {
+                    if let Some(link) = setup.as_ref().filter(|link| link.setup == id) {
+                        // The core accepts one answer per page, so there is room for it.
+                        let _ = link.replies.try_send(data);
+                    }
+                }
+                Effect::AbortSetup { setup: id } => {
+                    // Dropping the link fails the questions of the flow.
+                    if let Some(link) = setup.take_if(|link| link.setup == id) {
+                        link.aborted.cancel();
+                    }
                 }
                 Effect::Wanted {
                     device,

@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::setup::Form;
 use crate::{Error, Text};
 
 /// What the driver is: its id, name, version and the other fields of `driver.json`.
@@ -184,6 +185,19 @@ impl DriverMetadata {
         self
     }
 
+    /// Sets the first page of the setup, which the Remote shows before it starts the
+    /// [`SetupFlow`](crate::setup::SetupFlow). The flow reads its values with
+    /// [`SetupContext::values`](crate::setup::SetupContext::values).
+    ///
+    /// A driver that needs no input can use a form with only label fields, for example with a
+    /// note for the user.
+    #[must_use]
+    pub fn with_setup_form(mut self, form: Form) -> Self {
+        let page = serde_json::to_value(form.to_wire()).expect("a page serializes to JSON");
+        self.extra.insert("setup_data_schema".to_owned(), page);
+        self
+    }
+
     /// Sets the port the driver listens on unless another address is configured.
     #[must_use]
     pub fn with_port(mut self, port: u16) -> Self {
@@ -309,6 +323,25 @@ mod tests {
         let mut expected: Value = serde_json::from_str(DRIVER_JSON).unwrap();
         expected.as_object_mut().unwrap().remove("port");
         assert_eq!(json, expected);
+    }
+
+    #[test]
+    fn the_setup_form_is_the_setup_data_schema() {
+        use crate::setup::{Field, Form};
+
+        let form = Form::new("Settings").field(Field::text("address", "IP address"));
+        let metadata = DriverMetadata::new("hello", "Hello", "1.0.0")
+            .unwrap()
+            .with_setup_form(form);
+        assert_eq!(
+            serde_json::to_value(&metadata).unwrap()["setup_data_schema"],
+            json!({
+                "title": { "en": "Settings" },
+                "settings": [
+                    { "id": "address", "label": { "en": "IP address" }, "field": { "text": {} } }
+                ]
+            })
+        );
     }
 
     #[test]

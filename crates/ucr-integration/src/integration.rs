@@ -16,6 +16,7 @@ use crate::engine::core::{Core, Input};
 use crate::engine::{self, COMMAND_QUEUE, Command};
 use crate::entity::worker::Lane;
 use crate::entity::{self, CommandHandler, Entity, EntityHandle, EntityKind};
+use crate::setup::{self, ErasedFlow, SetupFlow};
 use crate::transport::{self, Config};
 use crate::{DeviceState, DriverMetadata, Error, MessageTracing};
 
@@ -62,6 +63,7 @@ impl Integration {
         IntegrationBuilder {
             metadata,
             listen: None,
+            setup: None,
             command_timeout: Duration::from_secs(10),
             config: Config {
                 token: None,
@@ -165,6 +167,7 @@ impl fmt::Debug for Integration {
 pub struct IntegrationBuilder {
     metadata: DriverMetadata,
     listen: Option<SocketAddr>,
+    setup: Option<ErasedFlow>,
     command_timeout: Duration,
     config: Config,
 }
@@ -224,6 +227,33 @@ impl IntegrationBuilder {
         self
     }
 
+    /// Sets the setup flow of the driver: what happens when a user sets the driver up in a
+    /// Remote. See [`SetupFlow`].
+    ///
+    /// Without a flow a setup completes at once, which suits a driver that needs no
+    /// configuration.
+    ///
+    /// ```no_run
+    /// use ucr_integration::setup::{SetupContext, SetupError};
+    /// use ucr_integration::{DriverMetadata, Integration};
+    ///
+    /// async fn setup(ctx: SetupContext) -> Result<(), SetupError> {
+    ///     let address = ctx.values().text("address")?;
+    ///     // Connect to the device at the address, store the configuration, add the entities.
+    ///     Ok(())
+    /// }
+    ///
+    /// # async fn example(metadata: DriverMetadata) -> Result<(), ucr_integration::Error> {
+    /// let integration = Integration::builder(metadata).setup(setup).bind().await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn setup(mut self, flow: impl SetupFlow) -> Self {
+        self.setup = Some(setup::erase(flow));
+        self
+    }
+
     /// Sets how long a [`CommandHandler`] may take for one command. A command that takes
     /// longer is answered as timed out and its handler call is dropped. The default is 10
     /// seconds.
@@ -249,12 +279,16 @@ impl IntegrationBuilder {
         let local_addr = listener.local_addr().map_err(bind)?;
 
         let (commands, commands_rx) = mpsc::channel(COMMAND_QUEUE);
-        let core = Core::new(Arc::new(self.metadata), self.config.token.clone());
+        let mut core = Core::new(Arc::new(self.metadata), self.config.token.clone());
+        if self.setup.is_some() {
+            core = core.with_setup_flow();
+        }
         let stop = CancellationToken::new();
         let engine = tokio::spawn(engine::run(
             core,
             commands_rx,
             commands.downgrade(),
+            self.setup,
             stop.clone(),
         ));
         Ok(Integration {

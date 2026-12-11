@@ -7,6 +7,8 @@ use std::sync::Arc;
 use serde_json::{Map, Value};
 use tracing::{debug, info};
 use uc_api::intg::ws::{DriverRequest, R2Event, R2Request};
+use uc_api::intg::{IntegrationSetup, SetupDriver};
+use uc_api::model::intg::{IntegrationSetupError, RequireUserAction};
 use uc_api::ws::WsMessage;
 
 use crate::auth::token_matches;
@@ -14,7 +16,8 @@ use crate::device::DeviceConnection;
 use crate::entity::{CommandError, STATE, UNAVAILABLE, UNKNOWN};
 use crate::protocol::entity::{self as wire, EntityDef, EntityState};
 use crate::protocol::{Incoming, ParseError, outgoing};
-use crate::{DeviceState, DriverMetadata, Error};
+use crate::setup::{InputValues, Page, SetupError, SetupErrorKind, SetupRequest, UserData};
+use crate::{DeviceState, DriverMetadata, Error, Text};
 
 /// Identifies a connection for as long as the driver runs.
 pub(crate) type ConnId = u64;
@@ -61,6 +64,19 @@ pub(crate) enum Input {
         req_id: u32,
         result: Result<(), CommandError>,
     },
+    /// The setup flow asks the user. `invalid`: what was wrong with the last input.
+    SetupPage {
+        setup: u64,
+        page: Page,
+        invalid: Option<Text>,
+    },
+    /// The setup flow is still working.
+    SetupProgress { setup: u64 },
+    /// The setup flow returned.
+    SetupFinished {
+        setup: u64,
+        result: Result<(), SetupError>,
+    },
 }
 
 /// Something to do.
@@ -76,6 +92,12 @@ pub(crate) enum Effect {
     Dispatch(Dispatch),
     /// Tell the driver whether a device is wanted.
     Wanted { device: String, wanted: bool },
+    /// Start the setup flow for a setup.
+    StartSetup { setup: u64, request: SetupRequest },
+    /// Give the setup flow the answer of the user.
+    SetupReply { setup: u64, data: UserData },
+    /// End the setup flow: its setup was aborted.
+    AbortSetup { setup: u64 },
 }
 
 /// A command of a Remote for an entity that exists.
@@ -238,10 +260,31 @@ fn effective(
     attributes
 }
 
+/// The setup that is running.
+#[derive(Debug)]
+struct Setup {
+    /// Tells this setup from the ones before, whose flows may still send inputs.
+    id: u64,
+    /// The Remote that started it.
+    conn: ConnId,
+    /// The kind of page the user is looking at, if any.
+    waiting: Option<Waiting>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Waiting {
+    Input,
+    Confirmation,
+}
+
 /// The state of the driver.
 pub(crate) struct Core {
     metadata: Arc<DriverMetadata>,
     token: Option<String>,
+    /// Whether the driver has a setup flow.
+    has_setup_flow: bool,
+    setup: Option<Setup>,
+    last_setup_id: u64,
     device_state: DeviceState,
     // All ordered, so that effects come in a defined order.
     sessions: BTreeMap<ConnId, Session>,
@@ -254,11 +297,20 @@ impl Core {
         Self {
             metadata,
             token,
+            has_setup_flow: false,
+            setup: None,
+            last_setup_id: 0,
             device_state: DeviceState::Disconnected,
             sessions: BTreeMap::new(),
             entities: BTreeMap::new(),
             devices: BTreeMap::new(),
         }
+    }
+
+    /// Tells the core that the driver has a setup flow.
+    pub(crate) fn with_setup_flow(mut self) -> Self {
+        self.has_setup_flow = true;
+        self
     }
 
     /// Adds a device. It is disconnected and has no entities.
@@ -382,6 +434,7 @@ impl Core {
             }
             Input::Disconnected { conn } => {
                 self.sessions.remove(&conn);
+                self.abort_setup_of(conn, &mut effects);
             }
             Input::AuthTimeout { conn } => {
                 if self.sessions.get(&conn).is_some_and(|s| !s.authenticated) {
@@ -423,10 +476,210 @@ impl Core {
                 }
                 return effects;
             }
+            Input::SetupPage {
+                setup,
+                page,
+                invalid,
+            } => self.setup_page(setup, page, invalid, &mut effects),
+            Input::SetupProgress { setup } => {
+                // While a page is shown, the user is at work, not the driver.
+                if let Some(current) = self.setup.as_ref().filter(|s| s.id == setup)
+                    && current.waiting.is_none()
+                {
+                    let conn = current.conn;
+                    let message = outgoing::setup_progress();
+                    effects.push(Effect::Send { conn, message });
+                }
+                return effects;
+            }
+            Input::SetupFinished { setup, result } => {
+                self.setup_finished(setup, result, &mut effects);
+            }
         }
         // Everything but the two frequent inputs above can change whether a device is wanted.
         self.refresh_wanted(&mut effects);
         effects
+    }
+
+    /// Whether the Remote reported at least the given version of the API. A Remote that did
+    /// not report a version counts as older.
+    fn api_at_least(&self, conn: ConnId, major: u32, minor: u32) -> bool {
+        let version = self.sessions.get(&conn);
+        let version = version.and_then(|session| session.remote.api_version.as_deref());
+        let mut parts = version
+            .unwrap_or("0.0")
+            .split('.')
+            .map(|part| part.parse::<u32>());
+        match (parts.next(), parts.next()) {
+            (Some(Ok(reported_major)), Some(Ok(reported_minor))) => {
+                (reported_major, reported_minor) >= (major, minor)
+            }
+            _ => false,
+        }
+    }
+
+    /// Ends the setup of a Remote, if one is running: the user aborted it or the Remote is
+    /// gone. Nothing more is sent for it.
+    fn abort_setup_of(&mut self, conn: ConnId, effects: &mut Vec<Effect>) {
+        if let Some(setup) = self.setup.take_if(|setup| setup.conn == conn) {
+            info!(conn, "setup aborted");
+            effects.push(Effect::AbortSetup { setup: setup.id });
+        }
+    }
+
+    fn setup_request(
+        &mut self,
+        conn: ConnId,
+        id: u32,
+        request: R2Request,
+        data: Option<&Value>,
+        effects: &mut Vec<Effect>,
+    ) {
+        let send = |effects: &mut Vec<Effect>, message| {
+            effects.push(Effect::Send { conn, message });
+        };
+        if request == R2Request::SetupDriver {
+            let Some(request) = wire::data::<SetupDriver>(data) else {
+                return send(
+                    effects,
+                    outgoing::error(id, 400, "BAD_REQUEST", "invalid msg_data"),
+                );
+            };
+            if !self.has_setup_flow {
+                // Nothing to ask: the driver is set up.
+                send(effects, outgoing::ok(id));
+                return send(effects, outgoing::setup_stop(None));
+            }
+            if self.setup.as_ref().is_some_and(|setup| setup.conn != conn) {
+                let busy = outgoing::error(id, 503, "SERVICE_UNAVAILABLE", "a setup is running");
+                return send(effects, busy);
+            }
+            // The Remote starts over.
+            self.abort_setup_of(conn, effects);
+
+            self.last_setup_id += 1;
+            let setup = self.last_setup_id;
+            self.setup = Some(Setup {
+                id: setup,
+                conn,
+                waiting: None,
+            });
+            let language = self
+                .sessions
+                .get(&conn)
+                .and_then(|s| s.remote.language.clone());
+            let request = SetupRequest {
+                reconfigure: request.reconfigure.unwrap_or(false),
+                values: InputValues::new(request.setup_data),
+                language: request.language.or(language),
+            };
+            info!(conn, reconfigure = request.reconfigure, "setup started");
+            send(effects, outgoing::ok(id));
+            send(effects, outgoing::setup_progress());
+            effects.push(Effect::StartSetup { setup, request });
+        } else {
+            // `set_driver_user_data`: accepted while the Remote's setup shows a page of the
+            // kind the data is for.
+            let waiting = self.setup.as_mut().filter(|setup| setup.conn == conn);
+            let data = match (wire::data::<IntegrationSetup>(data), waiting) {
+                (Some(IntegrationSetup::InputValues(values)), Some(setup))
+                    if setup.waiting == Some(Waiting::Input) =>
+                {
+                    Some((setup, UserData::Input(InputValues::new(values))))
+                }
+                (Some(IntegrationSetup::Confirm(confirm)), Some(setup))
+                    if setup.waiting == Some(Waiting::Confirmation) =>
+                {
+                    Some((setup, UserData::Confirm(confirm)))
+                }
+                _ => None,
+            };
+            let Some((setup, data)) = data else {
+                let unexpected = "no setup is waiting for this data";
+                return send(effects, outgoing::error(id, 400, "BAD_REQUEST", unexpected));
+            };
+            setup.waiting = None;
+            let setup = setup.id;
+            send(effects, outgoing::ok(id));
+            effects.push(Effect::SetupReply { setup, data });
+        }
+    }
+
+    /// Shows the user a page of the setup flow.
+    fn setup_page(
+        &mut self,
+        setup: u64,
+        page: Page,
+        invalid: Option<Text>,
+        effects: &mut Vec<Effect>,
+    ) {
+        let Some(conn) = self
+            .setup
+            .as_ref()
+            .filter(|s| s.id == setup)
+            .map(|s| s.conn)
+        else {
+            return;
+        };
+        // Only a Remote with API 0.19 or newer can show a page with an error.
+        let modern = self.api_at_least(conn, 0, 19);
+        let (waiting, page, invalid) = match (page, invalid) {
+            (Page::Input(form), Some(message)) if !modern => {
+                let page = form.with_message(message).to_wire();
+                (Waiting::Input, RequireUserAction::Input(page), None)
+            }
+            (Page::Input(form), invalid) => {
+                let page = RequireUserAction::Input(form.to_wire());
+                (Waiting::Input, page, invalid)
+            }
+            (Page::Confirmation(confirmation), _) => {
+                let page = RequireUserAction::Confirmation(confirmation.to_wire());
+                (Waiting::Confirmation, page, None)
+            }
+        };
+        if let Some(current) = &mut self.setup {
+            current.waiting = Some(waiting);
+        }
+        let invalid = invalid.map(|message| message.to_map());
+        let message = outgoing::setup_page(page, invalid);
+        effects.push(Effect::Send { conn, message });
+    }
+
+    /// Ends the setup with the result of its flow.
+    fn setup_finished(
+        &mut self,
+        setup: u64,
+        result: Result<(), SetupError>,
+        effects: &mut Vec<Effect>,
+    ) {
+        let Some(current) = self.setup.take_if(|current| current.id == setup) else {
+            return;
+        };
+        let conn = current.conn;
+        let modern = self.api_at_least(conn, 0, 19);
+        let error = result.err().map(|error| {
+            info!(conn, %error, "setup failed");
+            // A Remote before API 0.19 drops a message with a code it does not know.
+            let code = match error.kind() {
+                SetupErrorKind::NotFound => IntegrationSetupError::NotFound,
+                SetupErrorKind::ConnectionRefused => IntegrationSetupError::ConnectionRefused,
+                SetupErrorKind::AuthorizationError => IntegrationSetupError::AuthorizationError,
+                SetupErrorKind::Timeout => IntegrationSetupError::Timeout,
+                SetupErrorKind::InvalidInput if modern => IntegrationSetupError::InvalidInput,
+                SetupErrorKind::AlreadyConfigured if modern => {
+                    IntegrationSetupError::AlreadyConfigured
+                }
+                SetupErrorKind::NotSupported if modern => IntegrationSetupError::NotSupported,
+                // `ABORTED` is for the Remote to set.
+                _ => IntegrationSetupError::Other,
+            };
+            (code, error.message().map(Text::to_map))
+        });
+        if error.is_none() {
+            info!(conn, "setup completed");
+        }
+        let message = outgoing::setup_stop(error);
+        effects.push(Effect::Send { conn, message });
     }
 
     /// Sets the device state of the driver and tells the Remotes if it changed.
@@ -641,7 +894,11 @@ impl Core {
             return;
         }
 
-        match R2Request::from_str(msg) {
+        let request = R2Request::from_str(msg);
+        if let Ok(request @ (R2Request::SetupDriver | R2Request::SetDriverUserData)) = request {
+            return self.setup_request(conn, id, request, data, effects);
+        }
+        match request {
             Ok(R2Request::GetDriverVersion) => send(outgoing::driver_version(id, &self.metadata)),
             Ok(R2Request::GetDriverMetadata) => {
                 send(outgoing::driver_metadata(id, &self.metadata));
@@ -770,6 +1027,9 @@ impl Core {
     }
 
     fn event(&mut self, conn: ConnId, msg: &str, effects: &mut Vec<Effect>) {
+        if msg == R2Event::AbortDriverSetup.as_ref() {
+            return self.abort_setup_of(conn, effects);
+        }
         let Some(session) = self.sessions.get_mut(&conn) else {
             return;
         };
@@ -902,6 +1162,22 @@ mod tests {
                 Effect::Close { conn, code } => json!({ "close": conn, "code": code }),
                 Effect::StartAuthTimer { conn } => json!({ "auth_timer": conn }),
                 Effect::Wanted { device, wanted } => json!({ "device": device, "wanted": wanted }),
+                Effect::StartSetup { setup, request } => json!({
+                    "start_setup": setup,
+                    "reconfigure": request.reconfigure,
+                    "language": request.language,
+                    "values": request.values.iter().collect::<std::collections::BTreeMap<_, _>>(),
+                }),
+                Effect::SetupReply { setup, data } => match data {
+                    UserData::Input(values) => json!({
+                        "setup_reply": setup,
+                        "values": values.iter().collect::<std::collections::BTreeMap<_, _>>(),
+                    }),
+                    UserData::Confirm(confirm) => {
+                        json!({ "setup_reply": setup, "confirm": confirm })
+                    }
+                },
+                Effect::AbortSetup { setup } => json!({ "abort_setup": setup }),
                 Effect::Dispatch(dispatch) => json!({
                     "dispatch": dispatch.entity_id,
                     "cmd_id": dispatch.cmd_id,
@@ -1073,7 +1349,7 @@ mod tests {
     fn unsupported_requests_get_501() {
         let mut core = core_with(&[1]);
         // Unknown, and known but not supported yet.
-        for msg in ["make_coffee", "setup_driver"] {
+        for msg in ["make_coffee", "browse_media"] {
             let effects = core.handle(request(1, 3, msg, None));
             assert_eq!(
                 summary(&effects),
@@ -2074,5 +2350,408 @@ mod tests {
         });
         let effects = core.handle(request(1, 1, "subscribe_events", None));
         assert!(wanted(&effects).is_empty());
+    }
+
+    // ---- setup ---------------------------------------------------------------------------
+
+    use crate::setup::{Confirmation, Field, Form};
+
+    /// A core with a setup flow and the Remotes 1 and 2. Remote 1 reported the API version.
+    fn core_with_flow(api: Option<&str>) -> Core {
+        let metadata = DriverMetadata::new("example", "Example", "1.2.3").unwrap();
+        let mut core = Core::new(Arc::new(metadata), None).with_setup_flow();
+        for conn in [1, 2] {
+            core.handle(Input::Connected {
+                conn,
+                header_auth: false,
+            });
+        }
+        if let Some(api) = api {
+            core.handle(response(1, 1, "version", json!({ "api": api })));
+        }
+        core
+    }
+
+    /// Starts a setup from Remote 1 and returns its id.
+    fn start_setup(core: &mut Core) -> u64 {
+        let effects = core.handle(request(
+            1,
+            10,
+            "setup_driver",
+            Some(json!({ "setup_data": {} })),
+        ));
+        match effects.last() {
+            Some(Effect::StartSetup { setup, .. }) => *setup,
+            other => panic!("the setup does not start: {other:?}"),
+        }
+    }
+
+    fn form() -> Page {
+        Page::Input(Form::new("Pairing").field(Field::password("pin", "PIN")))
+    }
+
+    fn show(core: &mut Core, setup: u64, page: Page, invalid: Option<&str>) -> Vec<Effect> {
+        core.handle(Input::SetupPage {
+            setup,
+            page,
+            invalid: invalid.map(Text::en),
+        })
+    }
+
+    fn finish(core: &mut Core, setup: u64, result: Result<(), SetupError>) -> Vec<Effect> {
+        core.handle(Input::SetupFinished { setup, result })
+    }
+
+    fn user_data(core: &mut Core, conn: ConnId, data: Value) -> Vec<Effect> {
+        core.handle(request(conn, 20, "set_driver_user_data", Some(data)))
+    }
+
+    fn ok(conn: ConnId, req_id: u32) -> Value {
+        json!({ "to": conn, "msg": "result", "req_id": req_id, "code": 200 })
+    }
+
+    fn setup_event(conn: ConnId) -> Value {
+        json!({ "to": conn, "msg": "driver_setup_change" })
+    }
+
+    #[test]
+    fn without_a_flow_a_setup_completes_at_once() {
+        let mut core = core_with(&[1]);
+        let effects = core.handle(request(
+            1,
+            10,
+            "setup_driver",
+            Some(json!({ "setup_data": {} })),
+        ));
+        assert_eq!(summary(&effects), [ok(1, 10), setup_event(1)]);
+        assert_eq!(
+            data(&effects[1]),
+            json!({ "event_type": "STOP", "state": "OK" })
+        );
+
+        // The request needs its data.
+        let effects = core.handle(request(1, 11, "setup_driver", None));
+        assert_eq!(summary(&effects)[0]["code"], 400);
+    }
+
+    #[test]
+    fn a_setup_request_starts_the_flow() {
+        let mut core = core_with_flow(None);
+        let request_data = json!({
+            "reconfigure": true,
+            "setup_data": { "address": "10.0.0.5" },
+            "language": "de"
+        });
+        let effects = core.handle(request(1, 10, "setup_driver", Some(request_data)));
+        assert_eq!(
+            summary(&effects),
+            [
+                ok(1, 10),
+                setup_event(1),
+                json!({
+                    "start_setup": 1, "reconfigure": true, "language": "de",
+                    "values": { "address": "10.0.0.5" }
+                })
+            ]
+        );
+        assert_eq!(
+            data(&effects[1]),
+            json!({ "event_type": "SETUP", "state": "SETUP" })
+        );
+    }
+
+    #[test]
+    fn the_language_of_the_remote_is_used_if_the_request_has_none() {
+        let mut core = core_with_flow(None);
+        core.handle(response(
+            1,
+            3,
+            "localization_cfg",
+            json!({ "language_code": "fr" }),
+        ));
+        let effects = core.handle(request(
+            1,
+            10,
+            "setup_driver",
+            Some(json!({ "setup_data": {} })),
+        ));
+        let summary = summary(&effects);
+        assert_eq!(summary[2]["language"], "fr");
+        assert_eq!(summary[2]["reconfigure"], false);
+    }
+
+    #[test]
+    fn the_flow_asks_for_input() {
+        let mut core = core_with_flow(Some("0.20.0"));
+        let setup = start_setup(&mut core);
+
+        let effects = show(&mut core, setup, form(), None);
+        assert_eq!(summary(&effects), [setup_event(1)]);
+        let event = data(&effects[0]);
+        assert_eq!(event["state"], "WAIT_USER_ACTION");
+        assert_eq!(event["error"], Value::Null);
+        assert_eq!(
+            event["require_user_action"]["input"]["settings"][0]["id"],
+            "pin"
+        );
+
+        let effects = user_data(&mut core, 1, json!({ "input_values": { "pin": "1234" } }));
+        assert_eq!(
+            summary(&effects),
+            [
+                ok(1, 20),
+                json!({ "setup_reply": setup, "values": { "pin": "1234" } })
+            ]
+        );
+    }
+
+    #[test]
+    fn the_flow_asks_for_confirmation() {
+        for confirm in [true, false] {
+            let mut core = core_with_flow(Some("0.20.0"));
+            let setup = start_setup(&mut core);
+            let page = Page::Confirmation(Confirmation::new("Sure?"));
+            let effects = show(&mut core, setup, page, None);
+            let event = data(&effects[0]);
+            assert_eq!(event["state"], "WAIT_USER_ACTION");
+            assert_eq!(
+                event["require_user_action"],
+                json!({ "confirmation": { "title": { "en": "Sure?" } } })
+            );
+
+            let effects = user_data(&mut core, 1, json!({ "confirm": confirm }));
+            assert_eq!(
+                summary(&effects),
+                [
+                    ok(1, 20),
+                    json!({ "setup_reply": setup, "confirm": confirm })
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn asking_again_depends_on_the_api_version_of_the_remote() {
+        let mut core = core_with_flow(Some("0.20.0"));
+        let setup = start_setup(&mut core);
+        let effects = show(&mut core, setup, form(), Some("Wrong PIN"));
+        let event = data(&effects[0]);
+        assert_eq!(event["state"], "WAIT_USER_ACTION");
+        assert_eq!(event["error"], "INVALID_INPUT");
+        assert_eq!(event["error_message"], json!({ "en": "Wrong PIN" }));
+        assert_eq!(
+            event["require_user_action"]["input"]["settings"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+
+        // An older Remote, and one that did not report its version.
+        for api in [Some("0.18.3"), None] {
+            let mut core = core_with_flow(api);
+            let setup = start_setup(&mut core);
+            let effects = show(&mut core, setup, form(), Some("Wrong PIN"));
+            let event = data(&effects[0]);
+            assert_eq!(event["error"], Value::Null);
+            assert_eq!(event["error_message"], Value::Null);
+            let settings = &event["require_user_action"]["input"]["settings"];
+            assert_eq!(
+                settings[0]["field"],
+                json!({ "label": { "value": { "en": "Wrong PIN" } } })
+            );
+            assert_eq!(settings[1]["id"], "pin");
+            // The answer is taken as for any form.
+            let effects = user_data(&mut core, 1, json!({ "input_values": { "pin": "1" } }));
+            assert_eq!(summary(&effects)[0], ok(1, 20));
+        }
+    }
+
+    #[test]
+    fn the_result_of_the_flow_ends_the_setup() {
+        let mut core = core_with_flow(Some("0.20.0"));
+        let setup = start_setup(&mut core);
+        let effects = finish(&mut core, setup, Ok(()));
+        assert_eq!(summary(&effects), [setup_event(1)]);
+        assert_eq!(
+            data(&effects[0]),
+            json!({ "event_type": "STOP", "state": "OK" })
+        );
+        // It is over: nothing more is sent for it, and a new one can start.
+        assert!(finish(&mut core, setup, Ok(())).is_empty());
+        assert!(show(&mut core, setup, form(), None).is_empty());
+        assert_eq!(start_setup(&mut core), setup + 1);
+    }
+
+    #[test]
+    fn errors_are_sent_with_a_code_the_remote_understands() {
+        let cases = [
+            (SetupError::not_found("m"), "NOT_FOUND", "NOT_FOUND"),
+            (
+                SetupError::connection_refused("m"),
+                "CONNECTION_REFUSED",
+                "CONNECTION_REFUSED",
+            ),
+            (
+                SetupError::authorization("m"),
+                "AUTHORIZATION_ERROR",
+                "AUTHORIZATION_ERROR",
+            ),
+            (SetupError::timeout("m"), "TIMEOUT", "TIMEOUT"),
+            (SetupError::invalid_input("m"), "INVALID_INPUT", "OTHER"),
+            (
+                SetupError::already_configured(),
+                "ALREADY_CONFIGURED",
+                "OTHER",
+            ),
+            (SetupError::not_supported(), "NOT_SUPPORTED", "OTHER"),
+            (SetupError::aborted(), "OTHER", "OTHER"),
+            (SetupError::other("m"), "OTHER", "OTHER"),
+        ];
+        for (error, modern, old) in cases {
+            for (api, code) in [(Some("0.19.0"), modern), (Some("0.18.9"), old), (None, old)] {
+                let mut core = core_with_flow(api);
+                let setup = start_setup(&mut core);
+                let effects = finish(&mut core, setup, Err(error.clone()));
+                let event = data(&effects[0]);
+                assert_eq!(event["event_type"], "STOP");
+                assert_eq!(event["state"], "ERROR");
+                assert_eq!(event["error"], code, "{error} for {api:?}");
+                let message = error.message().map(|_| json!({ "en": "m" }));
+                assert_eq!(event["error_message"], message.unwrap_or(Value::Null));
+            }
+        }
+    }
+
+    #[test]
+    fn progress_is_shown_only_while_the_flow_works() {
+        let mut core = core_with_flow(None);
+        let setup = start_setup(&mut core);
+        let progress = |core: &mut Core, setup| core.handle(Input::SetupProgress { setup });
+
+        let effects = progress(&mut core, setup);
+        assert_eq!(summary(&effects), [setup_event(1)]);
+        assert_eq!(
+            data(&effects[0]),
+            json!({ "event_type": "SETUP", "state": "SETUP" })
+        );
+
+        show(&mut core, setup, form(), None);
+        assert!(progress(&mut core, setup).is_empty());
+        user_data(&mut core, 1, json!({ "input_values": {} }));
+        assert_eq!(progress(&mut core, setup).len(), 1);
+        assert!(progress(&mut core, setup + 1).is_empty());
+    }
+
+    #[test]
+    fn a_setup_is_aborted_by_the_remote() {
+        // By the event, by the end of the connection, and by starting over.
+        for abort in ["event", "disconnect", "restart"] {
+            let mut core = core_with_flow(Some("0.20.0"));
+            let setup = start_setup(&mut core);
+            show(&mut core, setup, form(), None);
+
+            let effects = match abort {
+                "event" => core.handle(event(1, "abort_driver_setup")),
+                "disconnect" => core.handle(Input::Disconnected { conn: 1 }),
+                _ => core.handle(request(
+                    1,
+                    11,
+                    "setup_driver",
+                    Some(json!({ "setup_data": {} })),
+                )),
+            };
+            assert_eq!(
+                summary(&effects)[0],
+                json!({ "abort_setup": setup }),
+                "{abort}"
+            );
+            if abort == "restart" {
+                assert_eq!(summary(&effects)[1], ok(1, 11));
+                assert_eq!(summary(&effects)[3]["start_setup"], setup + 1);
+            } else {
+                assert_eq!(effects.len(), 1);
+            }
+            // The flow that was aborted is not heard anymore.
+            assert!(finish(&mut core, setup, Err(SetupError::aborted())).is_empty());
+            assert!(show(&mut core, setup, form(), None).is_empty());
+        }
+
+        // An abort without a setup, or by another Remote, does nothing.
+        let mut core = core_with_flow(None);
+        assert!(core.handle(event(1, "abort_driver_setup")).is_empty());
+        let setup = start_setup(&mut core);
+        assert!(core.handle(event(2, "abort_driver_setup")).is_empty());
+        assert_eq!(finish(&mut core, setup, Ok(())).len(), 1);
+    }
+
+    #[test]
+    fn one_setup_runs_at_a_time() {
+        let mut core = core_with_flow(None);
+        let setup = start_setup(&mut core);
+        show(&mut core, setup, form(), None);
+
+        let effects = core.handle(request(
+            2,
+            10,
+            "setup_driver",
+            Some(json!({ "setup_data": {} })),
+        ));
+        assert_eq!(
+            summary(&effects),
+            [json!({ "to": 2, "msg": "result", "req_id": 10, "code": 503 })]
+        );
+        // The first setup goes on.
+        let effects = user_data(&mut core, 1, json!({ "input_values": {} }));
+        assert_eq!(summary(&effects)[0], ok(1, 20));
+    }
+
+    #[test]
+    fn unexpected_user_data_is_rejected() {
+        let bad_request = |conn| json!({ "to": conn, "msg": "result", "req_id": 20, "code": 400 });
+        let mut core = core_with_flow(None);
+        // No setup.
+        assert_eq!(
+            summary(&user_data(&mut core, 1, json!({ "confirm": true }))),
+            [bad_request(1)]
+        );
+
+        // No page shown yet; the wrong kind of data; invalid data; another Remote; twice.
+        let setup = start_setup(&mut core);
+        assert_eq!(
+            summary(&user_data(&mut core, 1, json!({ "confirm": true }))),
+            [bad_request(1)]
+        );
+        show(&mut core, setup, form(), None);
+        assert_eq!(
+            summary(&user_data(&mut core, 1, json!({ "confirm": true }))),
+            [bad_request(1)]
+        );
+        assert_eq!(
+            summary(&user_data(&mut core, 1, json!({ "values": 1 }))),
+            [bad_request(1)]
+        );
+        let values = json!({ "input_values": {} });
+        assert_eq!(
+            summary(&user_data(&mut core, 2, values.clone())),
+            [bad_request(2)]
+        );
+        assert_eq!(
+            summary(&user_data(&mut core, 1, values.clone()))[0],
+            ok(1, 20)
+        );
+        assert_eq!(summary(&user_data(&mut core, 1, values)), [bad_request(1)]);
+    }
+
+    #[test]
+    fn api_versions_are_compared_by_major_and_minor() {
+        let at_least_0_19 = |api: Option<&str>| core_with_flow(api).api_at_least(1, 0, 19);
+        assert!(at_least_0_19(Some("0.19.0")));
+        assert!(at_least_0_19(Some("0.20.0-beta")));
+        assert!(at_least_0_19(Some("1.0")));
+        assert!(!at_least_0_19(Some("0.18.12")));
+        assert!(!at_least_0_19(Some("0.9.2")));
+        assert!(!at_least_0_19(Some("nonsense")));
+        assert!(!at_least_0_19(None));
     }
 }
