@@ -716,7 +716,7 @@ fn check_icon(icon: &str) -> Result<(), String> {
 fn check_background(background: &Background) -> Result<(), String> {
     let image = &background.image;
     let name = image.strip_prefix("custom:");
-    if !name.is_some_and(|name| !name.is_empty()) || image.len() > MAX_IMAGE {
+    if name.is_none_or(str::is_empty) || image.len() > MAX_IMAGE {
         return Err(format!(
             "the background image `{image}` is not `custom:<name>`"
         ));
