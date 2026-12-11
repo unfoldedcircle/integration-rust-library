@@ -1,0 +1,107 @@
+# driver-setup Specification
+
+## Purpose
+
+Runs the setup conversation between a user at a Remote and the driver: the driver's code asks
+questions and decides, the library carries the conversation over the Integration API.
+
+## Requirements
+
+### Requirement: A driver without a setup flow is set up at once
+A driver that has no setup flow SHALL answer `setup_driver` with a `result` response with code
+200 and then send `driver_setup_change` with event type `STOP` and state `OK`.
+
+#### Scenario: Setup without a flow
+- **WHEN** a Remote sends `setup_driver` to a driver without a setup flow
+- **THEN** it receives `result` with code 200 followed by `driver_setup_change` with `STOP` and `OK`
+
+### Requirement: A setup request starts the setup flow
+When a Remote sends `setup_driver`, the driver SHALL answer with `result` code 200, send a
+progress event (`driver_setup_change` with event type `SETUP` and state `SETUP`) and start the
+setup flow. The flow SHALL be able to read whether the setup is a reconfiguration, the values of
+the first page, and the language of the request or else the language the Remote reported.
+
+#### Scenario: Starting a setup
+- **WHEN** a Remote sends `setup_driver` with `reconfigure: true` and a value for `address`
+- **THEN** the flow starts, sees the reconfiguration flag and the value, and the Remote receives `result` 200 and a progress event
+
+### Requirement: The flow asks the user for input
+When the flow asks for input with a form, the driver SHALL send `driver_setup_change` with
+event type `SETUP`, state `WAIT_USER_ACTION` and the form as settings page. When the Remote
+answers with `set_driver_user_data` and `input_values`, the driver SHALL answer with `result`
+code 200 and give the values to the flow.
+
+#### Scenario: A form
+- **WHEN** the flow asks for input with a form that has a text field `address` and the user submits `10.0.0.5`
+- **THEN** the Remote received the page with that field and the flow receives the value `10.0.0.5` for `address`
+
+### Requirement: The flow asks the user for confirmation
+When the flow asks for a confirmation, the driver SHALL send `driver_setup_change` with state
+`WAIT_USER_ACTION` and the confirmation page. `set_driver_user_data` with `confirm: true` SHALL
+let the flow continue; with `confirm: false` the question SHALL fail as aborted.
+
+#### Scenario: The user confirms
+- **WHEN** the flow asks for a confirmation and the Remote sends `confirm: true`
+- **THEN** the flow continues
+
+### Requirement: The flow asks again after invalid input
+When the flow asks again with a message, the driver SHALL send the page with the error
+`INVALID_INPUT` and the message as error message to a Remote that reported API version 0.19.0 or
+newer. To other Remotes it SHALL send the page without an error and with the message as a text
+at the top of the page.
+
+#### Scenario: A wrong PIN on a current Remote
+- **WHEN** the flow asks again with the message "Wrong PIN" and the Remote reported API 0.20.0
+- **THEN** the Remote receives state `WAIT_USER_ACTION` with error `INVALID_INPUT`, the message and the page
+
+#### Scenario: A wrong PIN on an older Remote
+- **WHEN** the flow asks again with the message "Wrong PIN" and the Remote reported API 0.18.0
+- **THEN** the Remote receives the page without an error, with "Wrong PIN" as its first field
+
+### Requirement: The result of the flow ends the setup
+When the flow returns success, the driver SHALL send `driver_setup_change` with `STOP` and
+`OK`. When it returns an error, the driver SHALL send `STOP` and `ERROR` with the error's
+code and message. The codes `INVALID_INPUT`, `ALREADY_CONFIGURED` and `NOT_SUPPORTED` SHALL be
+sent as `OTHER` to a Remote that did not report API version 0.19.0 or newer.
+
+#### Scenario: The device is not found
+- **WHEN** the flow returns the not-found error with the message "No bridge found"
+- **THEN** the Remote receives `STOP`, `ERROR`, error `NOT_FOUND` and the message
+
+#### Scenario: A flow that panics
+- **WHEN** the flow panics
+- **THEN** the Remote receives `STOP` and `ERROR` with error `OTHER`, and a new setup can be started
+
+### Requirement: The Remote is shown progress while the flow works
+While a flow runs and is not waiting for the user, the driver SHALL send a progress event at
+least every 10 seconds.
+
+#### Scenario: A long discovery
+- **WHEN** the flow works for 25 seconds before its next question
+- **THEN** the Remote receives at least two progress events in that time
+
+### Requirement: An aborted setup ends the flow
+When the Remote sends `abort_driver_setup`, its connection ends, or it starts another setup,
+the driver SHALL fail the flow's pending and later questions as aborted, send no further setup
+events for that setup, and stop a flow that has not returned after 5 seconds.
+
+#### Scenario: The user aborts while a page is shown
+- **WHEN** the flow waits for input and the Remote sends `abort_driver_setup`
+- **THEN** the question fails as aborted and no `driver_setup_change` is sent for the flow's result
+
+### Requirement: One setup runs at a time
+While a setup of one Remote runs, the driver SHALL answer `setup_driver` of another Remote
+with `result` code 503. `setup_driver` from the Remote whose setup runs SHALL abort that setup
+and start a new one.
+
+#### Scenario: A second Remote starts a setup
+- **WHEN** a setup of one Remote is waiting for input and another Remote sends `setup_driver`
+- **THEN** the second Remote receives `result` with code 503 and the first setup continues
+
+### Requirement: Unexpected user data is rejected
+The driver SHALL answer `set_driver_user_data` with `result` code 400 when no setup of that
+Remote is waiting for it, or when the data is not of the kind that was asked for.
+
+#### Scenario: Data without a question
+- **WHEN** a Remote sends `set_driver_user_data` while no setup is waiting
+- **THEN** it receives `result` with code 400
