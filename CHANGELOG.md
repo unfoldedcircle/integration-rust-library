@@ -50,5 +50,6 @@ _Changes in the next release_
   the `ready`, `finished` and `error` events.
 - `ucr-integration-testing`: `RemoteSimulator`, a simulated Remote for testing a driver without a device.
   `RemoteSimulatorBuilder::api_version` sets the API version it reports.
+  `voice_begin`, `voice_data` and `voice_end` send the binary frames of a voice command.
 
 ---
