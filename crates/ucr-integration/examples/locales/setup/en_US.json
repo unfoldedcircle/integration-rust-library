@@ -1,0 +1,21 @@
+{
+  "confirm": {
+    "footer": "The button is on the back.",
+    "message": "Press the button on the device, then continue.",
+    "title": "Almost done"
+  },
+  "error": {
+    "no_address": "No address was entered."
+  },
+  "first_page": {
+    "address": "IP address",
+    "title": "Connect to the device"
+  },
+  "pairing": {
+    "note": "Note",
+    "note_text": "The PIN of this example is {pin}.",
+    "pin": "PIN",
+    "title": "Pairing",
+    "wrong_pin": "This is not the PIN of the device."
+  }
+}

@@ -5,6 +5,13 @@ use std::fmt;
 use std::str::FromStr;
 
 use super::SetupError;
+use crate::Text;
+use crate::i18n::{Args, Catalog};
+
+/// A text of the library about the field of a page with the given id.
+fn about_field(key: &str, id: &str) -> Text {
+    Catalog::library().format(key, &Args::new().with("field", id))
+}
 
 /// The values the user entered on a page, by the id of the field.
 ///
@@ -33,7 +40,7 @@ impl InputValues {
     /// An invalid-input [`SetupError`] that names the field, if there is no value for it.
     pub fn text(&self, id: &str) -> Result<&str, SetupError> {
         self.get(id)
-            .ok_or_else(|| SetupError::invalid_input(format!("missing value: {id}")))
+            .ok_or_else(|| SetupError::invalid_input(about_field("setup.error.missing_value", id)))
     }
 
     /// The value of a field, parsed. Spaces around the value are ignored.
@@ -53,7 +60,7 @@ impl InputValues {
     /// cannot be parsed. The error does not contain the value.
     pub fn parse<T: FromStr>(&self, id: &str) -> Result<T, SetupError> {
         let parsed = self.text(id)?.trim().parse();
-        parsed.map_err(|_| SetupError::invalid_input(format!("invalid value: {id}")))
+        parsed.map_err(|_| SetupError::invalid_input(about_field("setup.error.invalid_value", id)))
     }
 
     /// Whether a checkbox is checked. A field that is missing is not.
@@ -114,10 +121,18 @@ mod tests {
         let values = values();
         let missing = values.text("nothing").unwrap_err();
         assert_eq!(missing.kind(), SetupErrorKind::InvalidInput);
-        assert_eq!(missing.to_string(), "invalid input: missing value: nothing");
+        assert_eq!(
+            missing.to_string(),
+            "invalid input: The value of nothing is missing."
+        );
+        let message = missing.message().unwrap();
+        assert_eq!(message.get("de_DE"), Some("Der Wert von nothing fehlt."));
 
         let invalid = values.parse::<u16>("pin").unwrap_err();
-        assert_eq!(invalid.to_string(), "invalid input: invalid value: pin");
+        assert_eq!(
+            invalid.to_string(),
+            "invalid input: The value of pin is not valid."
+        );
     }
 
     #[test]

@@ -17,7 +17,7 @@ context: |
   bound every queue and buffer, and must not panic or drop a connection because of what a Remote
   or a driver callback does.
 
-  Stack: Rust edition 2024, minimum supported Rust version 1.88 (`rust-version` in Cargo.toml),
+  Stack: Rust edition 2024, minimum supported Rust version 1.92 (`rust-version` in Cargo.toml),
   Tokio, tokio-tungstenite for the WebSocket server, the `uc_api` model crate
   (https://github.com/unfoldedcircle/api-model-rs) for the wire types, `tracing` for logging.
   Actix is not used. The sibling library ucr-ws-client
@@ -30,7 +30,7 @@ context: |
 
   Verification, identical to what CI runs: `cargo fmt --all -- --check`;
   `cargo clippy --all-targets -- -D warnings` and `cargo test`, each also with
-  `--no-default-features` and `--all-features`; `cargo +1.88.0 check --lib`;
+  `--no-default-features` and `--all-features`; `cargo +1.92.0 check --lib`;
   `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features`. Behaviour is verified with
   unit tests and with end-to-end tests that drive a real server through the Remote simulator of
   `ucr-integration-testing`; nothing may depend on a physical Remote to be tested.
