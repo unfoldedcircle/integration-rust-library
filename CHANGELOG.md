@@ -34,5 +34,6 @@ _Changes in the next release_
 - The library sends progress to the Remote while a setup flow works, ends the flow when the setup is aborted, and
   sends errors (`SetupError`) in a form that Remotes before API 0.19 understand as well.
 - `ucr-integration-testing`: `RemoteSimulator`, a simulated Remote for testing a driver without a device.
+  `RemoteSimulatorBuilder::api_version` sets the API version it reports.
 
 ---
