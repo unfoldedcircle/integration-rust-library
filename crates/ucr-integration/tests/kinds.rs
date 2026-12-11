@@ -203,7 +203,12 @@ async fn a_web_view_is_defined_checked_and_redefined() {
         })
     );
 
-    // The token was renewed: the Remote gets the new definition.
+    // The token was renewed: the Remote gets the new definition. It is only told once the
+    // driver knows which entity types it supports; the simulator answers that request while
+    // it waits for the response of another one.
+    for _ in 0..3 {
+        remote.request("get_driver_version", None).await.unwrap();
+    }
     entity.redefine(dashboard("second-token")).await.unwrap();
     let event = remote.expect_event("entity_available").await.unwrap();
     assert_eq!(
