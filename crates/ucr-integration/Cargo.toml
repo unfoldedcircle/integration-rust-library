@@ -46,6 +46,8 @@ serde_json = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "test-util"] }
 tracing-subscriber = { workspace = true }
 ucr-integration-testing = { path = "../ucr-integration-testing" }
+# The example `ws_device` reaches its device with it.
+ucr-ws-client = { workspace = true }
 
 [[example]]
 name = "minimal"
@@ -73,6 +75,10 @@ required-features = ["logging"]
 
 [[example]]
 name = "setup"
+required-features = ["logging"]
+
+[[example]]
+name = "ws_device"
 required-features = ["logging"]
 
 [[example]]
