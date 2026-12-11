@@ -81,6 +81,15 @@ _Changes in the next release_
 - The position of a media player that plays is counted on by the library when it sends attributes it kept, in
   `entity_states` and after standby, so a Remote that wakes up shows the right position. `media_position` and
   `media_position_updated_at` are always sent together.
+- `ucr_integration::config`: `DeviceStore` keeps the list of configured devices (`DeviceConfig`) in a file, and
+  `DeviceStore::changes` tells the running driver which devices were added, changed and removed, starting with the
+  stored ones.
+- `ucr_integration::setup`: `DeviceSetupFlow` is the standard setup flow of a driver with several devices. The
+  driver implements `DeviceSetup` (`discover`, `pair`, optionally `reconfigure`); the flow provides the menu to add,
+  change, remove and reset devices, the address page, the choice among found devices (`Candidate`) and the check for
+  devices that are configured already, in English, German and French.
+- `SetupContext::aborted` resolves when the setup is aborted, for a flow that waits on something other than a
+  question.
 - `ucr-integration-testing`: `RemoteSimulator`, a simulated Remote for testing a driver without a device.
   `RemoteSimulatorBuilder::api_version` sets the API version it reports.
   `voice_begin`, `voice_data` and `voice_end` send the binary frames of a voice command.

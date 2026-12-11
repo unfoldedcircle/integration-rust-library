@@ -1,5 +1,7 @@
 //! Where a driver keeps its configuration.
 
+mod devices;
+
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::marker::PhantomData;
@@ -7,6 +9,8 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+
+pub use self::devices::{DeviceChange, DeviceChanges, DeviceConfig, DeviceStore};
 
 /// The directory for the configuration of the driver: the environment variable
 /// `UC_CONFIG_HOME`, which the Remote sets for a driver it runs, or else the current directory.
@@ -234,10 +238,10 @@ mod tests {
     }
 
     /// A directory of its own for a test, removed at the end.
-    struct TestDir(PathBuf);
+    pub(super) struct TestDir(pub(super) PathBuf);
 
     impl TestDir {
-        fn new() -> Self {
+        pub(super) fn new() -> Self {
             static NEXT: AtomicU32 = AtomicU32::new(0);
             let name = format!(
                 "ucr-integration-test-{}-{}",

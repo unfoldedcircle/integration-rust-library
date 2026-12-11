@@ -1,0 +1,418 @@
+//! Capability `device-setup`.
+
+mod common;
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use common::Driver;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio::sync::Notify;
+use ucr_integration::config::{
+    ConfigStore, DeviceChange, DeviceChanges, DeviceConfig, DeviceStore,
+};
+use ucr_integration::setup::{
+    Candidate, DeviceSetup, DeviceSetupFlow, Field, Form, SetupContext, SetupError,
+};
+use ucr_integration_testing::RemoteSimulator;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Tv {
+    id: String,
+    name: String,
+    address: String,
+    #[serde(default)]
+    volume_step: u8,
+}
+
+impl DeviceConfig for Tv {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn name(&self) -> &str {
+        &self.name
+    }
+}
+
+fn tv(id: &str) -> Tv {
+    Tv {
+        id: id.into(),
+        name: format!("TV {id}"),
+        address: format!("10.0.0.{id}"),
+        volume_step: 1,
+    }
+}
+
+/// The TVs 1 and 2 are in the network, TV 3 answers at its address only. Pairing asks for
+/// the PIN 1234. The address `slow` and the PIN `slow` wait until the test releases them.
+#[derive(Clone, Default)]
+struct TvSetup {
+    /// What the driver's part was asked to do.
+    calls: Arc<Mutex<Vec<String>>>,
+    release: Arc<Notify>,
+}
+
+impl TvSetup {
+    fn called(&self, call: impl Into<String>) {
+        self.calls.lock().unwrap().push(call.into());
+    }
+
+    fn calls(&self) -> Vec<String> {
+        std::mem::take(&mut self.calls.lock().unwrap())
+    }
+}
+
+fn candidate(id: &str) -> Candidate<Tv> {
+    let tv = tv(id);
+    Candidate::new(id, format!("{} ({})", tv.name, tv.address), tv)
+}
+
+impl DeviceSetup for TvSetup {
+    type Device = Tv;
+    type Found = Tv;
+    const RECONFIGURES: bool = true;
+
+    async fn discover(
+        &self,
+        _ctx: &SetupContext,
+        address: Option<&str>,
+    ) -> Result<Vec<Candidate<Tv>>, SetupError> {
+        self.called(format!("discover {}", address.unwrap_or("all")));
+        Ok(match address {
+            None => vec![candidate("1"), candidate("2")],
+            Some("10.0.0.3") => vec![candidate("3")],
+            Some("10.0.0.1") => vec![candidate("1")],
+            Some("slow") => {
+                self.release.notified().await;
+                self.called("discover returned");
+                vec![candidate("3")]
+            }
+            Some(_) => Vec::new(),
+        })
+    }
+
+    async fn pair(&self, ctx: &mut SetupContext, found: Tv) -> Result<Tv, SetupError> {
+        self.called(format!("pair {}", found.id));
+        let form = Form::new("Pairing").field(Field::text("pin", "PIN"));
+        let mut input = ctx.ask(form.clone()).await?;
+        loop {
+            match input.text("pin")? {
+                "1234" => return Ok(found),
+                "slow" => {
+                    self.release.notified().await;
+                    self.called("pair returned");
+                    return Ok(found);
+                }
+                _ => input = ctx.ask_again(form.clone(), "Wrong PIN").await?,
+            }
+        }
+    }
+
+    async fn reconfigure(&self, ctx: &mut SetupContext, mut tv: Tv) -> Result<Tv, SetupError> {
+        self.called(format!("reconfigure {}", tv.id));
+        let step = Field::number("volume_step", "Volume step", tv.volume_step);
+        let input = ctx.ask(Form::new("Settings").field(step)).await?;
+        tv.volume_step = input.parse("volume_step")?;
+        Ok(tv)
+    }
+}
+
+/// A driver with the standard flow, its store in a directory of its own, and what follows
+/// the store.
+struct Setup {
+    driver: Driver,
+    tvs: TvSetup,
+    devices: DeviceStore<Tv>,
+    changes: DeviceChanges<Tv>,
+    dir: PathBuf,
+}
+
+impl Drop for Setup {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+async fn setup_with(stored: &[Tv]) -> Setup {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let name = format!(
+        "ucr-integration-setup-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    );
+    let dir = std::env::temp_dir().join(name);
+    let devices = DeviceStore::with(ConfigStore::at(dir.join("devices.json")))
+        .await
+        .unwrap();
+    for tv in stored {
+        devices.add_or_update(tv.clone()).await.unwrap();
+    }
+    let mut changes = devices.changes();
+    for tv in stored {
+        assert_eq!(changes.next().await, Some(DeviceChange::Added(tv.clone())));
+    }
+    let tvs = TvSetup::default();
+    let flow = DeviceSetupFlow::new(tvs.clone(), devices.clone());
+    let driver = Driver::start_with(|builder| builder.setup(flow)).await;
+    Setup {
+        driver,
+        tvs,
+        devices,
+        changes,
+        dir,
+    }
+}
+
+impl Setup {
+    async fn remote(&self) -> RemoteSimulator {
+        RemoteSimulator::connect(self.driver.addr).await.unwrap()
+    }
+
+    async fn change(&mut self) -> DeviceChange<Tv> {
+        let change = tokio::time::timeout(Duration::from_secs(2), self.changes.next()).await;
+        change.expect("a change in time").unwrap()
+    }
+
+    async fn no_change(&mut self) {
+        let change = tokio::time::timeout(Duration::from_millis(100), self.changes.next()).await;
+        assert!(change.is_err(), "unexpected change: {change:?}");
+    }
+}
+
+/// The data of the next `driver_setup_change` event.
+async fn setup_event(remote: &mut RemoteSimulator) -> Value {
+    let event = remote.expect_event("driver_setup_change").await.unwrap();
+    event["msg_data"].clone()
+}
+
+async fn start(remote: &mut RemoteSimulator, reconfigure: bool) {
+    let data = json!({ "reconfigure": reconfigure, "setup_data": {} });
+    let response = remote.request("setup_driver", Some(data)).await.unwrap();
+    assert_eq!(response["code"], 200);
+    assert_eq!(setup_event(remote).await["state"], "SETUP");
+}
+
+/// The next page: its title, and per field id the ids of its dropdown items, or `null` for
+/// a field that is no dropdown.
+async fn page(remote: &mut RemoteSimulator) -> (String, Value) {
+    let event = setup_event(remote).await;
+    assert_eq!(event["state"], "WAIT_USER_ACTION", "{event}");
+    let input = &event["require_user_action"]["input"];
+    let fields = input["settings"].as_array().unwrap().iter().map(|field| {
+        let items = field["field"]["dropdown"]["items"].as_array();
+        let ids = items.map(|items| items.iter().map(|item| item["id"].clone()).collect());
+        (
+            field["id"].as_str().unwrap().to_owned(),
+            ids.map_or(Value::Null, Value::Array),
+        )
+    });
+    (
+        input["title"]["en"].as_str().unwrap().to_owned(),
+        fields.collect(),
+    )
+}
+
+async fn answer(remote: &mut RemoteSimulator, values: Value) {
+    let data = json!({ "input_values": values });
+    let response = remote
+        .request("set_driver_user_data", Some(data))
+        .await
+        .unwrap();
+    assert_eq!(response["code"], 200, "{response}");
+}
+
+async fn result(remote: &mut RemoteSimulator) -> Value {
+    let event = setup_event(remote).await;
+    assert_eq!(event["event_type"], "STOP", "{event}");
+    let error = event.get("error").cloned().unwrap_or(Value::Null);
+    json!([event["state"], error])
+}
+
+const OK: &str = r#"["OK",null]"#;
+
+#[tokio::test]
+async fn a_first_setup_finds_pairs_and_stores_a_device() {
+    // What is stored from an earlier installation goes first.
+    let mut setup = setup_with(&[tv("9")]).await;
+    let mut remote = setup.remote().await;
+    start(&mut remote, false).await;
+    assert_eq!(setup.change().await, DeviceChange::Removed(tv("9")));
+
+    let (title, fields) = page(&mut remote).await;
+    assert_eq!(title, "Setup mode");
+    assert_eq!(fields, json!({ "info": null, "address": null }));
+    answer(&mut remote, json!({ "address": "  " })).await;
+
+    let (title, fields) = page(&mut remote).await;
+    assert_eq!(title, "Select your device");
+    assert_eq!(fields, json!({ "choice": ["1", "2"] }));
+    answer(&mut remote, json!({ "choice": "2" })).await;
+
+    // The questions of the driver.
+    assert_eq!(page(&mut remote).await.0, "Pairing");
+    answer(&mut remote, json!({ "pin": "0000" })).await;
+    assert_eq!(page(&mut remote).await.0, "Pairing");
+    setup.no_change().await;
+    answer(&mut remote, json!({ "pin": "1234" })).await;
+
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+    assert_eq!(setup.change().await, DeviceChange::Added(tv("2")));
+    assert_eq!(setup.tvs.calls(), ["discover all", "pair 2"]);
+    assert_eq!(setup.devices.all(), [tv("2")]);
+}
+
+#[tokio::test]
+async fn a_device_at_an_address_is_paired_without_a_choice() {
+    let mut setup = setup_with(&[]).await;
+    let mut remote = setup.remote().await;
+    start(&mut remote, false).await;
+    assert_eq!(page(&mut remote).await.0, "Setup mode");
+    answer(&mut remote, json!({ "address": " 10.0.0.3 " })).await;
+    assert_eq!(page(&mut remote).await.0, "Pairing");
+    answer(&mut remote, json!({ "pin": "1234" })).await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+    assert_eq!(setup.change().await, DeviceChange::Added(tv("3")));
+    assert_eq!(setup.tvs.calls(), ["discover 10.0.0.3", "pair 3"]);
+
+    // Nothing at the address.
+    start(&mut remote, false).await;
+    assert_eq!(setup.change().await, DeviceChange::Removed(tv("3")));
+    assert_eq!(page(&mut remote).await.0, "Setup mode");
+    answer(&mut remote, json!({ "address": "10.0.0.77" })).await;
+    assert_eq!(result(&mut remote).await[1], "NOT_FOUND");
+    setup.no_change().await;
+}
+
+#[tokio::test]
+async fn a_reconfiguration_adds_a_device_that_is_not_configured() {
+    let mut setup = setup_with(&[tv("1")]).await;
+    let mut remote = setup.remote().await;
+    start(&mut remote, true).await;
+
+    let (title, fields) = page(&mut remote).await;
+    assert_eq!(title, "Configuration mode");
+    assert_eq!(
+        fields,
+        json!({ "choice": ["1"], "action": ["configure", "add", "remove", "reset"] })
+    );
+    answer(&mut remote, json!({ "choice": "1", "action": "add" })).await;
+    assert_eq!(page(&mut remote).await.0, "Setup mode");
+    answer(&mut remote, json!({ "address": "" })).await;
+    // The configured TV 1 is not offered again.
+    assert_eq!(page(&mut remote).await.1, json!({ "choice": ["2"] }));
+    answer(&mut remote, json!({ "choice": "2" })).await;
+    assert_eq!(page(&mut remote).await.0, "Pairing");
+    answer(&mut remote, json!({ "pin": "1234" })).await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+    assert_eq!(setup.change().await, DeviceChange::Added(tv("2")));
+    assert_eq!(setup.devices.all(), [tv("1"), tv("2")]);
+
+    // The address of a configured device, and a search that finds only configured ones.
+    for address in ["10.0.0.1", ""] {
+        start(&mut remote, true).await;
+        assert_eq!(page(&mut remote).await.0, "Configuration mode");
+        answer(&mut remote, json!({ "choice": "1", "action": "add" })).await;
+        assert_eq!(page(&mut remote).await.0, "Setup mode");
+        answer(&mut remote, json!({ "address": address })).await;
+        assert_eq!(
+            result(&mut remote).await[1],
+            "ALREADY_CONFIGURED",
+            "{address}"
+        );
+    }
+    setup.no_change().await;
+}
+
+#[tokio::test]
+async fn a_reconfiguration_changes_removes_and_resets() {
+    let mut setup = setup_with(&[tv("1"), tv("2")]).await;
+    let mut remote = setup.remote().await;
+
+    // Configure: the questions of the driver, then the device with its new values.
+    start(&mut remote, true).await;
+    assert_eq!(page(&mut remote).await.0, "Configuration mode");
+    answer(&mut remote, json!({ "choice": "2", "action": "configure" })).await;
+    assert_eq!(page(&mut remote).await.0, "Settings");
+    answer(&mut remote, json!({ "volume_step": "5" })).await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+    let louder = Tv {
+        volume_step: 5,
+        ..tv("2")
+    };
+    assert_eq!(setup.change().await, DeviceChange::Updated(louder.clone()));
+    assert_eq!(setup.tvs.calls(), ["reconfigure 2"]);
+
+    // Remove.
+    start(&mut remote, true).await;
+    assert_eq!(page(&mut remote).await.0, "Configuration mode");
+    answer(&mut remote, json!({ "choice": "1", "action": "remove" })).await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+    assert_eq!(setup.change().await, DeviceChange::Removed(tv("1")));
+
+    // A choice that is not in the list.
+    start(&mut remote, true).await;
+    assert_eq!(page(&mut remote).await.0, "Configuration mode");
+    answer(&mut remote, json!({ "choice": "1", "action": "remove" })).await;
+    assert_eq!(result(&mut remote).await[0], "ERROR");
+    setup.no_change().await;
+
+    // Reset: the list is emptied, then a first setup.
+    start(&mut remote, true).await;
+    assert_eq!(page(&mut remote).await.0, "Configuration mode");
+    answer(&mut remote, json!({ "choice": "2", "action": "reset" })).await;
+    assert_eq!(setup.change().await, DeviceChange::Removed(louder));
+    assert_eq!(page(&mut remote).await.0, "Setup mode");
+    answer(&mut remote, json!({ "address": "" })).await;
+    assert_eq!(page(&mut remote).await.1, json!({ "choice": ["1", "2"] }));
+    answer(&mut remote, json!({ "choice": "1" })).await;
+    assert_eq!(page(&mut remote).await.0, "Pairing");
+    answer(&mut remote, json!({ "pin": "1234" })).await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+    assert_eq!(setup.change().await, DeviceChange::Added(tv("1")));
+
+    // With no device, the menu offers to add one.
+    setup.devices.clear().await.unwrap();
+    start(&mut remote, true).await;
+    assert_eq!(
+        page(&mut remote).await.1,
+        json!({ "choice": [""], "action": ["add"] })
+    );
+}
+
+#[tokio::test]
+async fn an_aborted_setup_ends_the_search_and_the_pairing_and_stores_nothing() {
+    let mut setup = setup_with(&[]).await;
+    let mut remote = setup.remote().await;
+    let abort = async |remote: &mut RemoteSimulator| {
+        let none = Some(json!({ "error": "NONE" }));
+        remote.send_event("abort_driver_setup", none).await.unwrap();
+        // Until the driver has seen it.
+        remote.request("get_driver_version", None).await.unwrap();
+    };
+
+    // During the search.
+    start(&mut remote, false).await;
+    assert_eq!(page(&mut remote).await.0, "Setup mode");
+    answer(&mut remote, json!({ "address": "slow" })).await;
+    abort(&mut remote).await;
+    // During the pairing.
+    start(&mut remote, false).await;
+    assert_eq!(page(&mut remote).await.0, "Setup mode");
+    answer(&mut remote, json!({ "address": "10.0.0.3" })).await;
+    assert_eq!(page(&mut remote).await.0, "Pairing");
+    answer(&mut remote, json!({ "pin": "slow" })).await;
+    abort(&mut remote).await;
+
+    // Neither went on: what waited was dropped.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    setup.tvs.release.notify_waiters();
+    setup.no_change().await;
+    assert_eq!(
+        setup.tvs.calls(),
+        ["discover slow", "discover 10.0.0.3", "pair 3"]
+    );
+    assert!(setup.devices.is_empty());
+}

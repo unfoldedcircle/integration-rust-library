@@ -1,0 +1,489 @@
+//! The devices a driver is configured with.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use tokio::sync::{Mutex, watch};
+
+use super::{ConfigError, ConfigStore};
+
+/// A device as a driver stores it: what the driver needs to connect to it again, such as
+/// its address and credentials.
+///
+/// ```
+/// use serde::{Deserialize, Serialize};
+/// use ucr_integration::config::DeviceConfig;
+///
+/// #[derive(Clone, PartialEq, Serialize, Deserialize)]
+/// struct Tv {
+///     id: String,
+///     name: String,
+///     address: String,
+/// }
+///
+/// impl DeviceConfig for Tv {
+///     fn id(&self) -> &str {
+///         &self.id
+///     }
+///     fn name(&self) -> &str {
+///         &self.name
+///     }
+/// }
+/// ```
+///
+/// To read a file of an older version of the driver, give new fields a `#[serde(default)]`.
+pub trait DeviceConfig:
+    Serialize + DeserializeOwned + Clone + PartialEq + Send + Sync + 'static
+{
+    /// What identifies the device among the devices of the driver, and stays the same when
+    /// its address changes: a serial number, for example.
+    fn id(&self) -> &str;
+
+    /// The name of the device for the user.
+    fn name(&self) -> &str;
+}
+
+/// How the devices of a [`DeviceStore`] changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DeviceChange<D> {
+    /// The device is new, or was stored when the driver started.
+    Added(D),
+    /// The device has other values than before.
+    Updated(D),
+    /// The device is not configured anymore.
+    Removed(D),
+}
+
+/// The devices a driver is configured with: a list that is kept in a file and can be
+/// followed.
+///
+/// The setup of a driver changes the list (see
+/// [`DeviceSetupFlow`](crate::setup::DeviceSetupFlow)), and the running driver follows it
+/// with [`changes`](Self::changes) to add and remove its devices and entities:
+///
+/// ```no_run
+/// use ucr_integration::config::{DeviceChange, DeviceConfig, DeviceStore};
+///
+/// # async fn example<Tv: DeviceConfig>(
+/// #     handle: ucr_integration::IntegrationHandle,
+/// # ) -> Result<(), Box<dyn std::error::Error>> {
+/// let devices = DeviceStore::<Tv>::open("devices.json").await?;
+/// let mut changes = devices.changes();
+/// // First the stored devices, then what a setup changes.
+/// while let Some(change) = changes.next().await {
+///     match change {
+///         DeviceChange::Added(tv) => {
+///             let device = handle.add_device(tv.id()).await?;
+///             // Add its entities and connect to it.
+///         }
+///         DeviceChange::Updated(tv) => { /* Connect with the new values. */ }
+///         DeviceChange::Removed(tv) => { /* Remove the device. */ }
+///         _ => {}
+///     }
+/// }
+/// # Ok(())
+/// # }
+/// ```
+///
+/// A store is cheap to clone; the clones are the same list.
+pub struct DeviceStore<D> {
+    shared: Arc<Shared<D>>,
+}
+
+struct Shared<D> {
+    file: ConfigStore<Vec<D>>,
+    devices: watch::Sender<Arc<Vec<D>>>,
+    /// Held while the list is changed, so that the file and the list agree.
+    writing: Mutex<()>,
+}
+
+impl<D> Clone for DeviceStore<D> {
+    fn clone(&self) -> Self {
+        Self {
+            shared: self.shared.clone(),
+        }
+    }
+}
+
+impl<D: DeviceConfig> std::fmt::Debug for DeviceStore<D> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeviceStore")
+            .field("path", &self.shared.file.path())
+            .field("devices", &self.shared.devices.borrow().len())
+            .finish()
+    }
+}
+
+impl<D: DeviceConfig> DeviceStore<D> {
+    /// Opens the list in the file with the given name in the
+    /// [configuration directory](super::config_dir). A file that does not exist is an empty
+    /// list.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError::Io`] if the file exists and cannot be read, [`ConfigError::Format`] if
+    /// its content is not a list of devices.
+    pub async fn open(file_name: impl AsRef<Path>) -> Result<Self, ConfigError> {
+        Self::with(ConfigStore::new(file_name)).await
+    }
+
+    /// Opens the list in the file of the given store.
+    ///
+    /// # Errors
+    ///
+    /// As [`open`](Self::open).
+    pub async fn with(file: ConfigStore<Vec<D>>) -> Result<Self, ConfigError> {
+        let mut devices: Vec<D> = Vec::new();
+        // An id is in the list once.
+        for device in file.load().await?.unwrap_or_default() {
+            if !devices.iter().any(|known| known.id() == device.id()) {
+                devices.push(device);
+            }
+        }
+        let shared = Shared {
+            file,
+            devices: watch::Sender::new(Arc::new(devices)),
+            writing: Mutex::new(()),
+        };
+        Ok(Self {
+            shared: Arc::new(shared),
+        })
+    }
+
+    /// The devices, in the order they were added.
+    pub fn all(&self) -> Vec<D> {
+        self.shared.devices.borrow().to_vec()
+    }
+
+    /// The device with the id.
+    pub fn get(&self, id: &str) -> Option<D> {
+        let devices = self.shared.devices.borrow();
+        devices.iter().find(|device| device.id() == id).cloned()
+    }
+
+    /// Whether a device with the id is configured.
+    pub fn contains(&self, id: &str) -> bool {
+        let devices = self.shared.devices.borrow();
+        devices.iter().any(|device| device.id() == id)
+    }
+
+    /// Whether no device is configured.
+    pub fn is_empty(&self) -> bool {
+        self.shared.devices.borrow().is_empty()
+    }
+
+    /// Adds the device, or replaces the device with the same id.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError`] if the file cannot be written. The list is then as it was.
+    pub async fn add_or_update(&self, device: D) -> Result<(), ConfigError> {
+        self.change(
+            |devices| match devices.iter_mut().find(|known| known.id() == device.id()) {
+                Some(known) => *known = device,
+                None => devices.push(device),
+            },
+        )
+        .await
+    }
+
+    /// Removes the device with the id. Returns whether there was one.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError`] if the file cannot be written. The list is then as it was.
+    pub async fn remove(&self, id: &str) -> Result<bool, ConfigError> {
+        let mut removed = false;
+        self.change(|devices| {
+            let before = devices.len();
+            devices.retain(|device| device.id() != id);
+            removed = devices.len() != before;
+        })
+        .await?;
+        Ok(removed)
+    }
+
+    /// Removes all devices.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError`] if the file cannot be written. The list is then as it was.
+    pub async fn clear(&self) -> Result<(), ConfigError> {
+        self.change(Vec::clear).await
+    }
+
+    /// Changes the list: first in the file, then for everyone.
+    async fn change(&self, change: impl FnOnce(&mut Vec<D>)) -> Result<(), ConfigError> {
+        let _writing = self.shared.writing.lock().await;
+        let mut devices = self.all();
+        change(&mut devices);
+        if devices == **self.shared.devices.borrow() {
+            return Ok(());
+        }
+        self.shared.file.store(&devices).await?;
+        self.shared.devices.send_replace(Arc::new(devices));
+        Ok(())
+    }
+
+    /// Follows the list. The first changes are a [`DeviceChange::Added`] for each device
+    /// that is configured now, so a driver handles the devices it starts with and the ones
+    /// a setup adds later in one place.
+    pub fn changes(&self) -> DeviceChanges<D> {
+        DeviceChanges {
+            devices: self.shared.devices.subscribe(),
+            known: Vec::new(),
+        }
+    }
+}
+
+/// The changes of a [`DeviceStore`], one at a time. Returned by [`DeviceStore::changes`].
+///
+/// The changes are the differences between the list as its owner knows it from the changes
+/// so far and the list as it is now. Whoever reads late gets fewer changes, never wrong
+/// ones: a device that was added and removed meanwhile does not appear.
+#[derive(Debug)]
+pub struct DeviceChanges<D> {
+    devices: watch::Receiver<Arc<Vec<D>>>,
+    /// The list as the changes returned so far describe it.
+    known: Vec<D>,
+}
+
+impl<D: DeviceConfig> DeviceChanges<D> {
+    /// The next change: removed devices first, then changed ones, then added ones. Waits
+    /// while the list is as known. Returns `None` when the store is gone.
+    pub async fn next(&mut self) -> Option<DeviceChange<D>> {
+        loop {
+            let current = self.devices.borrow_and_update().clone();
+            if let Some(change) = self.difference(&current) {
+                return Some(change);
+            }
+            self.devices.changed().await.ok()?;
+        }
+    }
+
+    /// One difference between the known list and the current one, which is then known.
+    fn difference(&mut self, current: &[D]) -> Option<DeviceChange<D>> {
+        let position = |devices: &[D], id: &str| devices.iter().position(|d| d.id() == id);
+        let gone = |known: &D| position(current, known.id()).is_none();
+        if let Some(index) = self.known.iter().position(gone) {
+            return Some(DeviceChange::Removed(self.known.remove(index)));
+        }
+        for device in current {
+            match position(&self.known, device.id()) {
+                Some(index) if self.known[index] != *device => {
+                    self.known[index] = device.clone();
+                    return Some(DeviceChange::Updated(device.clone()));
+                }
+                Some(_) => {}
+                None => {
+                    self.known.push(device.clone());
+                    return Some(DeviceChange::Added(device.clone()));
+                }
+            }
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use serde::Deserialize;
+
+    use super::super::tests::TestDir;
+    use super::*;
+
+    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+    struct Tv {
+        id: String,
+        name: String,
+        #[serde(default)]
+        address: String,
+    }
+
+    impl DeviceConfig for Tv {
+        fn id(&self) -> &str {
+            &self.id
+        }
+        fn name(&self) -> &str {
+            &self.name
+        }
+    }
+
+    fn tv(id: &str, address: &str) -> Tv {
+        Tv {
+            id: id.into(),
+            name: format!("TV {id}"),
+            address: address.into(),
+        }
+    }
+
+    async fn open(dir: &TestDir) -> DeviceStore<Tv> {
+        DeviceStore::with(ConfigStore::at(dir.0.join("devices.json")))
+            .await
+            .unwrap()
+    }
+
+    /// The next change, which is there already.
+    async fn next(changes: &mut DeviceChanges<Tv>) -> DeviceChange<Tv> {
+        let change = tokio::time::timeout(Duration::from_secs(2), changes.next()).await;
+        change.expect("a change").expect("the store is there")
+    }
+
+    async fn no_change(changes: &mut DeviceChanges<Tv>) {
+        let change = tokio::time::timeout(Duration::from_millis(50), changes.next()).await;
+        assert!(change.is_err(), "unexpected change: {change:?}");
+    }
+
+    #[tokio::test]
+    async fn devices_are_kept_in_the_file() {
+        let dir = TestDir::new();
+        let devices = open(&dir).await;
+        assert!(devices.is_empty());
+        assert!(devices.all().is_empty());
+
+        devices.add_or_update(tv("a", "10.0.0.1")).await.unwrap();
+        devices.add_or_update(tv("b", "10.0.0.2")).await.unwrap();
+        // The same id replaces, in place.
+        devices.add_or_update(tv("a", "10.0.0.9")).await.unwrap();
+        assert_eq!(devices.all(), [tv("a", "10.0.0.9"), tv("b", "10.0.0.2")]);
+        assert_eq!(devices.get("b"), Some(tv("b", "10.0.0.2")));
+        assert_eq!(devices.get("c"), None);
+        assert!(devices.contains("a") && !devices.contains("c"));
+
+        // A driver that starts again.
+        let again = open(&dir).await;
+        assert_eq!(again.all(), devices.all());
+        assert!(again.remove("a").await.unwrap());
+        assert!(!again.remove("a").await.unwrap());
+        again.clear().await.unwrap();
+        assert!(open(&dir).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_file_that_cannot_be_written_changes_nothing() {
+        let dir = TestDir::new();
+        let devices = open(&dir).await;
+        devices.add_or_update(tv("a", "10.0.0.1")).await.unwrap();
+        let mut changes = devices.changes();
+        assert_eq!(
+            next(&mut changes).await,
+            DeviceChange::Added(tv("a", "10.0.0.1"))
+        );
+
+        // A directory where the file was.
+        let file = dir.0.join("devices.json");
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        let error = devices
+            .add_or_update(tv("b", "10.0.0.2"))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, ConfigError::Io { .. }), "{error}");
+        assert!(devices.remove("a").await.is_err());
+        assert_eq!(devices.all(), [tv("a", "10.0.0.1")]);
+        no_change(&mut changes).await;
+    }
+
+    #[tokio::test]
+    async fn a_file_with_other_content_is_an_error_and_an_id_is_read_once() {
+        let dir = TestDir::new();
+        let file = dir.0.join("devices.json");
+        std::fs::write(&file, r#"{ "devices": [] }"#).unwrap();
+        let error = DeviceStore::<Tv>::with(ConfigStore::at(&file))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, ConfigError::Format { .. }), "{error}");
+
+        // A file of an older version, with an id twice.
+        let old = r#"[{ "id": "a", "name": "TV a" }, { "id": "a", "name": "Other" }]"#;
+        std::fs::write(&file, old).unwrap();
+        assert_eq!(open(&dir).await.all(), [tv("a", "")]);
+    }
+
+    #[tokio::test]
+    async fn the_changes_start_with_the_stored_devices() {
+        let dir = TestDir::new();
+        let devices = open(&dir).await;
+        devices.add_or_update(tv("a", "10.0.0.1")).await.unwrap();
+        devices.add_or_update(tv("b", "10.0.0.2")).await.unwrap();
+
+        let mut changes = devices.changes();
+        assert_eq!(
+            next(&mut changes).await,
+            DeviceChange::Added(tv("a", "10.0.0.1"))
+        );
+        assert_eq!(
+            next(&mut changes).await,
+            DeviceChange::Added(tv("b", "10.0.0.2"))
+        );
+        no_change(&mut changes).await;
+
+        // What a setup does, through another clone of the store.
+        let setup = devices.clone();
+        setup.add_or_update(tv("b", "10.0.0.7")).await.unwrap();
+        assert_eq!(
+            next(&mut changes).await,
+            DeviceChange::Updated(tv("b", "10.0.0.7"))
+        );
+        setup.remove("a").await.unwrap();
+        assert_eq!(
+            next(&mut changes).await,
+            DeviceChange::Removed(tv("a", "10.0.0.1"))
+        );
+        // The same values again are no change.
+        setup.add_or_update(tv("b", "10.0.0.7")).await.unwrap();
+        no_change(&mut changes).await;
+    }
+
+    #[tokio::test]
+    async fn a_late_reader_gets_the_differences_to_the_current_list() {
+        let dir = TestDir::new();
+        let devices = open(&dir).await;
+        devices.add_or_update(tv("a", "10.0.0.1")).await.unwrap();
+        devices.add_or_update(tv("b", "10.0.0.2")).await.unwrap();
+        let mut changes = devices.changes();
+        assert_eq!(
+            next(&mut changes).await,
+            DeviceChange::Added(tv("a", "10.0.0.1"))
+        );
+
+        // Before the reader looks again: b is never seen, c comes and goes, a changes.
+        devices.remove("b").await.unwrap();
+        devices.add_or_update(tv("c", "10.0.0.3")).await.unwrap();
+        devices.remove("c").await.unwrap();
+        devices.add_or_update(tv("a", "10.0.0.9")).await.unwrap();
+        devices.add_or_update(tv("d", "10.0.0.4")).await.unwrap();
+        assert_eq!(
+            next(&mut changes).await,
+            DeviceChange::Updated(tv("a", "10.0.0.9"))
+        );
+        assert_eq!(
+            next(&mut changes).await,
+            DeviceChange::Added(tv("d", "10.0.0.4"))
+        );
+
+        // A reset: removed first, then what is new.
+        devices.clear().await.unwrap();
+        devices.add_or_update(tv("e", "10.0.0.5")).await.unwrap();
+        assert_eq!(
+            next(&mut changes).await,
+            DeviceChange::Removed(tv("a", "10.0.0.9"))
+        );
+        assert_eq!(
+            next(&mut changes).await,
+            DeviceChange::Removed(tv("d", "10.0.0.4"))
+        );
+        assert_eq!(
+            next(&mut changes).await,
+            DeviceChange::Added(tv("e", "10.0.0.5"))
+        );
+
+        drop(devices);
+        assert_eq!(changes.next().await, None);
+    }
+}

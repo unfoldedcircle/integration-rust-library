@@ -4,6 +4,7 @@
 //! through a [`SetupContext`] and returns when the driver is set up. Register it with
 //! [`IntegrationBuilder::setup`](crate::IntegrationBuilder::setup).
 
+mod devices;
 mod error;
 mod form;
 mod values;
@@ -20,6 +21,7 @@ use tokio::time::{Instant, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
 use tracing::error;
 
+pub use self::devices::{Candidate, DeviceSetup, DeviceSetupFlow};
 pub use self::error::{SetupError, SetupErrorKind};
 pub use self::form::{Confirmation, DropdownField, Field, Form, NumberField, TextField};
 pub use self::values::InputValues;
@@ -128,6 +130,8 @@ pub struct SetupContext {
     discovery: Discovery,
     /// The answers of the user. Closed when the setup is aborted.
     replies: mpsc::Receiver<UserData>,
+    /// Cancelled when the setup is aborted.
+    aborted: CancellationToken,
 }
 
 impl SetupContext {
@@ -135,6 +139,33 @@ impl SetupContext {
     /// the user. See [`discovery`](crate::discovery).
     pub fn discovery(&self) -> Discovery {
         self.discovery.clone()
+    }
+
+    /// Waits until the setup is aborted: by the user, by the Remote, or because the Remote
+    /// disconnected.
+    ///
+    /// The questions of the context fail when the setup is aborted. This is for a flow that
+    /// waits on something else, such as a search or the pairing of a device, and should end
+    /// that at once and store nothing:
+    ///
+    /// ```
+    /// # use ucr_integration::setup::{SetupContext, SetupError};
+    /// # async fn pair() -> Result<(), SetupError> { Ok(()) }
+    /// # async fn flow(ctx: SetupContext) -> Result<(), SetupError> {
+    /// tokio::select! {
+    ///     () = ctx.aborted() => return Err(SetupError::aborted()),
+    ///     paired = pair() => paired?,
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn aborted(&self) {
+        self.aborted.cancelled().await;
+    }
+
+    /// The signal of [`aborted`](Self::aborted), to hold next to the context.
+    pub(crate) fn abort_token(&self) -> CancellationToken {
+        self.aborted.clone()
     }
 
     /// Whether the driver is set up already and the user wants to change its configuration.
@@ -259,6 +290,7 @@ pub(crate) fn spawn(
         engine: engine.clone(),
         discovery,
         replies: replies_rx,
+        aborted: aborted.clone(),
     };
     tokio::spawn(run(flow.clone(), ctx, engine, aborted.clone()));
     FlowLink {
