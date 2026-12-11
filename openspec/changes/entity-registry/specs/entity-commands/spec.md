@@ -1,0 +1,75 @@
+# Spec Delta
+
+## Purpose
+
+Brings a command of a Remote to the driver code that executes it and reports the outcome, so that
+a driver deals with typed commands and never with message ids, ordering or error responses.
+
+## ADDED Requirements
+
+### Requirement: Commands reach the handler of the entity
+The driver SHALL hand an `entity_command` request for an existing entity to the command
+handler the entity was added with, as a typed command of the entity's kind, and answer the
+request with a `result` response with code 200 when the handler succeeds.
+
+#### Scenario: A switch is turned on
+- **WHEN** a Remote sends `entity_command` with `cmd_id` `on` for a switch entity
+- **THEN** the handler of that entity receives the command "on" and the Remote receives `result` with code 200
+
+### Requirement: Invalid commands do not reach the handler
+The driver SHALL answer a command for an entity that does not exist with code 404, a command
+without an entity id or command id with code 400, a command id the entity's kind does not know
+with code 501, and a command with invalid parameters with code 400. In none of these cases SHALL
+the handler be called.
+
+#### Scenario: An unknown entity
+- **WHEN** a Remote sends `entity_command` for an entity id the driver does not have
+- **THEN** it receives `result` with code 404
+
+#### Scenario: An unknown command
+- **WHEN** a Remote sends `entity_command` with `cmd_id` `fly` for a switch entity
+- **THEN** it receives `result` with code 501 and the handler is not called
+
+### Requirement: Handler failures become error responses
+When a handler returns an error, the driver SHALL answer with the status code of the error and
+its message: 400 bad request, 404 not found, 408 timeout, 501 not implemented, 503 service
+unavailable, and 500 for any other failure. A handler that panics SHALL be answered with code
+500 and SHALL NOT affect the connection, other entities or later commands of the same entity.
+
+#### Scenario: The device is unreachable
+- **WHEN** a handler returns the service-unavailable error
+- **THEN** the Remote receives `result` with code 503 and the error message
+
+#### Scenario: A handler panics
+- **WHEN** a handler panics and the Remote then sends another command for the same entity
+- **THEN** the first command is answered with code 500 and the second reaches the handler
+
+### Requirement: Commands have a deadline
+The driver SHALL answer a command whose handler has not finished within the command timeout
+with code 408 and stop that handler call. The default timeout is 10 seconds and SHALL be
+configurable.
+
+#### Scenario: A handler that hangs
+- **WHEN** a handler does not finish within the command timeout
+- **THEN** the Remote receives `result` with code 408 and the next command of the entity is handled
+
+### Requirement: Commands of an entity run in order, entities run independently
+The driver SHALL call the handler of an entity for one command at a time, in the order the
+commands arrived. Commands of different entities SHALL be handled concurrently. While a
+handler runs, the driver SHALL keep answering other requests.
+
+#### Scenario: Two commands for one entity
+- **WHEN** a Remote sends two commands for the same entity in quick succession
+- **THEN** the handler finishes the first before it receives the second
+
+#### Scenario: A slow entity does not block another
+- **WHEN** the handler of one entity is still running and a command for another entity arrives
+- **THEN** the second command is handled and answered without waiting for the first
+
+### Requirement: Waiting commands are bounded
+The driver SHALL keep at most 32 commands waiting per entity and answer a command that
+arrives beyond that with code 503.
+
+#### Scenario: A flood of commands
+- **WHEN** commands for one entity arrive faster than its handler finishes until 32 are waiting
+- **THEN** the next command is answered with code 503 at once
