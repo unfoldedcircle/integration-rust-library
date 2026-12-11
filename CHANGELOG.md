@@ -51,6 +51,11 @@ _Changes in the next release_
 - Entity kinds `Light`, `Sensor`, `Cover`, `Climate`, `Select` and `Number` with typed features, options, updates
   and commands. The library checks the type and range of command parameters and answers invalid ones itself.
   `NoCommands` is the handler for entities without commands.
+- Entity kind `MediaPlayer` with all features, attributes and commands of the Integration API; commands of the
+  `simple_commands` option reach the handler as `MediaPlayerCommand::Simple`.
+- Media browsing and search (`ucr_integration::media`, `IntegrationHandle::add_media_player`): a `MediaBrowser`
+  answers `browse_media` and `search_media`; the library applies the paging defaults, bounds the requests in number
+  and time, and builds the responses with their pagination.
 - `ucr-integration-testing`: `RemoteSimulator`, a simulated Remote for testing a driver without a device.
   `RemoteSimulatorBuilder::api_version` sets the API version it reports.
   `voice_begin`, `voice_data` and `voice_end` send the binary frames of a voice command.

@@ -9,7 +9,10 @@ use crate::Error;
 use crate::engine::Command;
 use crate::engine::core::Input;
 use crate::entity::worker::Lane;
-use crate::entity::{self, CommandHandler, Entity, EntityHandle, EntityKind, VoiceAssistant};
+use crate::entity::{
+    self, CommandHandler, Entity, EntityHandle, EntityKind, MediaPlayer, VoiceAssistant,
+};
+use crate::media::MediaBrowser;
 use crate::voice::VoiceHandler;
 
 /// Whether the driver is connected to a device.
@@ -131,6 +134,25 @@ impl DeviceHandle {
     ) -> Result<EntityHandle<K>, Error> {
         let device = Some(self.id.to_string());
         entity::add(&self.commands, &self.lane, device, entity, handler).await
+    }
+
+    /// Adds a media player entity that belongs to the device and whose media a Remote can
+    /// browse and search. See
+    /// [`IntegrationHandle::add_media_player`](crate::IntegrationHandle::add_media_player).
+    ///
+    /// # Errors
+    ///
+    /// As [`add_entity`](Self::add_entity).
+    pub async fn add_media_player<H>(
+        &self,
+        entity: Entity<MediaPlayer>,
+        handler: H,
+    ) -> Result<EntityHandle<MediaPlayer>, Error>
+    where
+        H: CommandHandler<MediaPlayer> + MediaBrowser,
+    {
+        let device = Some(self.id.to_string());
+        entity::add_media_player(&self.commands, &self.lane, device, entity, handler).await
     }
 
     /// Adds a voice assistant entity that belongs to the device. See

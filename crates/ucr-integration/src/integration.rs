@@ -14,10 +14,11 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 use crate::device::DeviceHandle;
 use crate::engine::core::{Core, Input};
 use crate::engine::{self, COMMAND_QUEUE, Command};
-use crate::entity::VoiceAssistant;
 use crate::entity::worker::Lane;
 use crate::entity::{self, CommandHandler, Entity, EntityHandle, EntityKind};
+use crate::entity::{MediaPlayer, VoiceAssistant};
 use crate::env::Environment;
+use crate::media::MediaBrowser;
 use crate::setup::{self, ErasedFlow, SetupFlow};
 use crate::transport::{self, Config};
 use crate::voice::VoiceHandler;
@@ -369,6 +370,7 @@ impl IntegrationBuilder {
             commands_rx,
             commands.downgrade(),
             self.setup,
+            self.command_timeout,
             stop.clone(),
         ));
         #[cfg(feature = "mdns")]
@@ -502,6 +504,27 @@ impl IntegrationHandle {
         // An entity without a device has a lane of its own: its commands wait for no other.
         let lane = Lane::spawn(self.commands.clone(), self.command_timeout);
         entity::add(&self.commands, &lane, None, entity, handler).await
+    }
+
+    /// Adds a media player entity whose media a Remote can browse and search. `handler`
+    /// executes its commands and, as its [`MediaBrowser`], answers the browse and search
+    /// requests.
+    ///
+    /// A media player without media browsing is added with [`add_entity`](Self::add_entity).
+    ///
+    /// # Errors
+    ///
+    /// As [`add_entity`](Self::add_entity).
+    pub async fn add_media_player<H>(
+        &self,
+        entity: Entity<MediaPlayer>,
+        handler: H,
+    ) -> Result<EntityHandle<MediaPlayer>, Error>
+    where
+        H: CommandHandler<MediaPlayer> + MediaBrowser,
+    {
+        let lane = Lane::spawn(self.commands.clone(), self.command_timeout);
+        entity::add_media_player(&self.commands, &lane, None, entity, handler).await
     }
 
     /// Adds a voice assistant entity to the driver. `handler` is called for every voice command

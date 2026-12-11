@@ -17,6 +17,7 @@ mod integration;
 pub mod logging;
 #[cfg(feature = "mdns")]
 mod mdns;
+pub mod media;
 mod metadata;
 mod protocol;
 pub mod setup;

@@ -5,6 +5,7 @@ mod climate;
 mod cover;
 mod handle;
 mod light;
+mod media_player;
 mod number;
 mod params;
 mod raw;
@@ -26,8 +27,12 @@ pub use self::cover::{
     Cover, CoverCommand, CoverDeviceClass, CoverFeature, CoverState, CoverUpdate,
 };
 pub use self::handle::{CommandHandler, EntityHandle};
-pub(crate) use self::handle::{add, add_voice_assistant};
+pub(crate) use self::handle::{add, add_media_player, add_voice_assistant};
 pub use self::light::{Light, LightCommand, LightFeature, LightState, LightUpdate};
+pub use self::media_player::{
+    MediaPlayer, MediaPlayerCommand, MediaPlayerDeviceClass, MediaPlayerFeature, MediaPlayerState,
+    MediaPlayerUpdate, PlayAction, RepeatMode,
+};
 pub use self::number::{
     Number, NumberCommand, NumberDeviceClass, NumberDisplayMode, NumberFeature, NumberState,
     NumberUpdate,

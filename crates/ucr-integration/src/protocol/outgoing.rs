@@ -13,6 +13,7 @@ use uc_api::model::intg::{
 use uc_api::ws::{EventCategory, WsMessage, WsResponse, WsResultMsgData};
 
 use super::entity::{EntityDef, EntityRemoved, EntityState};
+use crate::media::MediaAnswer;
 use crate::{DeviceState, DriverMetadata, INTEGRATION_API_VERSION};
 
 // Not part of the `uc_api` name enums.
@@ -181,6 +182,15 @@ fn setup_change(change: DriverSetupChange) -> WsMessage {
         Some(EventCategory::Device),
         json!(change),
     )
+}
+
+/// The response to a browse or search request.
+pub(crate) fn media(req_id: u32, answer: MediaAnswer) -> WsMessage {
+    let (name, data) = match answer {
+        MediaAnswer::Browse(data) => (DriverResponse::MediaBrowse, data),
+        MediaAnswer::Search(data) => (DriverResponse::MediaSearch, data),
+    };
+    WsMessage::response_json(req_id, name.as_ref(), data)
 }
 
 /// An event of a voice session.
@@ -428,6 +438,20 @@ mod tests {
                 None
             ))["msg_data"]["require_user_action"],
             json!({ "confirmation": { "title": { "en": "Sure?" } } })
+        );
+    }
+
+    #[test]
+    fn media_responses() {
+        let data = json!({ "media": { "media_id": "root", "title": "Library" } });
+        assert_eq!(
+            value(&media(4, MediaAnswer::Browse(data.clone()))),
+            json!({ "kind": "resp", "req_id": 4, "msg": "media_browse", "code": 200, "msg_data": data })
+        );
+        let data = json!({ "media": [] });
+        assert_eq!(
+            value(&media(5, MediaAnswer::Search(data.clone()))),
+            json!({ "kind": "resp", "req_id": 5, "msg": "media_search", "code": 200, "msg_data": data })
         );
     }
 

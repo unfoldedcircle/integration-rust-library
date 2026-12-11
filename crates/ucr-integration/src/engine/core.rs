@@ -20,6 +20,7 @@ use uc_api::ws::WsMessage;
 use crate::auth::token_matches;
 use crate::device::DeviceConnection;
 use crate::entity::{CommandError, STATE, UNAVAILABLE, UNKNOWN};
+use crate::media::{MediaAnswer, MediaQuery, WireBrowse, WireSearch};
 use crate::protocol::entity::{self as wire, EntityDef, EntityState};
 use crate::protocol::voice::{Announced, VoiceFrame, VoiceStart};
 use crate::protocol::{Incoming, ParseError, outgoing};
@@ -89,6 +90,12 @@ pub(crate) enum Input {
         setup: u64,
         result: Result<(), SetupError>,
     },
+    /// The media browser of an entity answered a request of a Remote.
+    MediaFinished {
+        conn: ConnId,
+        req_id: u32,
+        result: Result<MediaAnswer, CommandError>,
+    },
     /// A Remote sent a binary frame of a voice session.
     VoiceFrame { conn: ConnId, frame: VoiceFrame },
     /// The handler of a voice session reports something.
@@ -121,6 +128,14 @@ pub(crate) enum Effect {
     SetupReply { setup: u64, data: UserData },
     /// End the setup flow: its setup was aborted.
     AbortSetup { setup: u64 },
+    /// Hand a browse or search request to the media browser of an entity, and report
+    /// [`Input::MediaFinished`].
+    Browse {
+        conn: ConnId,
+        req_id: u32,
+        entity_id: String,
+        query: MediaQuery,
+    },
     /// Start the voice handler of an entity for a session.
     StartVoice { session: u64, info: VoiceStartInfo },
     /// Give the handler of a voice session audio. `None`: no more audio follows.
@@ -293,6 +308,8 @@ struct EntityRecord {
     device: Option<String>,
     /// Whether the entity is a voice assistant with a voice handler.
     voice: bool,
+    /// Whether the entity is a media player with a media browser.
+    browser: bool,
 }
 
 /// A device of the driver.
@@ -427,6 +444,7 @@ impl Core {
             attributes,
             device,
             voice,
+            browser: false,
         };
         self.entities.insert(id.clone(), record);
 
@@ -437,6 +455,13 @@ impl Core {
         self.send_change(&id, &attributes, &mut effects);
         self.refresh_wanted(&mut effects);
         Ok(effects)
+    }
+
+    /// Notes that an entity has a media browser.
+    pub(crate) fn set_browsable(&mut self, entity_id: &str) {
+        if let Some(record) = self.entities.get_mut(entity_id) {
+            record.browser = true;
+        }
     }
 
     /// Replaces the definition of an entity. Its attributes are kept.
@@ -566,6 +591,20 @@ impl Core {
             }
             Input::SetupFinished { setup, result } => {
                 self.setup_finished(setup, result, &mut effects);
+            }
+            Input::MediaFinished {
+                conn,
+                req_id,
+                result,
+            } => {
+                if self.sessions.contains_key(&conn) {
+                    let message = match result {
+                        Ok(answer) => outgoing::media(req_id, answer),
+                        Err(e) => outgoing::error(req_id, e.status(), e.code(), &e.to_string()),
+                    };
+                    effects.push(Effect::Send { conn, message });
+                }
+                return effects;
             }
             Input::VoiceFrame { conn, frame } => {
                 self.voice_frame(conn, frame, &mut effects);
@@ -1251,6 +1290,39 @@ impl Core {
                     params: command.params.unwrap_or_default(),
                 }));
             }
+            Ok(request @ (R2Request::BrowseMedia | R2Request::SearchMedia)) => {
+                // The entity, and the request for its browser if the data is valid.
+                let query = if request == R2Request::BrowseMedia {
+                    wire::data::<WireBrowse>(data).map(|browse| {
+                        let entity_id = browse.entity_id.clone();
+                        (entity_id, browse.into_request().map(MediaQuery::Browse))
+                    })
+                } else {
+                    wire::data::<WireSearch>(data).map(|search| {
+                        let entity_id = search.entity_id.clone();
+                        (entity_id, search.into_request().map(MediaQuery::Search))
+                    })
+                };
+                let Some((entity_id, query)) = query else {
+                    return send(bad_request());
+                };
+                let Some(record) = self.entities.get(&entity_id) else {
+                    return send(outgoing::error(id, 404, "NOT_FOUND", "unknown entity"));
+                };
+                if !record.browser {
+                    let unsupported = "the entity has no media browser";
+                    return send(outgoing::error(id, 501, "NOT_IMPLEMENTED", unsupported));
+                }
+                let Some(query) = query else {
+                    return send(bad_request());
+                };
+                effects.push(Effect::Browse {
+                    conn,
+                    req_id: id,
+                    entity_id,
+                    query,
+                });
+            }
             Ok(_) | Err(_) => {
                 debug!(conn, msg, "unsupported request");
                 send(outgoing::error(
@@ -1469,6 +1541,17 @@ mod tests {
                     "chunk": chunk.as_ref().map(|chunk| chunk.to_vec()),
                 }),
                 Effect::AbortVoice { session } => json!({ "abort_voice": session }),
+                Effect::Browse {
+                    conn,
+                    req_id,
+                    entity_id,
+                    query,
+                } => json!({
+                    "browse": entity_id,
+                    "from": conn,
+                    "req_id": req_id,
+                    "search": matches!(query, MediaQuery::Search(_)),
+                }),
                 Effect::Dispatch(dispatch) => json!({
                     "dispatch": dispatch.entity_id,
                     "cmd_id": dispatch.cmd_id,
@@ -1640,7 +1723,7 @@ mod tests {
     fn unsupported_requests_get_501() {
         let mut core = core_with(&[1]);
         // Unknown, and known but not supported yet.
-        for msg in ["make_coffee", "browse_media"] {
+        for msg in ["make_coffee", "get_runtime_info"] {
             let effects = core.handle(request(1, 3, msg, None));
             assert_eq!(
                 summary(&effects),
@@ -3328,5 +3411,124 @@ mod tests {
         assert!(voice_finished(&mut core, session, Err(VoiceError::aborted())).is_empty());
         let effects = voice_command(&mut core, 2, "voice_start", json!({ "session_id": 8 }));
         assert_eq!(summary(&effects)[0], ok(2, 30));
+    }
+
+    // ---- media browsing ------------------------------------------------------------------
+
+    use crate::entity::MediaPlayer;
+    use crate::media::{BrowseRequest, Paging};
+
+    /// A core with Remote 1 and the media players `mp` (with a browser) and `plain`.
+    fn core_with_media() -> Core {
+        let mut core = core_with(&[1]);
+        add(&mut core, MediaPlayer::entity("mp", "Player"));
+        add(&mut core, MediaPlayer::entity("plain", "Plain"));
+        core.set_browsable("mp");
+        core
+    }
+
+    #[test]
+    fn browse_and_search_requests_go_to_the_media_browser() {
+        let mut core = core_with_media();
+        let effects = core.handle(request(
+            1,
+            4,
+            "browse_media",
+            Some(json!({ "entity_id": "mp" })),
+        ));
+        assert_eq!(
+            summary(&effects),
+            [json!({ "browse": "mp", "from": 1, "req_id": 4, "search": false })]
+        );
+        let Effect::Browse { query, .. } = &effects[0] else {
+            panic!("a browse effect");
+        };
+        let MediaQuery::Browse(BrowseRequest {
+            media_id, paging, ..
+        }) = query
+        else {
+            panic!("a browse request");
+        };
+        assert_eq!((media_id, paging.page, paging.limit), (&None, 1, 10));
+
+        let search =
+            json!({ "entity_id": "mp", "query": "miles", "paging": { "page": 2, "limit": 5 } });
+        let effects = core.handle(request(1, 5, "search_media", Some(search)));
+        assert_eq!(
+            summary(&effects),
+            [json!({ "browse": "mp", "from": 1, "req_id": 5, "search": true })]
+        );
+        let Effect::Browse {
+            query: MediaQuery::Search(search),
+            ..
+        } = &effects[0]
+        else {
+            panic!("a search request");
+        };
+        assert_eq!(search.query, "miles");
+        assert_eq!(search.paging, Paging { page: 2, limit: 5 });
+    }
+
+    #[test]
+    fn invalid_browse_requests_are_answered() {
+        let mut core = core_with_media();
+        let cases = [
+            ("browse_media", json!({ "entity_id": "nothing" }), 404),
+            ("browse_media", json!({ "entity_id": "plain" }), 501),
+            (
+                "search_media",
+                json!({ "entity_id": "plain", "query": "x" }),
+                501,
+            ),
+            ("browse_media", json!({}), 400),
+            ("search_media", json!({ "entity_id": "mp" }), 400),
+            (
+                "browse_media",
+                json!({ "entity_id": "mp", "paging": { "limit": 500 } }),
+                400,
+            ),
+        ];
+        for (msg, data, code) in cases {
+            let effects = core.handle(request(1, 4, msg, Some(data)));
+            assert_eq!(
+                summary(&effects),
+                [json!({ "to": 1, "msg": "result", "req_id": 4, "code": code })],
+                "{msg}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_answer_of_a_browser_is_the_response() {
+        let mut core = core_with_media();
+        let finished = |core: &mut Core, result| {
+            core.handle(Input::MediaFinished {
+                conn: 1,
+                req_id: 4,
+                result,
+            })
+        };
+
+        let answer =
+            json!({ "media": { "media_id": "root", "title": "Library" }, "pagination": {} });
+        let effects = finished(&mut core, Ok(MediaAnswer::Browse(answer.clone())));
+        assert_eq!(
+            summary(&effects),
+            [json!({ "to": 1, "msg": "media_browse", "req_id": 4, "code": 200 })]
+        );
+        assert_eq!(data(&effects[0]), answer);
+
+        let answer = json!({ "media": [], "pagination": {} });
+        let effects = finished(&mut core, Ok(MediaAnswer::Search(answer)));
+        assert_eq!(summary(&effects)[0]["msg"], "media_search");
+
+        let effects = finished(&mut core, Err(CommandError::Timeout));
+        assert_eq!(
+            summary(&effects),
+            [json!({ "to": 1, "msg": "result", "req_id": 4, "code": 408 })]
+        );
+        // The Remote is gone: nothing to answer.
+        core.handle(Input::Disconnected { conn: 1 });
+        assert!(finished(&mut core, Err(CommandError::Timeout)).is_empty());
     }
 }

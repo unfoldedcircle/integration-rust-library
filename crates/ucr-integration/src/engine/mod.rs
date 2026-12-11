@@ -19,6 +19,7 @@ use self::core::{ConnId, Core, Dispatch, Effect, Input};
 use crate::Error;
 use crate::entity::CommandError;
 use crate::entity::worker::Job;
+use crate::media::{self, ErasedBrowser};
 use crate::protocol::entity::EntityDef;
 use crate::protocol::outgoing;
 use crate::setup::{self, ErasedFlow, FlowLink};
@@ -30,6 +31,8 @@ pub(crate) const COMMAND_QUEUE: usize = 256;
 pub(crate) const OUTBOUND_QUEUE: usize = 256;
 /// How long a Remote has to authenticate by message.
 const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
+/// How many browse and search requests run at a time.
+const MAX_BROWSING: usize = 16;
 
 /// What the engine is asked to do. A `reply` receives the outcome.
 pub(crate) enum Command {
@@ -45,6 +48,9 @@ pub(crate) enum Command {
         attributes: Map<String, Value>,
         device: Option<String>,
         executor: Executor,
+        /// Answers the browse and search requests for the entity, if it is a media player
+        /// with a media browser.
+        browser: Option<ErasedBrowser>,
         reply: oneshot::Sender<Result<(), Error>>,
     },
     /// The driver adds a device. `wanted` receives whether a Remote uses it.
@@ -170,8 +176,13 @@ pub(crate) async fn run(
     mut commands: mpsc::Receiver<Command>,
     sender: mpsc::WeakSender<Command>,
     flow: Option<ErasedFlow>,
+    command_timeout: Duration,
     shutdown: CancellationToken,
 ) {
+    // The media browsers of the media players, by entity id, and how many requests they are
+    // answering at the moment.
+    let mut browsers: HashMap<String, ErasedBrowser> = HashMap::new();
+    let mut browsing = 0_usize;
     // The setup flow that is running.
     let mut setup: Option<FlowLink> = None;
     let mut links = Links::default();
@@ -204,12 +215,17 @@ pub(crate) async fn run(
                 attributes,
                 device,
                 executor,
+                browser,
                 reply,
             } => {
                 let id = def.entity_id.clone();
                 let voice = matches!(executor, Executor::Voice(_));
                 let (result, effects) = split(core.add_entity(def, attributes, device, voice));
                 if result.is_ok() {
+                    if let Some(browser) = browser {
+                        core.set_browsable(&id);
+                        browsers.insert(id.clone(), browser);
+                    }
                     match executor {
                         Executor::Lane { jobs, removed } => {
                             workers.0.insert(id, EntityLink { jobs, removed });
@@ -239,6 +255,7 @@ pub(crate) async fn run(
                 for entity in &entities {
                     workers.remove(entity);
                     voice_handlers.remove(entity);
+                    browsers.remove(entity);
                 }
                 // Closes the channel: whoever waits for the device to be wanted is told.
                 wanted.remove(&id);
@@ -253,6 +270,7 @@ pub(crate) async fn run(
             Command::RemoveEntity { id, reply } => {
                 workers.remove(&id);
                 voice_handlers.remove(&id);
+                browsers.remove(&id);
                 let effects = core.handle(Input::RemoveEntity { id });
                 let _ = reply.send(Ok(()));
                 effects
@@ -270,6 +288,8 @@ pub(crate) async fn run(
                     Input::VoiceFinished { session, .. } => {
                         voice_sessions.remove(session);
                     }
+                    // A media browser has answered.
+                    Input::MediaFinished { .. } => browsing = browsing.saturating_sub(1),
                     _ => {}
                 }
                 core.handle(input)
@@ -317,6 +337,35 @@ pub(crate) async fn run(
                 } => {
                     if let Some(sender) = wanted.get(&device) {
                         sender.send_replace(value);
+                    }
+                }
+                Effect::Browse {
+                    conn,
+                    req_id,
+                    entity_id,
+                    query,
+                } => {
+                    let refused = match (browsers.get(&entity_id), sender.upgrade()) {
+                        (Some(_), Some(_)) if browsing >= MAX_BROWSING => {
+                            warn!(entity = entity_id, "too many browse requests are running");
+                            let busy = "too many browse requests are running";
+                            Some(CommandError::ServiceUnavailable(busy.into()))
+                        }
+                        (Some(browser), Some(engine)) => {
+                            browsing += 1;
+                            media::spawn(browser, query, conn, req_id, command_timeout, engine);
+                            None
+                        }
+                        // The entity was removed in this very moment.
+                        _ => Some(CommandError::NotFound(format!("entity {entity_id}"))),
+                    };
+                    if let Some(error) = refused {
+                        let result = Err(error);
+                        effects.extend(core.handle(Input::MediaFinished {
+                            conn,
+                            req_id,
+                            result,
+                        }));
                     }
                 }
                 Effect::StartVoice { session, info } => {

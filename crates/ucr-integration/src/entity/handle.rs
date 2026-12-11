@@ -12,7 +12,45 @@ use super::{CommandError, Entity, EntityKind};
 use crate::Error;
 use crate::engine::core::Input;
 use crate::engine::{Command, Executor};
+use crate::media::{self, ErasedBrowser, MediaBrowser};
 use crate::voice::{self, VoiceHandler};
+
+/// A handler that is shared with the media browser of its entity.
+struct Shared<H>(Arc<H>);
+
+impl<K: EntityKind, H: CommandHandler<K>> CommandHandler<K> for Shared<H> {
+    fn command(
+        &self,
+        entity: &EntityHandle<K>,
+        command: K::Command,
+    ) -> impl Future<Output = Result<(), CommandError>> + Send {
+        self.0.command(entity, command)
+    }
+}
+
+/// Adds a media player entity whose handler is also its media browser.
+pub(crate) async fn add_media_player<H>(
+    commands: &mpsc::Sender<Command>,
+    lane: &Lane,
+    device: Option<String>,
+    entity: Entity<super::MediaPlayer>,
+    handler: H,
+) -> Result<EntityHandle<super::MediaPlayer>, Error>
+where
+    H: CommandHandler<super::MediaPlayer> + MediaBrowser,
+{
+    let handler = Arc::new(handler);
+    let browser = media::erase(handler.clone());
+    add_with(
+        commands,
+        lane,
+        device,
+        entity,
+        Shared(handler),
+        Some(browser),
+    )
+    .await
+}
 
 /// Adds a voice assistant entity to the driver, with its voice handler.
 pub(crate) async fn add_voice_assistant(
@@ -31,6 +69,7 @@ pub(crate) async fn add_voice_assistant(
         attributes: entity.attributes,
         device,
         executor: Executor::Voice(voice::erase(handler)),
+        browser: None,
         reply,
     };
     commands.send(add).await.map_err(|_| Error::Stopped)?;
@@ -45,6 +84,17 @@ pub(crate) async fn add<K: EntityKind>(
     device: Option<String>,
     entity: Entity<K>,
     handler: impl CommandHandler<K>,
+) -> Result<EntityHandle<K>, Error> {
+    add_with(commands, lane, device, entity, handler, None).await
+}
+
+async fn add_with<K: EntityKind>(
+    commands: &mpsc::Sender<Command>,
+    lane: &Lane,
+    device: Option<String>,
+    entity: Entity<K>,
+    handler: impl CommandHandler<K>,
+    browser: Option<ErasedBrowser>,
 ) -> Result<EntityHandle<K>, Error> {
     if entity.id().is_empty() {
         return Err(Error::InvalidEntity("the id is empty".into()));
@@ -62,6 +112,7 @@ pub(crate) async fn add<K: EntityKind>(
             jobs: lane.jobs(),
             removed: removed.clone(),
         },
+        browser,
         reply,
     };
     let added = async {
