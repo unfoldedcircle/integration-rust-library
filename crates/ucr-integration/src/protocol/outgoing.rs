@@ -7,6 +7,7 @@ use uc_api::intg::ws::{
 };
 use uc_api::ws::{EventCategory, WsMessage, WsResponse, WsResultMsgData};
 
+use super::entity::{EntityDef, EntityRemoved, EntityState};
 use crate::{DeviceState, DriverMetadata, INTEGRATION_API_VERSION};
 
 // Not part of the `uc_api` name enums.
@@ -81,6 +82,47 @@ pub(crate) fn device_state(state: DeviceState) -> WsMessage {
             state: state.wire(),
         }),
     )
+}
+
+/// The response to a request that succeeded and returns nothing.
+pub(crate) fn ok(req_id: u32) -> WsMessage {
+    WsResponse::result(req_id, 200).into()
+}
+
+pub(crate) fn available_entities<'a>(
+    req_id: u32,
+    filter: Option<&Value>,
+    entities: impl Iterator<Item = &'a EntityDef>,
+) -> WsMessage {
+    let mut data = json!({ "available_entities": entities.collect::<Vec<_>>() });
+    if let Some(filter) = filter {
+        data["filter"] = filter.clone();
+    }
+    WsMessage::response_json(req_id, DriverResponse::AvailableEntities.as_ref(), data)
+}
+
+pub(crate) fn entity_states(req_id: u32, states: &[EntityState<'_>]) -> WsMessage {
+    WsMessage::response(req_id, DriverResponse::EntityStates.as_ref(), states)
+}
+
+pub(crate) fn entity_change(state: &EntityState<'_>) -> WsMessage {
+    entity_event(DriverEvent::EntityChange, json!(state))
+}
+
+pub(crate) fn entity_available(def: &EntityDef) -> WsMessage {
+    entity_event(DriverEvent::EntityAvailable, json!(def))
+}
+
+pub(crate) fn entity_removed(entity_type: &str, entity_id: &str) -> WsMessage {
+    let removed = EntityRemoved {
+        entity_type,
+        entity_id,
+    };
+    entity_event(DriverEvent::EntityRemoved, json!(removed))
+}
+
+fn entity_event(name: DriverEvent, data: Value) -> WsMessage {
+    event(name.as_ref(), Some(EventCategory::Entity), data)
 }
 
 /// A request to the Remote that has no data.
@@ -182,6 +224,91 @@ mod tests {
                 "msg": "device_state",
                 "cat": "DEVICE",
                 "msg_data": { "state": "CONNECTED" }
+            })
+        );
+    }
+
+    #[test]
+    fn ok_result() {
+        assert_eq!(
+            value(&ok(123)),
+            json!({ "kind": "resp", "req_id": 123, "msg": "result", "code": 200 })
+        );
+    }
+
+    fn switch() -> EntityDef {
+        EntityDef {
+            entity_id: "switch-1".into(),
+            entity_type: "switch".into(),
+            device_class: Some("outlet".into()),
+            name: crate::Text::en("Switch"),
+            icon: None,
+            description: None,
+            features: vec!["on_off".into()],
+            area: None,
+            options: serde_json::Map::new(),
+        }
+    }
+
+    fn switch_json() -> Value {
+        json!({
+            "entity_id": "switch-1",
+            "entity_type": "switch",
+            "device_class": "outlet",
+            "name": { "en": "Switch" },
+            "features": ["on_off"]
+        })
+    }
+
+    #[test]
+    fn available_entities_response() {
+        let entities = [switch()];
+        assert_eq!(
+            value(&available_entities(4, None, entities.iter())),
+            json!({
+                "kind": "resp", "req_id": 4, "msg": "available_entities", "code": 200,
+                "msg_data": { "available_entities": [switch_json()] }
+            })
+        );
+        let filter = json!({ "entity_type": "button" });
+        assert_eq!(
+            value(&available_entities(4, Some(&filter), [].iter()))["msg_data"],
+            json!({ "filter": { "entity_type": "button" }, "available_entities": [] })
+        );
+    }
+
+    #[test]
+    fn entity_state_messages() {
+        let attributes = json!({ "state": "ON" });
+        let state = EntityState {
+            entity_type: "switch",
+            entity_id: "switch-1",
+            attributes: attributes.as_object().unwrap(),
+        };
+        let state_json = json!({
+            "entity_type": "switch", "entity_id": "switch-1", "attributes": { "state": "ON" }
+        });
+        assert_eq!(
+            value(&entity_change(&state)),
+            json!({ "kind": "event", "msg": "entity_change", "cat": "ENTITY", "msg_data": state_json })
+        );
+        assert_eq!(
+            value(&entity_states(9, &[state])),
+            json!({ "kind": "resp", "req_id": 9, "msg": "entity_states", "code": 200, "msg_data": [state_json] })
+        );
+    }
+
+    #[test]
+    fn entity_available_and_removed_events() {
+        assert_eq!(
+            value(&entity_available(&switch())),
+            json!({ "kind": "event", "msg": "entity_available", "cat": "ENTITY", "msg_data": switch_json() })
+        );
+        assert_eq!(
+            value(&entity_removed("switch", "switch-1")),
+            json!({
+                "kind": "event", "msg": "entity_removed", "cat": "ENTITY",
+                "msg_data": { "entity_type": "switch", "entity_id": "switch-1" }
             })
         );
     }

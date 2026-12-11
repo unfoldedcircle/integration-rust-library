@@ -18,6 +18,15 @@ pub enum Error {
     /// The driver metadata is incomplete or not valid JSON. The text names the problem.
     #[error("invalid driver metadata: {0}")]
     InvalidMetadata(String),
+    /// An entity with this id exists already.
+    #[error("an entity with the id `{0}` exists already")]
+    DuplicateEntity(String),
+    /// There is no entity with this id; it was removed.
+    #[error("there is no entity with the id `{0}`")]
+    UnknownEntity(String),
+    /// The definition of an entity cannot be used. The text names the problem.
+    #[error("invalid entity: {0}")]
+    InvalidEntity(String),
     /// The integration is not running anymore, so the call had no effect.
     #[error("the integration has stopped")]
     Stopped,
@@ -40,6 +49,18 @@ mod tests {
         assert_eq!(
             Error::InvalidMetadata("missing field `version`".into()).to_string(),
             "invalid driver metadata: missing field `version`"
+        );
+        assert_eq!(
+            Error::DuplicateEntity("switch.desk".into()).to_string(),
+            "an entity with the id `switch.desk` exists already"
+        );
+        assert_eq!(
+            Error::UnknownEntity("switch.desk".into()).to_string(),
+            "there is no entity with the id `switch.desk`"
+        );
+        assert_eq!(
+            Error::InvalidEntity("no id".into()).to_string(),
+            "invalid entity: no id"
         );
         assert_eq!(Error::Stopped.to_string(), "the integration has stopped");
     }

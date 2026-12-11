@@ -1,17 +1,19 @@
 //! The state of the driver and how it reacts to what Remotes and the driver do. No I/O.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::str::FromStr;
 use std::sync::Arc;
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 use tracing::{debug, info};
 use uc_api::intg::ws::{DriverRequest, R2Event, R2Request};
 use uc_api::ws::WsMessage;
 
 use crate::auth::token_matches;
+use crate::entity::CommandError;
+use crate::protocol::entity::{self as wire, EntityDef, EntityState};
 use crate::protocol::{Incoming, ParseError, outgoing};
-use crate::{DeviceState, DriverMetadata};
+use crate::{DeviceState, DriverMetadata, Error};
 
 /// Identifies a connection for as long as the driver runs.
 pub(crate) type ConnId = u64;
@@ -22,6 +24,8 @@ pub(crate) const CLOSE_POLICY: u16 = 1008;
 const MAX_MALFORMED: u8 = 10;
 // The message name of the authentication request; not part of the `uc_api` name enums.
 const AUTH: &str = "auth";
+/// A Remote that lists this entity type understands `entity_available` and `entity_removed`.
+const ENTITY_EVENTS_MARKER: &str = "webview";
 
 /// Something that happened.
 #[derive(Debug)]
@@ -38,6 +42,19 @@ pub(crate) enum Input {
     AuthTimeout { conn: ConnId },
     /// The driver set its device state.
     SetDeviceState(DeviceState),
+    /// The driver removed an entity.
+    RemoveEntity { id: String },
+    /// The driver reported attributes of an entity.
+    UpdateEntity {
+        id: String,
+        attributes: Map<String, Value>,
+    },
+    /// The handler of an entity finished a command of a Remote.
+    CommandFinished {
+        conn: ConnId,
+        req_id: u32,
+        result: Result<(), CommandError>,
+    },
 }
 
 /// Something to do.
@@ -49,16 +66,72 @@ pub(crate) enum Effect {
     Close { conn: ConnId, code: u16 },
     /// Report [`Input::AuthTimeout`] for the connection when the time to authenticate is over.
     StartAuthTimer { conn: ConnId },
+    /// Hand a command to the handler of an entity, and report [`Input::CommandFinished`].
+    Dispatch(Dispatch),
+}
+
+/// A command of a Remote for an entity that exists.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Dispatch {
+    pub(crate) conn: ConnId,
+    pub(crate) req_id: u32,
+    pub(crate) entity_id: String,
+    pub(crate) cmd_id: String,
+    pub(crate) params: Map<String, Value>,
 }
 
 /// What a Remote reported about itself.
 #[derive(Debug, Default, PartialEq)]
-// Read by the changes that add entities (supported entity types) and setup (language).
+// The language is read by the change that adds setup flows.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) struct RemoteInfo {
     pub(crate) api_version: Option<String>,
     pub(crate) supported_entity_types: Option<Vec<String>>,
     pub(crate) language: Option<String>,
+}
+
+/// The entities a Remote wants to hear about. Ids of entities that do not exist are kept: the
+/// subscription applies once such an entity is added.
+#[derive(Debug, Default)]
+struct Subscriptions {
+    /// Whether the Remote subscribed to all entities.
+    all: bool,
+    /// The subscribed ids, or with `all` the ones that were unsubscribed again.
+    ids: HashSet<String>,
+}
+
+impl Subscriptions {
+    fn contains(&self, id: &str) -> bool {
+        self.all != self.ids.contains(id)
+    }
+
+    /// Subscribes to the ids, or to all entities if there are none.
+    fn subscribe(&mut self, ids: Vec<String>) {
+        if ids.is_empty() {
+            self.all = true;
+            self.ids.clear();
+        } else if self.all {
+            ids.iter().for_each(|id| {
+                self.ids.remove(id);
+            });
+        } else {
+            self.ids.extend(ids);
+        }
+    }
+
+    /// Unsubscribes from the ids, or from all entities if there are none.
+    fn unsubscribe(&mut self, ids: Vec<String>) {
+        if ids.is_empty() {
+            self.all = false;
+            self.ids.clear();
+        } else if self.all {
+            self.ids.extend(ids);
+        } else {
+            ids.iter().for_each(|id| {
+                self.ids.remove(id);
+            });
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -71,6 +144,12 @@ struct Session {
     /// Requests to the Remote that are not answered yet.
     pending: HashMap<u32, DriverRequest>,
     remote: RemoteInfo,
+    subscriptions: Subscriptions,
+    /// Subscribed entities whose attributes changed while the Remote was in standby.
+    missed_changes: BTreeSet<String>,
+    /// Entities that were added, redefined or removed while the Remote was in standby, with
+    /// their type.
+    missed_definitions: BTreeMap<String, String>,
 }
 
 impl Session {
@@ -82,12 +161,54 @@ impl Session {
             last_request_id: 0,
             pending: HashMap::new(),
             remote: RemoteInfo::default(),
+            subscriptions: Subscriptions::default(),
+            missed_changes: BTreeSet::new(),
+            missed_definitions: BTreeMap::new(),
         }
     }
 
     /// Whether events may be sent to the Remote.
     fn receives_events(&self) -> bool {
         self.authenticated && !self.standby
+    }
+
+    /// Whether the Remote knows the entity type. A Remote that did not say what it knows is
+    /// taken to know every type.
+    fn supports(&self, entity_type: &str) -> bool {
+        let types = self.remote.supported_entity_types.as_ref();
+        types.is_none_or(|types| types.iter().any(|t| t == entity_type))
+    }
+
+    /// Whether the Remote is told when an entity of the type is added, redefined or removed.
+    fn hears_about(&self, entity_type: &str) -> bool {
+        let types = self.remote.supported_entity_types.as_ref();
+        self.authenticated
+            && types.is_some_and(|types| {
+                types.iter().any(|t| t == ENTITY_EVENTS_MARKER)
+                    && types.iter().any(|t| t == entity_type)
+            })
+    }
+}
+
+/// An entity of the driver.
+#[derive(Debug)]
+struct EntityRecord {
+    def: EntityDef,
+    /// The latest value of every attribute the driver reported.
+    attributes: Map<String, Value>,
+}
+
+impl EntityRecord {
+    fn state(&self) -> EntityState<'_> {
+        self.state_with(&self.attributes)
+    }
+
+    fn state_with<'a>(&'a self, attributes: &'a Map<String, Value>) -> EntityState<'a> {
+        EntityState {
+            entity_type: &self.def.entity_type,
+            entity_id: &self.def.entity_id,
+            attributes,
+        }
     }
 }
 
@@ -96,8 +217,9 @@ pub(crate) struct Core {
     metadata: Arc<DriverMetadata>,
     token: Option<String>,
     device_state: DeviceState,
-    // Ordered, so that effects for several Remotes come in a defined order.
+    // Both ordered, so that effects come in a defined order.
     sessions: BTreeMap<ConnId, Session>,
+    entities: BTreeMap<String, EntityRecord>,
 }
 
 impl Core {
@@ -107,7 +229,44 @@ impl Core {
             token,
             device_state: DeviceState::Disconnected,
             sessions: BTreeMap::new(),
+            entities: BTreeMap::new(),
         }
+    }
+
+    /// Adds an entity with its first attributes.
+    pub(crate) fn add_entity(
+        &mut self,
+        def: EntityDef,
+        attributes: Map<String, Value>,
+    ) -> Result<Vec<Effect>, Error> {
+        if self.entities.contains_key(&def.entity_id) {
+            return Err(Error::DuplicateEntity(def.entity_id));
+        }
+        let id = def.entity_id.clone();
+        let entity_type = def.entity_type.clone();
+        self.entities
+            .insert(id.clone(), EntityRecord { def, attributes });
+
+        let mut effects = Vec::new();
+        self.announce(&id, &entity_type, &mut effects);
+        // A Remote that subscribed to the id has the entity configured and no state for it.
+        let attributes = self.entities[&id].attributes.clone();
+        self.publish(&id, &attributes, &mut effects);
+        Ok(effects)
+    }
+
+    /// Replaces the definition of an entity. Its attributes are kept.
+    pub(crate) fn redefine_entity(&mut self, def: EntityDef) -> Result<Vec<Effect>, Error> {
+        let Some(record) = self.entities.get_mut(&def.entity_id) else {
+            return Err(Error::UnknownEntity(def.entity_id));
+        };
+        let id = def.entity_id.clone();
+        let entity_type = def.entity_type.clone();
+        record.def = def;
+
+        let mut effects = Vec::new();
+        self.announce(&id, &entity_type, &mut effects);
+        Ok(effects)
     }
 
     /// Reacts to an input. The effects are to be applied in order.
@@ -177,8 +336,84 @@ impl Core {
                     }
                 }
             }
+            Input::RemoveEntity { id } => {
+                if let Some(record) = self.entities.remove(&id) {
+                    for session in self.sessions.values_mut() {
+                        session.missed_changes.remove(&id);
+                    }
+                    self.announce(&id, &record.def.entity_type, &mut effects);
+                }
+            }
+            Input::UpdateEntity { id, attributes } => {
+                let Some(record) = self.entities.get_mut(&id) else {
+                    return effects;
+                };
+                let changed: Map<String, Value> = attributes
+                    .into_iter()
+                    .filter(|(name, value)| record.attributes.get(name) != Some(value))
+                    .collect();
+                record.attributes.extend(changed.clone());
+                self.publish(&id, &changed, &mut effects);
+            }
+            Input::CommandFinished {
+                conn,
+                req_id,
+                result,
+            } => {
+                if self.sessions.contains_key(&conn) {
+                    let message = match result {
+                        Ok(()) => outgoing::ok(req_id),
+                        Err(e) => outgoing::error(req_id, e.status(), e.code(), &e.to_string()),
+                    };
+                    effects.push(Effect::Send { conn, message });
+                }
+            }
         }
         effects
+    }
+
+    /// Tells the Remotes that an entity was added or redefined, or removed if it does not
+    /// exist anymore. A Remote in standby is told when it wakes up.
+    fn announce(&mut self, id: &str, entity_type: &str, effects: &mut Vec<Effect>) {
+        let record = self.entities.get(id);
+        for (&conn, session) in &mut self.sessions {
+            if !session.hears_about(entity_type) {
+                continue;
+            }
+            if session.standby {
+                session
+                    .missed_definitions
+                    .insert(id.to_owned(), entity_type.to_owned());
+                continue;
+            }
+            let message = match record {
+                Some(record) => outgoing::entity_available(&record.def),
+                None => outgoing::entity_removed(entity_type, id),
+            };
+            effects.push(Effect::Send { conn, message });
+        }
+    }
+
+    /// Sends changed attributes of an entity to the Remotes that subscribed to it. For a Remote
+    /// in standby the entity is remembered instead.
+    fn publish(&mut self, id: &str, changed: &Map<String, Value>, effects: &mut Vec<Effect>) {
+        let Some(record) = self.entities.get(id) else {
+            return;
+        };
+        if changed.is_empty() {
+            return;
+        }
+        for (&conn, session) in &mut self.sessions {
+            if !session.authenticated || !session.subscriptions.contains(id) {
+                continue;
+            }
+            if session.standby {
+                session.missed_changes.insert(id.to_owned());
+            } else {
+                let message = outgoing::entity_change(&record.state_with(changed));
+                effects.push(Effect::Send { conn, message });
+            }
+        }
     }
 
     /// Marks the session as authenticated, tells the Remote and asks what it supports.
@@ -211,10 +446,11 @@ impl Core {
         data: Option<&Value>,
         effects: &mut Vec<Effect>,
     ) {
-        let Some(session) = self.sessions.get(&conn) else {
+        let Some(session) = self.sessions.get_mut(&conn) else {
             return;
         };
         let mut send = |message| effects.push(Effect::Send { conn, message });
+        let bad_request = || outgoing::error(id, 400, "BAD_REQUEST", "invalid msg_data");
 
         if msg == AUTH {
             if session.authenticated {
@@ -256,6 +492,65 @@ impl Core {
             }
             // The Integration API answers this request with an event.
             Ok(R2Request::GetDeviceState) => send(outgoing::device_state(self.device_state)),
+            Ok(R2Request::GetAvailableEntities) => {
+                let Some(request) = wire::data::<wire::AvailableEntities>(data) else {
+                    return send(bad_request());
+                };
+                let entity_type = request.entity_type();
+                let entities = self.entities.values().map(|record| &record.def);
+                let entities = entities.filter(|def| {
+                    session.supports(&def.entity_type)
+                        && entity_type.is_none_or(|t| t == def.entity_type)
+                });
+                send(outgoing::available_entities(
+                    id,
+                    request.filter.as_ref(),
+                    entities,
+                ));
+            }
+            Ok(R2Request::SubscribeEvents) => match wire::data::<wire::EntityIds>(data) {
+                Some(request) => {
+                    session.subscriptions.subscribe(request.entity_ids);
+                    send(outgoing::ok(id));
+                }
+                None => send(bad_request()),
+            },
+            Ok(R2Request::UnsubscribeEvents) => match wire::data::<wire::EntityIds>(data) {
+                Some(request) => {
+                    session.subscriptions.unsubscribe(request.entity_ids);
+                    send(outgoing::ok(id));
+                }
+                None => send(bad_request()),
+            },
+            Ok(R2Request::GetEntityStates) => {
+                let subscribed = self.entities.values();
+                let subscribed =
+                    subscribed.filter(|r| session.subscriptions.contains(&r.def.entity_id));
+                let states: Vec<_> = subscribed.map(EntityRecord::state).collect();
+                // The response contains what the Remote missed.
+                session.missed_changes.clear();
+                send(outgoing::entity_states(id, &states));
+            }
+            Ok(R2Request::EntityCommand) => {
+                let Some(command) = wire::data::<wire::EntityCommand>(data) else {
+                    return send(bad_request());
+                };
+                if !self.entities.contains_key(&command.entity_id) {
+                    debug!(
+                        conn,
+                        entity = command.entity_id,
+                        "command for an unknown entity"
+                    );
+                    return send(outgoing::error(id, 404, "NOT_FOUND", "unknown entity"));
+                }
+                effects.push(Effect::Dispatch(Dispatch {
+                    conn,
+                    req_id: id,
+                    entity_id: command.entity_id,
+                    cmd_id: command.cmd_id,
+                    params: command.params.unwrap_or_default(),
+                }));
+            }
             Ok(_) | Err(_) => {
                 debug!(conn, msg, "unsupported request");
                 send(outgoing::error(
@@ -315,19 +610,33 @@ impl Core {
         if !session.authenticated {
             return;
         }
+        let mut send = |message| effects.push(Effect::Send { conn, message });
         match R2Event::from_str(msg) {
             Ok(R2Event::EnterStandby) => session.standby = true,
-            Ok(R2Event::ExitStandby) => session.standby = false,
-            Ok(R2Event::Connect) => {}
-            Ok(_) | Err(_) => {
-                debug!(conn, msg, "ignored event");
-                return;
+            Ok(R2Event::Connect) => {
+                if !session.standby {
+                    send(outgoing::device_state(self.device_state));
+                }
             }
-        }
-        // After `connect` and after standby the Remote needs the current state.
-        if session.receives_events() {
-            let message = outgoing::device_state(self.device_state);
-            effects.push(Effect::Send { conn, message });
+            Ok(R2Event::ExitStandby) => {
+                session.standby = false;
+                // What the Remote missed: the device state, then entities, then their states.
+                send(outgoing::device_state(self.device_state));
+                for (id, entity_type) in std::mem::take(&mut session.missed_definitions) {
+                    match self.entities.get(&id) {
+                        Some(record) => send(outgoing::entity_available(&record.def)),
+                        None => send(outgoing::entity_removed(&entity_type, &id)),
+                    }
+                }
+                for id in std::mem::take(&mut session.missed_changes) {
+                    if let Some(record) = self.entities.get(&id)
+                        && session.subscriptions.contains(&id)
+                    {
+                        send(outgoing::entity_change(&record.state()));
+                    }
+                }
+            }
+            Ok(_) | Err(_) => debug!(conn, msg, "ignored event"),
         }
     }
 
@@ -419,6 +728,13 @@ mod tests {
                 }
                 Effect::Close { conn, code } => json!({ "close": conn, "code": code }),
                 Effect::StartAuthTimer { conn } => json!({ "auth_timer": conn }),
+                Effect::Dispatch(dispatch) => json!({
+                    "dispatch": dispatch.entity_id,
+                    "cmd_id": dispatch.cmd_id,
+                    "params": dispatch.params,
+                    "from": dispatch.conn,
+                    "req_id": dispatch.req_id,
+                }),
             })
             .collect()
     }
@@ -583,7 +899,7 @@ mod tests {
     fn unsupported_requests_get_501() {
         let mut core = core_with(&[1]);
         // Unknown, and known but not supported yet.
-        for msg in ["make_coffee", "subscribe_events"] {
+        for msg in ["make_coffee", "setup_driver"] {
             let effects = core.handle(request(1, 3, msg, None));
             assert_eq!(
                 summary(&effects),
@@ -721,5 +1037,523 @@ mod tests {
         );
         assert!(core.handle(malformed(1, None)).is_empty());
         assert!(core.handle(Input::AuthTimeout { conn: 1 }).is_empty());
+    }
+
+    // ---- entities ------------------------------------------------------------------------
+
+    use crate::entity::{Button, Entity, EntityKind, Raw, RawUpdate, Switch, SwitchState};
+
+    const ALL_TYPES: [&str; 3] = ["switch", "button", "webview"];
+
+    /// Lets the Remote report the entity types it supports. `webview` among them means that it
+    /// understands `entity_available` and `entity_removed`.
+    fn report_types(core: &mut Core, conn: ConnId, types: &[&str]) {
+        core.handle(response(conn, 2, "supported_entity_types", json!(types)));
+    }
+
+    fn add<K: EntityKind>(core: &mut Core, entity: Entity<K>) -> Vec<Effect> {
+        core.add_entity(entity.def, entity.attributes).unwrap()
+    }
+
+    fn update(core: &mut Core, id: &str, attributes: Value) -> Vec<Effect> {
+        core.handle(Input::UpdateEntity {
+            id: id.to_owned(),
+            attributes: attributes.as_object().unwrap().clone(),
+        })
+    }
+
+    fn remove(core: &mut Core, id: &str) -> Vec<Effect> {
+        core.handle(Input::RemoveEntity { id: id.to_owned() })
+    }
+
+    fn subscribe(core: &mut Core, conn: ConnId, ids: &[&str]) {
+        let effects = core.handle(request(
+            conn,
+            50,
+            "subscribe_events",
+            Some(json!({ "entity_ids": ids })),
+        ));
+        assert_eq!(
+            summary(&effects),
+            [json!({ "to": conn, "msg": "result", "req_id": 50, "code": 200 })]
+        );
+    }
+
+    /// The entity ids and attributes of the `entity_change` events, with their receivers.
+    fn changes(effects: &[Effect]) -> Vec<Value> {
+        effects
+            .iter()
+            .map(|effect| match effect {
+                Effect::Send { conn, message }
+                    if message.msg.as_deref() == Some("entity_change") =>
+                {
+                    let data = message.msg_data.as_ref().unwrap();
+                    json!({ "to": conn, "id": data["entity_id"], "attributes": data["attributes"] })
+                }
+                other => panic!("not an entity_change: {other:?}"),
+            })
+            .collect()
+    }
+
+    /// The ids of the entities in an `available_entities` or `entity_states` response.
+    fn ids(effects: &[Effect]) -> Vec<String> {
+        assert_eq!(effects.len(), 1, "{effects:?}");
+        let data = data(&effects[0]);
+        let list = data.get("available_entities").unwrap_or(&data);
+        let ids = list.as_array().unwrap().iter();
+        ids.map(|e| e["entity_id"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn subscriptions() {
+        let mut s = Subscriptions::default();
+        assert!(!s.contains("a"));
+
+        s.subscribe(vec!["a".into(), "b".into()]);
+        assert!(s.contains("a") && s.contains("b") && !s.contains("c"));
+        s.unsubscribe(vec!["a".into()]);
+        assert!(!s.contains("a") && s.contains("b"));
+
+        // Without ids: all entities.
+        s.subscribe(Vec::new());
+        assert!(s.contains("a") && s.contains("anything"));
+        s.unsubscribe(vec!["a".into()]);
+        assert!(!s.contains("a") && s.contains("b"));
+        s.subscribe(vec!["a".into()]);
+        assert!(s.contains("a"));
+        s.unsubscribe(Vec::new());
+        assert!(!s.contains("a") && !s.contains("b"));
+    }
+
+    #[test]
+    fn an_added_entity_is_available_and_its_id_is_unique() {
+        let mut core = core_with(&[1]);
+        assert!(add(&mut core, Switch::entity("switch.desk", "Desk")).is_empty());
+
+        let duplicate = Button::entity("switch.desk", "Other");
+        let error = core
+            .add_entity(duplicate.def, duplicate.attributes)
+            .unwrap_err();
+        assert!(matches!(error, Error::DuplicateEntity(id) if id == "switch.desk"));
+
+        let effects = core.handle(request(1, 4, "get_available_entities", None));
+        assert_eq!(
+            summary(&effects),
+            [json!({ "to": 1, "msg": "available_entities", "req_id": 4, "code": 200 })]
+        );
+        assert_eq!(
+            data(&effects[0]),
+            json!({ "available_entities": [{
+                "entity_id": "switch.desk",
+                "entity_type": "switch",
+                "name": { "en": "Desk" },
+                "features": ["on_off"]
+            }] })
+        );
+    }
+
+    #[test]
+    fn available_entities_can_be_filtered_by_type() {
+        let mut core = core_with(&[1]);
+        add(&mut core, Switch::entity("s", "S"));
+        add(&mut core, Button::entity("b", "B"));
+
+        let effects = core.handle(request(1, 4, "get_available_entities", Some(json!({}))));
+        assert_eq!(ids(&effects), ["b", "s"]);
+
+        let filter = json!({ "filter": { "entity_type": "button" } });
+        let effects = core.handle(request(1, 5, "get_available_entities", Some(filter)));
+        assert_eq!(ids(&effects), ["b"]);
+        assert_eq!(
+            data(&effects[0])["filter"],
+            json!({ "entity_type": "button" })
+        );
+
+        let effects = core.handle(request(1, 6, "get_available_entities", Some(json!("x"))));
+        assert_eq!(
+            summary(&effects),
+            [json!({ "to": 1, "msg": "result", "req_id": 6, "code": 400 })]
+        );
+    }
+
+    #[test]
+    fn a_remote_is_offered_only_the_types_it_supports() {
+        let mut core = core_with(&[1, 2]);
+        report_types(&mut core, 1, &["switch"]);
+        add(&mut core, Switch::entity("s", "S"));
+        add(&mut core, Raw::entity("ir_emitter", "ir", "IR"));
+
+        let effects = core.handle(request(1, 4, "get_available_entities", None));
+        assert_eq!(ids(&effects), ["s"]);
+        // A Remote that did not report its types is offered everything.
+        let effects = core.handle(request(2, 4, "get_available_entities", None));
+        assert_eq!(ids(&effects), ["ir", "s"]);
+    }
+
+    #[test]
+    fn remotes_that_understand_it_are_told_about_entity_changes() {
+        let mut core = core_with(&[1, 2, 3]);
+        report_types(&mut core, 1, &ALL_TYPES);
+        report_types(&mut core, 2, &["switch", "button"]); // An older Remote: no marker.
+        report_types(&mut core, 3, &["button", "webview"]); // Does not know switches.
+
+        let effects = add(&mut core, Switch::entity("s", "S"));
+        assert_eq!(
+            summary(&effects),
+            [json!({ "to": 1, "msg": "entity_available" })]
+        );
+        assert_eq!(data(&effects[0])["entity_id"], "s");
+
+        let redefined = Switch::entity("s", "New name");
+        let effects = core.redefine_entity(redefined.def).unwrap();
+        assert_eq!(
+            summary(&effects),
+            [json!({ "to": 1, "msg": "entity_available" })]
+        );
+        assert_eq!(data(&effects[0])["name"], json!({ "en": "New name" }));
+
+        let effects = remove(&mut core, "s");
+        assert_eq!(
+            summary(&effects),
+            [json!({ "to": 1, "msg": "entity_removed" })]
+        );
+        assert_eq!(
+            data(&effects[0]),
+            json!({ "entity_type": "switch", "entity_id": "s" })
+        );
+
+        // Removed means gone, also for a second removal and for a new definition.
+        assert!(remove(&mut core, "s").is_empty());
+        let error = core
+            .redefine_entity(Switch::entity("s", "S").def)
+            .unwrap_err();
+        assert!(matches!(error, Error::UnknownEntity(id) if id == "s"));
+        assert!(ids(&core.handle(request(1, 4, "get_available_entities", None))).is_empty());
+    }
+
+    #[test]
+    fn redefining_keeps_attributes_and_subscriptions() {
+        let mut core = core_with(&[1]);
+        add(
+            &mut core,
+            Switch::entity("s", "S").with_attributes(SwitchState::On),
+        );
+        subscribe(&mut core, 1, &["s"]);
+
+        core.redefine_entity(Switch::entity("s", "New").def)
+            .unwrap();
+        let effects = core.handle(request(1, 4, "get_entity_states", None));
+        assert_eq!(
+            data(&effects[0]),
+            json!([{ "entity_type": "switch", "entity_id": "s", "attributes": { "state": "ON" } }])
+        );
+    }
+
+    #[test]
+    fn entity_changes_during_standby_are_told_afterwards() {
+        let mut core = core_with(&[1]);
+        report_types(&mut core, 1, &ALL_TYPES);
+        add(&mut core, Switch::entity("old", "Old"));
+        core.handle(event(1, "enter_standby"));
+
+        assert!(add(&mut core, Switch::entity("new", "New")).is_empty());
+        assert!(add(&mut core, Button::entity("short-lived", "Short")).is_empty());
+        assert!(remove(&mut core, "short-lived").is_empty());
+        assert!(remove(&mut core, "old").is_empty());
+
+        let effects = core.handle(event(1, "exit_standby"));
+        assert_eq!(
+            summary(&effects),
+            [
+                json!({ "to": 1, "msg": "device_state" }),
+                json!({ "to": 1, "msg": "entity_available" }),
+                json!({ "to": 1, "msg": "entity_removed" }),
+                json!({ "to": 1, "msg": "entity_removed" }),
+            ]
+        );
+        assert_eq!(data(&effects[1])["entity_id"], "new");
+        assert_eq!(data(&effects[2])["entity_id"], "old");
+        assert_eq!(data(&effects[3])["entity_id"], "short-lived");
+        // Told once.
+        core.handle(event(1, "enter_standby"));
+        let effects = core.handle(event(1, "exit_standby"));
+        assert_eq!(
+            summary(&effects),
+            [json!({ "to": 1, "msg": "device_state" })]
+        );
+    }
+
+    #[test]
+    fn attributes_are_kept_without_a_remote() {
+        let mut core = core(None);
+        add(&mut core, Switch::entity("s", "S"));
+        assert!(update(&mut core, "s", json!({ "state": "ON" })).is_empty());
+        // An update for an entity that does not exist is ignored.
+        assert!(update(&mut core, "nothing", json!({ "state": "ON" })).is_empty());
+
+        core.handle(Input::Connected {
+            conn: 1,
+            header_auth: false,
+        });
+        subscribe(&mut core, 1, &["s"]);
+        let effects = core.handle(request(1, 4, "get_entity_states", None));
+        assert_eq!(
+            summary(&effects),
+            [json!({ "to": 1, "msg": "entity_states", "req_id": 4, "code": 200 })]
+        );
+        assert_eq!(
+            data(&effects[0]),
+            json!([{ "entity_type": "switch", "entity_id": "s", "attributes": { "state": "ON" } }])
+        );
+    }
+
+    #[test]
+    fn each_remote_has_its_own_subscriptions() {
+        let mut core = core_with(&[1, 2, 3]);
+        add(&mut core, Switch::entity("a", "A"));
+        add(&mut core, Switch::entity("b", "B"));
+        subscribe(&mut core, 1, &["a"]);
+        subscribe(&mut core, 2, &["b"]);
+        subscribe(&mut core, 3, &[]); // All entities.
+
+        let effects = update(&mut core, "a", json!({ "state": "ON" }));
+        let on = json!({ "state": "ON" });
+        assert_eq!(
+            changes(&effects),
+            [
+                json!({ "to": 1, "id": "a", "attributes": on }),
+                json!({ "to": 3, "id": "a", "attributes": on })
+            ]
+        );
+
+        let unsubscribe = json!({ "entity_ids": ["a"] });
+        let effects = core.handle(request(1, 9, "unsubscribe_events", Some(unsubscribe)));
+        assert_eq!(
+            summary(&effects),
+            [json!({ "to": 1, "msg": "result", "req_id": 9, "code": 200 })]
+        );
+        let effects = update(&mut core, "a", json!({ "state": "OFF" }));
+        assert_eq!(
+            changes(&effects),
+            [json!({ "to": 3, "id": "a", "attributes": { "state": "OFF" } })]
+        );
+
+        let invalid = json!({ "entity_ids": 5 });
+        let effects = core.handle(request(1, 9, "subscribe_events", Some(invalid)));
+        assert_eq!(
+            summary(&effects),
+            [json!({ "to": 1, "msg": "result", "req_id": 9, "code": 400 })]
+        );
+    }
+
+    #[test]
+    fn a_subscription_applies_to_an_entity_that_is_added_later() {
+        let mut core = core_with(&[1]);
+        subscribe(&mut core, 1, &["later"]);
+
+        // With attributes, the Remote gets them at once.
+        let effects = add(
+            &mut core,
+            Switch::entity("later", "Later").with_attributes(SwitchState::Off),
+        );
+        assert_eq!(
+            changes(&effects),
+            [json!({ "to": 1, "id": "later", "attributes": { "state": "OFF" } })]
+        );
+        let effects = update(&mut core, "later", json!({ "state": "ON" }));
+        assert_eq!(changes(&effects).len(), 1);
+
+        // Without attributes there is nothing to send yet.
+        subscribe(&mut core, 1, &["bare"]);
+        assert!(add(&mut core, Switch::entity("bare", "Bare")).is_empty());
+    }
+
+    #[test]
+    fn only_changed_attributes_are_sent() {
+        let mut core = core_with(&[1]);
+        let sensor = Raw::entity("sensor", "t", "T")
+            .with_attributes(RawUpdate::new().set("state", "ON").set("value", 20));
+        add(&mut core, sensor);
+        subscribe(&mut core, 1, &["t"]);
+
+        let effects = update(&mut core, "t", json!({ "state": "ON", "value": 21 }));
+        assert_eq!(
+            changes(&effects),
+            [json!({ "to": 1, "id": "t", "attributes": { "value": 21 } })]
+        );
+        assert!(update(&mut core, "t", json!({ "state": "ON", "value": 21 })).is_empty());
+
+        // A new attribute is a change, and the states contain everything.
+        let effects = update(&mut core, "t", json!({ "unit": "°C" }));
+        assert_eq!(changes(&effects).len(), 1);
+        let effects = core.handle(request(1, 4, "get_entity_states", None));
+        assert_eq!(
+            data(&effects[0])[0]["attributes"],
+            json!({ "state": "ON", "value": 21, "unit": "°C" })
+        );
+    }
+
+    #[test]
+    fn entity_states_are_those_of_the_subscribed_entities() {
+        let mut core = core_with(&[1]);
+        add(
+            &mut core,
+            Switch::entity("a", "A").with_attributes(SwitchState::On),
+        );
+        add(
+            &mut core,
+            Switch::entity("b", "B").with_attributes(SwitchState::Off),
+        );
+
+        assert!(ids(&core.handle(request(1, 4, "get_entity_states", None))).is_empty());
+        subscribe(&mut core, 1, &["b", "does-not-exist"]);
+        assert_eq!(
+            ids(&core.handle(request(1, 5, "get_entity_states", None))),
+            ["b"]
+        );
+    }
+
+    #[test]
+    fn changes_during_standby_are_sent_afterwards() {
+        let mut core = core_with(&[1]);
+        add(
+            &mut core,
+            Switch::entity("a", "A").with_attributes(SwitchState::Off),
+        );
+        add(
+            &mut core,
+            Switch::entity("b", "B").with_attributes(SwitchState::Off),
+        );
+        add(
+            &mut core,
+            Switch::entity("c", "C").with_attributes(SwitchState::Off),
+        );
+        subscribe(&mut core, 1, &["a", "c"]);
+        core.handle(event(1, "enter_standby"));
+
+        assert!(update(&mut core, "a", json!({ "state": "ON" })).is_empty());
+        assert!(update(&mut core, "a", json!({ "state": "OFF" })).is_empty());
+        assert!(update(&mut core, "b", json!({ "state": "ON" })).is_empty());
+        assert!(update(&mut core, "c", json!({ "state": "ON" })).is_empty());
+        assert!(remove(&mut core, "c").is_empty());
+
+        let effects = core.handle(event(1, "exit_standby"));
+        assert_eq!(
+            summary(&effects),
+            [
+                json!({ "to": 1, "msg": "device_state" }),
+                json!({ "to": 1, "msg": "entity_change" })
+            ]
+        );
+        // One event with the current attributes; nothing for what was not subscribed or is gone.
+        assert_eq!(
+            data(&effects[1]),
+            json!({ "entity_type": "switch", "entity_id": "a", "attributes": { "state": "OFF" } })
+        );
+        core.handle(event(1, "enter_standby"));
+        let effects = core.handle(event(1, "exit_standby"));
+        assert_eq!(
+            summary(&effects),
+            [json!({ "to": 1, "msg": "device_state" })]
+        );
+    }
+
+    #[test]
+    fn entity_states_deliver_what_was_missed() {
+        let mut core = core_with(&[1]);
+        add(&mut core, Switch::entity("a", "A"));
+        subscribe(&mut core, 1, &["a"]);
+        core.handle(event(1, "enter_standby"));
+        update(&mut core, "a", json!({ "state": "ON" }));
+
+        let effects = core.handle(request(1, 4, "get_entity_states", None));
+        assert_eq!(data(&effects[0])[0]["attributes"], json!({ "state": "ON" }));
+        let effects = core.handle(event(1, "exit_standby"));
+        assert_eq!(
+            summary(&effects),
+            [json!({ "to": 1, "msg": "device_state" })]
+        );
+    }
+
+    #[test]
+    fn a_command_for_an_entity_is_dispatched() {
+        let mut core = core_with(&[1]);
+        add(&mut core, Switch::entity("s", "S"));
+
+        let command = json!({ "entity_type": "switch", "entity_id": "s", "cmd_id": "on" });
+        let effects = core.handle(request(1, 4, "entity_command", Some(command)));
+        assert_eq!(
+            summary(&effects),
+            [json!({ "dispatch": "s", "cmd_id": "on", "params": {}, "from": 1, "req_id": 4 })]
+        );
+
+        let command = json!({ "entity_id": "s", "cmd_id": "on", "params": { "brightness": 50 } });
+        let effects = core.handle(request(1, 5, "entity_command", Some(command)));
+        assert_eq!(summary(&effects)[0]["params"], json!({ "brightness": 50 }));
+    }
+
+    #[test]
+    fn an_invalid_command_is_not_dispatched() {
+        let mut core = core_with(&[1]);
+        add(&mut core, Switch::entity("s", "S"));
+        let cases = [
+            (
+                Some(json!({ "entity_id": "unknown", "cmd_id": "on" })),
+                404,
+                "NOT_FOUND",
+            ),
+            (Some(json!({ "cmd_id": "on" })), 400, "BAD_REQUEST"),
+            (Some(json!({ "entity_id": "s" })), 400, "BAD_REQUEST"),
+            (None, 400, "BAD_REQUEST"),
+        ];
+        for (command, status, code) in cases {
+            let effects = core.handle(request(1, 4, "entity_command", command));
+            assert_eq!(
+                summary(&effects),
+                [json!({ "to": 1, "msg": "result", "req_id": 4, "code": status })]
+            );
+            assert_eq!(data(&effects[0])["code"], code);
+        }
+    }
+
+    #[test]
+    fn a_finished_command_is_answered() {
+        let mut core = core_with(&[1]);
+        let finished = |core: &mut Core, result| {
+            core.handle(Input::CommandFinished {
+                conn: 1,
+                req_id: 4,
+                result,
+            })
+        };
+
+        let effects = finished(&mut core, Ok(()));
+        assert_eq!(
+            summary(&effects),
+            [json!({ "to": 1, "msg": "result", "req_id": 4, "code": 200 })]
+        );
+
+        let errors = [
+            (CommandError::BadRequest("x".into()), 400),
+            (CommandError::NotFound("x".into()), 404),
+            (CommandError::Timeout, 408),
+            (CommandError::NotImplemented("x".into()), 501),
+            (CommandError::ServiceUnavailable("offline".into()), 503),
+            (CommandError::Failed("x".into()), 500),
+        ];
+        for (error, status) in errors {
+            let (code, text) = (error.code(), error.to_string());
+            let effects = finished(&mut core, Err(error));
+            assert_eq!(
+                summary(&effects),
+                [json!({ "to": 1, "msg": "result", "req_id": 4, "code": status })]
+            );
+            assert_eq!(data(&effects[0]), json!({ "code": code, "message": text }));
+        }
+
+        // The Remote is gone: nothing to answer.
+        core.handle(Input::Disconnected { conn: 1 });
+        assert!(finished(&mut core, Ok(())).is_empty());
     }
 }

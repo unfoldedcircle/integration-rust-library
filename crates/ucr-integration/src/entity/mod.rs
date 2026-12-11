@@ -1,0 +1,264 @@
+//! Entities: what a driver offers to the Remote.
+
+mod button;
+mod handle;
+mod raw;
+mod switch;
+pub(crate) mod worker;
+
+use std::marker::PhantomData;
+
+use serde_json::{Map, Value};
+
+pub use self::button::{Button, ButtonCommand, ButtonState, ButtonUpdate};
+pub use self::handle::{CommandHandler, EntityHandle};
+pub use self::raw::{Raw, RawCommand, RawUpdate};
+pub use self::switch::{
+    Switch, SwitchCommand, SwitchDeviceClass, SwitchFeature, SwitchState, SwitchUpdate,
+};
+use crate::Text;
+use crate::protocol::entity::EntityDef;
+
+/// The states every entity can have besides the ones of its kind.
+pub(crate) const UNAVAILABLE: &str = "UNAVAILABLE";
+pub(crate) const UNKNOWN: &str = "UNKNOWN";
+/// The attribute that holds the state of an entity.
+pub(crate) const STATE: &str = "state";
+
+mod sealed {
+    pub trait Sealed {}
+}
+
+/// A kind of entity, such as [`Switch`] or [`Button`].
+///
+/// The kind decides which commands an entity receives and which attributes it has. It is the
+/// type parameter of [`Entity`], [`EntityHandle`] and [`CommandHandler`].
+///
+/// The trait cannot be implemented outside the library. For an entity type without a kind, use
+/// [`Raw`].
+pub trait EntityKind: sealed::Sealed + Send + Sync + 'static {
+    /// A command for an entity of the kind.
+    type Command: Send + 'static;
+    /// A change of attributes of an entity of the kind.
+    type Update: Send + 'static;
+
+    #[doc(hidden)]
+    fn parse_command(
+        cmd_id: &str,
+        params: Map<String, Value>,
+    ) -> Result<Self::Command, CommandError>;
+
+    #[doc(hidden)]
+    fn attributes(update: Self::Update) -> Map<String, Value>;
+}
+
+/// The definition of an entity: what a Remote needs to know to offer it to the user.
+///
+/// Created by the `entity` function of a kind, for example [`Switch::entity`], and given to
+/// [`IntegrationHandle::add_entity`](crate::IntegrationHandle::add_entity).
+///
+/// ```
+/// use ucr_integration::entity::{Switch, SwitchFeature, SwitchState};
+///
+/// let lamp = Switch::entity("switch.desk", "Desk lamp")
+///     .with_features([SwitchFeature::OnOff, SwitchFeature::Toggle])
+///     .with_area("Office")
+///     .with_attributes(SwitchState::Off);
+/// assert_eq!(lamp.id(), "switch.desk");
+/// ```
+#[derive(Debug, Clone)]
+pub struct Entity<K: EntityKind> {
+    pub(crate) def: EntityDef,
+    /// The attributes the entity has when it is added.
+    pub(crate) attributes: Map<String, Value>,
+    kind: PhantomData<fn() -> K>,
+}
+
+impl<K: EntityKind> Entity<K> {
+    pub(crate) fn new(entity_type: &str, id: impl Into<String>, name: impl Into<Text>) -> Self {
+        Self {
+            def: EntityDef {
+                entity_id: id.into(),
+                entity_type: entity_type.to_owned(),
+                device_class: None,
+                name: name.into(),
+                icon: None,
+                description: None,
+                features: Vec::new(),
+                area: None,
+                options: Map::new(),
+            },
+            attributes: Map::new(),
+            kind: PhantomData,
+        }
+    }
+
+    /// The id of the entity.
+    pub fn id(&self) -> &str {
+        &self.def.entity_id
+    }
+
+    /// Sets the icon, for example `uc:light`. Without one the Remote uses the icon of the
+    /// entity type.
+    #[must_use]
+    pub fn with_icon(mut self, icon: impl Into<String>) -> Self {
+        self.def.icon = Some(icon.into());
+        self
+    }
+
+    /// Sets a description for the user.
+    #[must_use]
+    pub fn with_description(mut self, description: impl Into<Text>) -> Self {
+        self.def.description = Some(description.into());
+        self
+    }
+
+    /// Sets the area the entity is in, for example `Living room`.
+    #[must_use]
+    pub fn with_area(mut self, area: impl Into<String>) -> Self {
+        self.def.area = Some(area.into());
+        self
+    }
+
+    /// Sets attributes the entity has from the start. Without them the entity has no state
+    /// until its first [`update`](EntityHandle::update).
+    #[must_use]
+    pub fn with_attributes(mut self, attributes: impl Into<K::Update>) -> Self {
+        self.attributes.extend(K::attributes(attributes.into()));
+        self
+    }
+}
+
+/// Why a command was not executed. The Remote shows the user that the command failed.
+///
+/// A [`CommandHandler`] returns it; the library sends it to the Remote as the status code in the
+/// parentheses, with the text.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum CommandError {
+    /// The command or one of its parameters is not valid (400).
+    #[error("bad request: {0}")]
+    BadRequest(String),
+    /// What the command refers to does not exist (404).
+    #[error("not found: {0}")]
+    NotFound(String),
+    /// The device did not answer in time (408). Also sent by the library when a handler does
+    /// not finish within the command timeout.
+    #[error("timeout")]
+    Timeout,
+    /// The entity does not support the command (501).
+    #[error("not implemented: {0}")]
+    NotImplemented(String),
+    /// The device cannot be reached at the moment (503).
+    #[error("service unavailable: {0}")]
+    ServiceUnavailable(String),
+    /// The command failed for another reason (500).
+    #[error("{0}")]
+    Failed(String),
+}
+
+impl CommandError {
+    /// The status code of the response.
+    pub(crate) fn status(&self) -> u16 {
+        match self {
+            Self::BadRequest(_) => 400,
+            Self::NotFound(_) => 404,
+            Self::Timeout => 408,
+            Self::NotImplemented(_) => 501,
+            Self::ServiceUnavailable(_) => 503,
+            Self::Failed(_) => 500,
+        }
+    }
+
+    /// The error code of the response.
+    pub(crate) fn code(&self) -> &'static str {
+        match self {
+            Self::BadRequest(_) => "BAD_REQUEST",
+            Self::NotFound(_) => "NOT_FOUND",
+            Self::Timeout => "TIMEOUT",
+            Self::NotImplemented(_) => "NOT_IMPLEMENTED",
+            Self::ServiceUnavailable(_) => "SERVICE_UNAVAILABLE",
+            Self::Failed(_) => "SERVER_ERROR",
+        }
+    }
+
+    /// The error for a command id a kind does not know.
+    pub(crate) fn unknown_command(cmd_id: &str) -> Self {
+        Self::NotImplemented(format!("unknown command: {cmd_id}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn common_fields_of_a_definition() {
+        let entity = Raw::entity(
+            "sensor",
+            "sensor.temp",
+            Text::en("Temperature").with("de", "Temperatur"),
+        )
+        .with_icon("uc:temperature")
+        .with_description("Outside")
+        .with_area("Garden")
+        .with_attributes(RawUpdate::new().set("state", "ON").set("value", 21.5));
+
+        assert_eq!(entity.id(), "sensor.temp");
+        assert_eq!(
+            serde_json::to_value(&entity.def).unwrap(),
+            json!({
+                "entity_id": "sensor.temp",
+                "entity_type": "sensor",
+                "name": { "en": "Temperature", "de": "Temperatur" },
+                "icon": "uc:temperature",
+                "description": { "en": "Outside" },
+                "features": [],
+                "area": "Garden"
+            })
+        );
+        assert_eq!(
+            Value::Object(entity.attributes),
+            json!({ "state": "ON", "value": 21.5 })
+        );
+    }
+
+    #[test]
+    fn command_errors_map_to_status_codes() {
+        let errors = [
+            (
+                CommandError::BadRequest("x".into()),
+                400,
+                "BAD_REQUEST",
+                "bad request: x",
+            ),
+            (
+                CommandError::NotFound("x".into()),
+                404,
+                "NOT_FOUND",
+                "not found: x",
+            ),
+            (CommandError::Timeout, 408, "TIMEOUT", "timeout"),
+            (
+                CommandError::NotImplemented("x".into()),
+                501,
+                "NOT_IMPLEMENTED",
+                "not implemented: x",
+            ),
+            (
+                CommandError::ServiceUnavailable("x".into()),
+                503,
+                "SERVICE_UNAVAILABLE",
+                "service unavailable: x",
+            ),
+            (CommandError::Failed("x".into()), 500, "SERVER_ERROR", "x"),
+        ];
+        for (error, status, code, text) in errors {
+            assert_eq!(error.status(), status);
+            assert_eq!(error.code(), code);
+            assert_eq!(error.to_string(), text);
+        }
+    }
+}

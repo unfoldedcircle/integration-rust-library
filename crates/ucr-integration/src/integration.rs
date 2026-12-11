@@ -7,11 +7,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::net::TcpListener;
-use tokio::sync::mpsc;
-use tokio_util::sync::CancellationToken;
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinHandle;
+use tokio_util::sync::{CancellationToken, DropGuard};
 
 use crate::engine::core::{Core, Input};
 use crate::engine::{self, COMMAND_QUEUE, Command};
+use crate::entity::worker::{self, JOB_QUEUE};
+use crate::entity::{CommandHandler, Entity, EntityHandle, EntityKind};
 use crate::transport::{self, Config};
 use crate::{DeviceState, DriverMetadata, Error, MessageTracing};
 
@@ -43,9 +46,13 @@ pub struct Integration {
     listener: TcpListener,
     local_addr: SocketAddr,
     config: Arc<Config>,
-    core: Core,
+    command_timeout: Duration,
     commands: mpsc::Sender<Command>,
-    commands_rx: mpsc::Receiver<Command>,
+    /// The engine runs from `bind` on, so that handles work before the driver serves Remotes.
+    engine: JoinHandle<()>,
+    stop: CancellationToken,
+    /// Stops the engine if the integration is dropped without having run.
+    _stop_on_drop: DropGuard,
 }
 
 impl Integration {
@@ -54,6 +61,7 @@ impl Integration {
         IntegrationBuilder {
             metadata,
             listen: None,
+            command_timeout: Duration::from_secs(10),
             config: Config {
                 token: None,
                 ping_interval: Duration::from_secs(20),
@@ -69,6 +77,7 @@ impl Integration {
     pub fn handle(&self) -> IntegrationHandle {
         IntegrationHandle {
             commands: self.commands.clone(),
+            command_timeout: self.command_timeout,
         }
     }
 
@@ -105,16 +114,9 @@ impl Integration {
     ///
     /// [`Error::Stopped`] if the driver stopped by itself because of an internal failure.
     pub async fn run_until(self, shutdown: impl Future<Output = ()> + Send) -> Result<(), Error> {
-        let stop = CancellationToken::new();
-        // Stops the tasks also when this future is dropped.
-        let _stop_on_drop = stop.clone().drop_guard();
-
-        let mut engine = tokio::spawn(engine::run(
-            self.core,
-            self.commands_rx,
-            self.commands.downgrade(),
-            stop.clone(),
-        ));
+        // `self._stop_on_drop` stops the tasks also when this future is dropped.
+        let stop = self.stop;
+        let mut engine = self.engine;
         let mut server = tokio::spawn(transport::serve(
             self.listener,
             self.config,
@@ -162,6 +164,7 @@ impl fmt::Debug for Integration {
 pub struct IntegrationBuilder {
     metadata: DriverMetadata,
     listen: Option<SocketAddr>,
+    command_timeout: Duration,
     config: Config,
 }
 
@@ -220,7 +223,17 @@ impl IntegrationBuilder {
         self
     }
 
-    /// Starts to listen. Remotes are served once the returned [`Integration`] runs.
+    /// Sets how long a [`CommandHandler`] may take for one command. A command that takes
+    /// longer is answered as timed out and its handler call is dropped. The default is 10
+    /// seconds.
+    #[must_use]
+    pub fn command_timeout(mut self, timeout: Duration) -> Self {
+        self.command_timeout = timeout;
+        self
+    }
+
+    /// Starts to listen. Remotes are served once the returned [`Integration`] runs; handles
+    /// work from now on, so entities can be added before the first Remote connects.
     ///
     /// # Errors
     ///
@@ -236,13 +249,22 @@ impl IntegrationBuilder {
 
         let (commands, commands_rx) = mpsc::channel(COMMAND_QUEUE);
         let core = Core::new(Arc::new(self.metadata), self.config.token.clone());
+        let stop = CancellationToken::new();
+        let engine = tokio::spawn(engine::run(
+            core,
+            commands_rx,
+            commands.downgrade(),
+            stop.clone(),
+        ));
         Ok(Integration {
             listener,
             local_addr,
             config: Arc::new(self.config),
-            core,
+            command_timeout: self.command_timeout,
             commands,
-            commands_rx,
+            engine,
+            _stop_on_drop: stop.clone().drop_guard(),
+            stop,
         })
     }
 }
@@ -261,6 +283,7 @@ impl fmt::Debug for IntegrationBuilder {
 #[derive(Clone)]
 pub struct IntegrationHandle {
     commands: mpsc::Sender<Command>,
+    command_timeout: Duration,
 }
 
 impl IntegrationHandle {
@@ -277,6 +300,70 @@ impl IntegrationHandle {
             .send(Command::Input(Input::SetDeviceState(state)))
             .await
             .map_err(|_| Error::Stopped)
+    }
+}
+
+impl IntegrationHandle {
+    /// Adds an entity to the driver. `handler` executes the commands Remotes send for it.
+    ///
+    /// An entity can be added at any time. Remotes that are connected and support it are told
+    /// about the new entity; a Remote that had the entity configured before gets the attributes
+    /// set on `entity` at once.
+    ///
+    /// ```no_run
+    /// use ucr_integration::entity::{CommandError, EntityHandle, Switch, SwitchCommand, SwitchState};
+    ///
+    /// # async fn example(handle: ucr_integration::IntegrationHandle) -> Result<(), ucr_integration::Error> {
+    /// let lamp = handle
+    ///     .add_entity(
+    ///         Switch::entity("switch.desk", "Desk lamp").with_attributes(SwitchState::Off),
+    ///         |lamp: EntityHandle<Switch>, command: SwitchCommand| async move {
+    ///             // Send the command to the device here.
+    ///             let state = match command {
+    ///                 SwitchCommand::On => SwitchState::On,
+    ///                 SwitchCommand::Off => SwitchState::Off,
+    ///                 _ => return Err(CommandError::NotImplemented("only on and off".into())),
+    ///             };
+    ///             lamp.update(state).await.ok();
+    ///             Ok(())
+    ///         },
+    ///     )
+    ///     .await?;
+    ///
+    /// // Whenever the device reports its state:
+    /// lamp.update(SwitchState::On).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::DuplicateEntity`] if an entity with the same id exists,
+    /// [`Error::InvalidEntity`] if the id is empty, [`Error::Stopped`] if the driver is not
+    /// running anymore.
+    pub async fn add_entity<K: EntityKind>(
+        &self,
+        entity: Entity<K>,
+        handler: impl CommandHandler<K>,
+    ) -> Result<EntityHandle<K>, Error> {
+        if entity.id().is_empty() {
+            return Err(Error::InvalidEntity("the id is empty".into()));
+        }
+        let handle = EntityHandle::new(entity.id(), self.commands.clone());
+        let (jobs, jobs_rx) = mpsc::channel(JOB_QUEUE);
+        let (reply, result) = oneshot::channel();
+        let add = Command::AddEntity {
+            def: entity.def,
+            attributes: entity.attributes,
+            jobs,
+            reply,
+        };
+        self.commands.send(add).await.map_err(|_| Error::Stopped)?;
+        result.await.map_err(|_| Error::Stopped)??;
+
+        let deadline = self.command_timeout;
+        tokio::spawn(worker::run(handle.clone(), handler, jobs_rx, deadline));
+        Ok(handle)
     }
 }
 

@@ -1,5 +1,6 @@
 //! The Integration API messages as the library reads and writes them. No I/O.
 
+pub(crate) mod entity;
 pub(crate) mod outgoing;
 pub(crate) mod trace;
 

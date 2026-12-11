@@ -1,0 +1,211 @@
+//! What a driver holds of an entity it added.
+
+use std::fmt;
+use std::future::Future;
+use std::marker::PhantomData;
+use std::sync::Arc;
+
+use tokio::sync::{mpsc, oneshot};
+
+use super::{CommandError, Entity, EntityKind};
+use crate::Error;
+use crate::engine::Command;
+use crate::engine::core::Input;
+
+/// Executes the commands a Remote sends for an entity.
+///
+/// The library calls [`command`](Self::command) for one command of the entity at a time, in the
+/// order the commands arrived, on a task of its own: other entities and the connections to the
+/// Remotes are not held up while it runs. A call that takes longer than the command timeout
+/// (10 seconds unless [configured](crate::IntegrationBuilder::command_timeout)) is dropped and
+/// the Remote is told that the command timed out.
+///
+/// When the device confirms the command, report the new state with
+/// [`EntityHandle::update`]: the Remote shows what the entity reports, not what was commanded.
+///
+/// Do not block the thread in a handler, for example with a blocking network call; use
+/// asynchronous I/O or [`tokio::task::spawn_blocking`].
+///
+/// ```
+/// use ucr_integration::entity::{CommandError, CommandHandler, EntityHandle, Switch, SwitchCommand, SwitchState};
+///
+/// struct Relay { /* the connection to the device */ }
+///
+/// impl CommandHandler<Switch> for Relay {
+///     async fn command(&self, entity: &EntityHandle<Switch>, command: SwitchCommand) -> Result<(), CommandError> {
+///         let on = match command {
+///             SwitchCommand::On => true,
+///             SwitchCommand::Off => false,
+///             _ => return Err(CommandError::NotImplemented("only on and off".into())),
+///         };
+///         // Send it to the device here, and fail with `CommandError::ServiceUnavailable` if
+///         // the device cannot be reached.
+///         let state = if on { SwitchState::On } else { SwitchState::Off };
+///         entity.update(state).await.ok();
+///         Ok(())
+///     }
+/// }
+/// ```
+///
+/// A closure or function that takes the handle by value and the command is a handler too:
+///
+/// ```
+/// use ucr_integration::entity::{Button, ButtonCommand, CommandError, EntityHandle};
+///
+/// async fn restart(_entity: EntityHandle<Button>, _command: ButtonCommand) -> Result<(), CommandError> {
+///     Ok(())
+/// }
+/// # fn is_handler(_: impl ucr_integration::entity::CommandHandler<Button>) {}
+/// # is_handler(restart);
+/// ```
+pub trait CommandHandler<K: EntityKind>: Send + Sync + 'static {
+    /// Executes a command for `entity`.
+    ///
+    /// Returning `Ok` tells the Remote that the command was accepted. An error is sent to the
+    /// Remote with its status code and text.
+    fn command(
+        &self,
+        entity: &EntityHandle<K>,
+        command: K::Command,
+    ) -> impl Future<Output = Result<(), CommandError>> + Send;
+}
+
+impl<K, F, Fut> CommandHandler<K> for F
+where
+    K: EntityKind,
+    F: Fn(EntityHandle<K>, K::Command) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Result<(), CommandError>> + Send,
+{
+    fn command(
+        &self,
+        entity: &EntityHandle<K>,
+        command: K::Command,
+    ) -> impl Future<Output = Result<(), CommandError>> + Send {
+        self(entity.clone(), command)
+    }
+}
+
+/// An entity of a running driver. Returned by
+/// [`IntegrationHandle::add_entity`](crate::IntegrationHandle::add_entity).
+///
+/// Handles are cheap to clone and can be used from any task. Dropping a handle does not remove
+/// the entity.
+pub struct EntityHandle<K: EntityKind> {
+    id: Arc<str>,
+    commands: mpsc::Sender<Command>,
+    kind: PhantomData<fn() -> K>,
+}
+
+impl<K: EntityKind> EntityHandle<K> {
+    pub(crate) fn new(id: &str, commands: mpsc::Sender<Command>) -> Self {
+        Self {
+            id: id.into(),
+            commands,
+            kind: PhantomData,
+        }
+    }
+
+    pub(crate) fn commands(&self) -> &mpsc::Sender<Command> {
+        &self.commands
+    }
+
+    /// The id of the entity.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// Reports attributes of the entity, usually because the device reported a change.
+    ///
+    /// Call it whenever the device says something, whether or not a Remote is connected: the
+    /// library keeps the attributes and sends what changed to the Remotes that use the entity.
+    /// Reporting a value the entity already has sends nothing.
+    ///
+    /// An update of an entity that was removed is ignored.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Stopped`] if the driver is not running anymore.
+    pub async fn update(&self, update: impl Into<K::Update>) -> Result<(), Error> {
+        let attributes = K::attributes(update.into());
+        if attributes.is_empty() {
+            return Ok(());
+        }
+        let id = self.id.to_string();
+        self.commands
+            .send(Command::Input(Input::UpdateEntity { id, attributes }))
+            .await
+            .map_err(|_| Error::Stopped)
+    }
+
+    /// Replaces the definition of the entity, for example after the device got new features.
+    ///
+    /// The attributes of the entity and the subscriptions of the Remotes are kept; attributes
+    /// set on `entity` are not applied. Remotes that support it are told about the new
+    /// definition, others see it when they request the available entities again.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidEntity`] if `entity` has another id, [`Error::UnknownEntity`] if the
+    /// entity was removed, [`Error::Stopped`] if the driver is not running anymore.
+    pub async fn redefine(&self, entity: Entity<K>) -> Result<(), Error> {
+        if entity.id() != &*self.id {
+            return Err(Error::InvalidEntity(format!(
+                "the definition has the id `{}`, the entity has the id `{}`",
+                entity.id(),
+                self.id
+            )));
+        }
+        let (reply, result) = oneshot::channel();
+        let def = entity.def;
+        self.request(Command::RedefineEntity { def, reply }, result)
+            .await
+    }
+
+    /// Removes the entity from the driver. Removing an entity that was removed already does
+    /// nothing.
+    ///
+    /// Remotes that support it are told. An entity the user configured stays configured in the
+    /// Remote and is shown as unavailable. A command that is running finishes; commands that
+    /// are waiting behind it are then answered as not found.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Stopped`] if the driver is not running anymore.
+    pub async fn remove(&self) -> Result<(), Error> {
+        let (reply, result) = oneshot::channel();
+        let id = self.id.to_string();
+        self.request(Command::RemoveEntity { id, reply }, result)
+            .await
+    }
+
+    /// Sends a command to the engine and waits for its answer.
+    async fn request(
+        &self,
+        command: Command,
+        result: oneshot::Receiver<Result<(), Error>>,
+    ) -> Result<(), Error> {
+        self.commands
+            .send(command)
+            .await
+            .map_err(|_| Error::Stopped)?;
+        result.await.map_err(|_| Error::Stopped)?
+    }
+}
+
+impl<K: EntityKind> Clone for EntityHandle<K> {
+    fn clone(&self) -> Self {
+        Self {
+            id: self.id.clone(),
+            commands: self.commands.clone(),
+            kind: PhantomData,
+        }
+    }
+}
+
+impl<K: EntityKind> fmt::Debug for EntityHandle<K> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EntityHandle")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
