@@ -1,0 +1,34 @@
+# Spec Delta
+
+## Purpose
+
+Lets a Remote find a driver that runs on another machine in the local network.
+
+## ADDED Requirements
+
+### Requirement: A running driver advertises itself
+While the driver serves Remotes, it SHALL advertise the mDNS service `_uc-integration._tcp`
+with its driver id as instance name, the port it listens on, and a TXT record with `name` (the
+English name of the driver), `developer`, `ver` (the driver version), `ver_api` and `pwd`
+(`true` if a token is configured). When it shuts down it SHALL withdraw the advertisement.
+
+#### Scenario: Discovery
+- **WHEN** a driver with the id `my-driver` runs on port 9090
+- **THEN** a browser for `_uc-integration._tcp` finds the instance `my-driver` on port 9090 with the driver's name and version in its TXT record
+
+### Requirement: Advertising can be switched off
+The driver SHALL NOT advertise itself when `UC_DISABLE_MDNS_PUBLISH` is `true` or `1`, when
+the driver switches it off in code, or when the library is built without the `mdns` feature. A
+setting in code SHALL take precedence over the environment variable.
+
+#### Scenario: On the Remote
+- **WHEN** a driver is started with `UC_DISABLE_MDNS_PUBLISH=true`
+- **THEN** it does not advertise itself
+
+### Requirement: A failure to advertise does not stop the driver
+When the advertisement cannot be published, the driver SHALL log a warning and serve Remotes
+all the same.
+
+#### Scenario: No multicast
+- **WHEN** the mDNS service cannot be registered on the machine
+- **THEN** the driver runs and a Remote can connect to it by address
