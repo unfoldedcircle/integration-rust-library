@@ -28,7 +28,10 @@ impl Driver {
     pub async fn start_with(
         configure: impl FnOnce(IntegrationBuilder) -> IntegrationBuilder,
     ) -> Self {
-        let builder = Integration::builder(metadata()).listen(([127, 0, 0, 1], 0));
+        // Not advertised: the tests connect by address, and many drivers run at once.
+        let builder = Integration::builder(metadata())
+            .listen(([127, 0, 0, 1], 0))
+            .mdns(false);
         let integration = configure(builder).bind().await.unwrap();
         let addr = integration.local_addr();
         let handle = integration.handle();

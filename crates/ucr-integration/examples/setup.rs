@@ -4,7 +4,8 @@
 //! Run it with `cargo run --example setup`, register it in the Remote as an external
 //! integration with the URL `ws://<address of this computer>:9090` and start its setup.
 
-use tracing::{Level, info};
+use tracing::info;
+use ucr_integration::logging::Level;
 use ucr_integration::setup::{Confirmation, Field, Form, SetupContext, SetupError};
 use ucr_integration::{DriverMetadata, Error, Integration, MessageTracing, Text};
 
@@ -49,9 +50,8 @@ async fn setup(mut ctx: SetupContext) -> Result<(), SetupError> {
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {
-    tracing_subscriber::fmt()
-        .with_max_level(Level::DEBUG)
-        .init();
+    // The debug level shows the traced messages.
+    ucr_integration::logging::init_with_level(Level::Debug);
 
     // The first page of the setup is part of the metadata: the Remote shows it before it
     // starts the flow.
@@ -69,9 +69,6 @@ async fn main() -> Result<(), Error> {
         .await?;
     info!("listening on {}", integration.local_addr());
 
-    integration
-        .run_until(async {
-            tokio::signal::ctrl_c().await.ok();
-        })
-        .await
+    // Until Ctrl-C or SIGTERM.
+    integration.run_until_shutdown().await
 }

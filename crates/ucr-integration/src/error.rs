@@ -15,6 +15,14 @@ pub enum Error {
         #[source]
         source: std::io::Error,
     },
+    /// An environment variable that configures the driver has a value that cannot be used.
+    #[error("invalid value of the environment variable {name}: {value}")]
+    InvalidEnvironment {
+        /// The name of the variable.
+        name: &'static str,
+        /// Its value.
+        value: String,
+    },
     /// The driver metadata is incomplete or not valid JSON. The text names the problem.
     #[error("invalid driver metadata: {0}")]
     InvalidMetadata(String),
@@ -75,6 +83,14 @@ mod tests {
         assert_eq!(
             Error::UnknownDevice("bridge-1".into()).to_string(),
             "there is no device with the id `bridge-1`"
+        );
+        let environment = Error::InvalidEnvironment {
+            name: "UC_INTEGRATION_HTTP_PORT",
+            value: "abc".into(),
+        };
+        assert_eq!(
+            environment.to_string(),
+            "invalid value of the environment variable UC_INTEGRATION_HTTP_PORT: abc"
         );
         assert_eq!(Error::Stopped.to_string(), "the integration has stopped");
     }

@@ -33,6 +33,16 @@ _Changes in the next release_
   built with `Form`, `Field` and `Confirmation`; `DriverMetadata::with_setup_form` sets the first page.
 - The library sends progress to the Remote while a setup flow works, ends the flow when the setup is aborted, and
   sends errors (`SetupError`) in a form that Remotes before API 0.19 understand as well.
+- Settings from the environment: `IntegrationBuilder::bind` takes the listening address
+  (`UC_INTEGRATION_INTERFACE`, `UC_INTEGRATION_HTTP_PORT`), message tracing (`UC_API_MSG_TRACING`) and mDNS
+  (`UC_DISABLE_MDNS_PUBLISH`, `UC_MDNS_LOCAL_HOSTNAME`) from the environment unless they are set in code.
+- `Integration::run_until_shutdown` serves Remotes until Ctrl-C or SIGTERM.
+- `ucr_integration::config`: `ConfigStore` keeps a serializable value as a JSON file that is replaced atomically;
+  `config_dir` and `data_dir` are the directories the Remote gives a driver.
+- mDNS advertisement as `_uc-integration._tcp` while the driver runs (feature `mdns`, default;
+  `IntegrationBuilder::mdns`).
+- `ucr_integration::logging` (feature `logging`, default): `init` sets up log output with priority prefixes for the
+  systemd journal or with time and level for a terminal; `LogHandle` changes the level while the driver runs.
 - `ucr-integration-testing`: `RemoteSimulator`, a simulated Remote for testing a driver without a device.
   `RemoteSimulatorBuilder::api_version` sets the API version it reports.
 

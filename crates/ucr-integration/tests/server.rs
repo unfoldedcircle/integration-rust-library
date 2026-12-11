@@ -90,6 +90,7 @@ async fn shutdown_closes_connections_with_1001() {
 async fn dropping_the_run_call_stops_the_driver() {
     let integration = Integration::builder(common::metadata())
         .listen(([127, 0, 0, 1], 0))
+        .mdns(false)
         .bind()
         .await
         .unwrap();

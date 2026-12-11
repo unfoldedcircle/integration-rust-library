@@ -136,6 +136,12 @@ impl DriverMetadata {
         self.port
     }
 
+    /// The name of the developer, for the mDNS advertisement.
+    #[cfg_attr(not(feature = "mdns"), allow(dead_code))]
+    pub(crate) fn developer_name(&self) -> Option<&str> {
+        self.developer.as_ref()?.name.as_deref()
+    }
+
     /// Sets the version of the driver. [SemVer](https://semver.org/) is preferred.
     #[must_use]
     pub fn with_version(mut self, version: impl Into<String>) -> Self {

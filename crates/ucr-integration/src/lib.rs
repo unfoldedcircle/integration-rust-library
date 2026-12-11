@@ -6,11 +6,17 @@
 //! commands.
 
 mod auth;
+pub mod config;
 mod device;
 mod engine;
 pub mod entity;
+mod env;
 mod error;
 mod integration;
+#[cfg(feature = "logging")]
+pub mod logging;
+#[cfg(feature = "mdns")]
+mod mdns;
 mod metadata;
 mod protocol;
 pub mod setup;

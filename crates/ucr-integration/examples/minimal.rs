@@ -4,15 +4,14 @@
 //! Run it with `cargo run --example minimal` and register it in the Remote as an external
 //! integration with the URL `ws://<address of this computer>:9090`.
 
-use tracing::{Level, info};
+use tracing::info;
+use ucr_integration::logging::Level;
 use ucr_integration::{DeviceState, DriverMetadata, Error, Integration, MessageTracing};
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {
-    // Debug level shows the traced messages.
-    tracing_subscriber::fmt()
-        .with_max_level(Level::DEBUG)
-        .init();
+    // The debug level shows the traced messages.
+    ucr_integration::logging::init_with_level(Level::Debug);
 
     let metadata = DriverMetadata::new("minimal", "Minimal example", env!("CARGO_PKG_VERSION"))?
         .with_icon("uc:integration")
@@ -27,10 +26,6 @@ async fn main() -> Result<(), Error> {
     let handle = integration.handle();
     handle.set_device_state(DeviceState::Connected).await?;
 
-    integration
-        .run_until(async {
-            tokio::signal::ctrl_c().await.ok();
-            info!("shutting down");
-        })
-        .await
+    // Until Ctrl-C or SIGTERM.
+    integration.run_until_shutdown().await
 }
