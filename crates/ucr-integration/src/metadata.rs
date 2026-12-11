@@ -1,0 +1,346 @@
+//! The metadata that describes a driver to the Remote.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use crate::{Error, Text};
+
+/// What the driver is: its id, name, version and the other fields of `driver.json`.
+///
+/// The Remote reads the metadata when the driver is registered and shows it to the user. Most
+/// drivers keep it in a `driver.json` file, which is also what the Remote reads when the driver
+/// is installed on the device, and compile the file in:
+///
+/// ```
+/// use ucr_integration::DriverMetadata;
+///
+/// # let json = r#"{ "driver_id": "example", "name": { "en": "Example" }, "version": "1.0.0" }"#;
+/// # /*
+/// let json = include_str!("../driver.json");
+/// # */
+/// let metadata = DriverMetadata::from_json(json)?;
+/// assert_eq!(metadata.driver_id(), "example");
+/// # Ok::<(), ucr_integration::Error>(())
+/// ```
+///
+/// It can also be built in code:
+///
+/// ```
+/// use ucr_integration::{Developer, DriverMetadata, Text};
+///
+/// let metadata = DriverMetadata::new("example", Text::en("Example").with("de", "Beispiel"), "1.0.0")?
+///     .with_icon("uc:integration")
+///     .with_developer(Developer::named("Example Ltd").with_url("https://example.com"));
+/// # Ok::<(), ucr_integration::Error>(())
+/// ```
+///
+/// Fields of `driver.json` this type has no method for, such as `setup_data_schema`, are kept
+/// and sent to the Remote unchanged.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DriverMetadata {
+    driver_id: String,
+    name: Text,
+    version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    min_core_api: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    description: Option<Text>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    developer: Option<Developer>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    home_page: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    release_date: Option<String>,
+    // Where the driver listens. Part of driver.json, not of the metadata sent to the Remote.
+    #[serde(default, skip_serializing)]
+    port: Option<u16>,
+    #[serde(flatten)]
+    extra: Map<String, Value>,
+}
+
+impl DriverMetadata {
+    /// Creates the metadata from its required fields.
+    ///
+    /// `driver_id` identifies the driver and must be unique among the drivers of a Remote.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidMetadata`] if `driver_id` or `name` is empty.
+    pub fn new(
+        driver_id: impl Into<String>,
+        name: impl Into<Text>,
+        version: impl Into<String>,
+    ) -> Result<Self, Error> {
+        Self {
+            driver_id: driver_id.into(),
+            name: name.into(),
+            version: version.into(),
+            min_core_api: None,
+            icon: None,
+            description: None,
+            developer: None,
+            home_page: None,
+            release_date: None,
+            port: None,
+            extra: Map::new(),
+        }
+        .validated()
+    }
+
+    /// Creates the metadata from the text of a `driver.json` file.
+    ///
+    /// `driver_id`, `name` and `version` are required. `version` may be an empty string if the
+    /// driver sets it with [`with_version`](Self::with_version), for example from the version of
+    /// its crate.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidMetadata`] if the text is not valid JSON, a required field is missing, or
+    /// `driver_id` or `name` is empty. The error names the field.
+    pub fn from_json(json: &str) -> Result<Self, Error> {
+        serde_json::from_str::<Self>(json)
+            .map_err(|e| Error::InvalidMetadata(e.to_string()))?
+            .validated()
+    }
+
+    fn validated(self) -> Result<Self, Error> {
+        if self.driver_id.is_empty() {
+            return Err(Error::InvalidMetadata("`driver_id` is empty".into()));
+        }
+        if self.name.is_empty() {
+            return Err(Error::InvalidMetadata("`name` is empty".into()));
+        }
+        Ok(self)
+    }
+
+    /// The id of the driver.
+    pub fn driver_id(&self) -> &str {
+        &self.driver_id
+    }
+
+    /// The name of the driver.
+    pub fn name(&self) -> &Text {
+        &self.name
+    }
+
+    /// The version of the driver.
+    pub fn version(&self) -> &str {
+        &self.version
+    }
+
+    /// The port the driver listens on, if the metadata names one.
+    pub fn port(&self) -> Option<u16> {
+        self.port
+    }
+
+    /// Sets the version of the driver. [SemVer](https://semver.org/) is preferred.
+    #[must_use]
+    pub fn with_version(mut self, version: impl Into<String>) -> Self {
+        self.version = version.into();
+        self
+    }
+
+    /// Sets the oldest Core API version of the Remote the driver works with.
+    #[must_use]
+    pub fn with_min_core_api(mut self, version: impl Into<String>) -> Self {
+        self.min_core_api = Some(version.into());
+        self
+    }
+
+    /// Sets the icon of the driver, for example `uc:integration`.
+    #[must_use]
+    pub fn with_icon(mut self, icon: impl Into<String>) -> Self {
+        self.icon = Some(icon.into());
+        self
+    }
+
+    /// Sets the description shown to the user.
+    #[must_use]
+    pub fn with_description(mut self, description: impl Into<Text>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// Sets who develops the driver.
+    #[must_use]
+    pub fn with_developer(mut self, developer: Developer) -> Self {
+        self.developer = Some(developer);
+        self
+    }
+
+    /// Sets the address of a web page with more information.
+    #[must_use]
+    pub fn with_home_page(mut self, url: impl Into<String>) -> Self {
+        self.home_page = Some(url.into());
+        self
+    }
+
+    /// Sets the release date of this version, as `YYYY-MM-DD`.
+    #[must_use]
+    pub fn with_release_date(mut self, date: impl Into<String>) -> Self {
+        self.release_date = Some(date.into());
+        self
+    }
+
+    /// Sets the port the driver listens on unless another address is configured.
+    #[must_use]
+    pub fn with_port(mut self, port: u16) -> Self {
+        self.port = Some(port);
+        self
+    }
+}
+
+/// Who develops a driver. Every field is optional.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Developer {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    email: Option<String>,
+}
+
+impl Developer {
+    /// A developer with a name.
+    pub fn named(name: impl Into<String>) -> Self {
+        Self {
+            name: Some(name.into()),
+            ..Self::default()
+        }
+    }
+
+    /// Sets the home page of the developer.
+    #[must_use]
+    pub fn with_url(mut self, url: impl Into<String>) -> Self {
+        self.url = Some(url.into());
+        self
+    }
+
+    /// Sets the contact email address of the developer.
+    #[must_use]
+    pub fn with_email(mut self, email: impl Into<String>) -> Self {
+        self.email = Some(email.into());
+        self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    const DRIVER_JSON: &str = r#"{
+        "driver_id": "hello",
+        "version": "0.0.1",
+        "min_core_api": "0.20.0",
+        "name": { "en": "Hello", "de": "Hallo" },
+        "icon": "uc:integration",
+        "description": { "en": "An example." },
+        "port": 9080,
+        "developer": { "name": "Example Ltd", "email": "dev@example.com", "url": "https://example.com" },
+        "home_page": "https://example.com",
+        "release_date": "2026-12-11",
+        "features": [{ "name": "auth.external_tokens", "required": false }],
+        "setup_data_schema": { "title": { "en": "Settings" }, "settings": [] }
+    }"#;
+
+    fn invalid(result: Result<DriverMetadata, Error>) -> String {
+        match result {
+            Err(Error::InvalidMetadata(text)) => text,
+            other => panic!("expected InvalidMetadata, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_complete_driver_json_is_read() {
+        let metadata = DriverMetadata::from_json(DRIVER_JSON).unwrap();
+        assert_eq!(metadata.driver_id(), "hello");
+        assert_eq!(metadata.name().get("de"), Some("Hallo"));
+        assert_eq!(metadata.version(), "0.0.1");
+        assert_eq!(metadata.port(), Some(9080));
+    }
+
+    #[test]
+    fn a_missing_required_field_is_named() {
+        for field in ["driver_id", "name", "version"] {
+            let mut json: Value = serde_json::from_str(DRIVER_JSON).unwrap();
+            json.as_object_mut().unwrap().remove(field);
+            let text = invalid(DriverMetadata::from_json(&json.to_string()));
+            assert!(text.contains(field), "{text} does not name {field}");
+        }
+    }
+
+    #[test]
+    fn empty_id_or_name_is_rejected() {
+        let text = invalid(DriverMetadata::new("", "Name", "1.0.0"));
+        assert!(text.contains("driver_id"), "{text}");
+        let text = invalid(DriverMetadata::new("id", Text::default(), "1.0.0"));
+        assert!(text.contains("name"), "{text}");
+        let text = invalid(DriverMetadata::from_json(
+            r#"{ "driver_id": "", "name": { "en": "x" }, "version": "1" }"#,
+        ));
+        assert!(text.contains("driver_id"), "{text}");
+    }
+
+    #[test]
+    fn not_json_is_rejected() {
+        invalid(DriverMetadata::from_json("driver"));
+    }
+
+    #[test]
+    fn an_empty_version_can_be_set_later() {
+        let metadata = DriverMetadata::from_json(
+            r#"{ "driver_id": "hello", "name": { "en": "Hello" }, "version": "" }"#,
+        )
+        .unwrap()
+        .with_version("1.2.3");
+        assert_eq!(metadata.version(), "1.2.3");
+    }
+
+    #[test]
+    fn unknown_keys_are_kept_and_the_port_is_not_serialized() {
+        let metadata = DriverMetadata::from_json(DRIVER_JSON).unwrap();
+        let json = serde_json::to_value(&metadata).unwrap();
+
+        let mut expected: Value = serde_json::from_str(DRIVER_JSON).unwrap();
+        expected.as_object_mut().unwrap().remove("port");
+        assert_eq!(json, expected);
+    }
+
+    #[test]
+    fn built_in_code() {
+        let metadata = DriverMetadata::new("hello", "Hello", "1.0.0")
+            .unwrap()
+            .with_min_core_api("0.20.0")
+            .with_icon("uc:integration")
+            .with_description("An example.")
+            .with_developer(
+                Developer::named("Example Ltd")
+                    .with_url("https://example.com")
+                    .with_email("dev@example.com"),
+            )
+            .with_home_page("https://example.com")
+            .with_release_date("2026-12-11")
+            .with_port(9080);
+
+        assert_eq!(metadata.port(), Some(9080));
+        assert_eq!(
+            serde_json::to_value(&metadata).unwrap(),
+            json!({
+                "driver_id": "hello",
+                "name": { "en": "Hello" },
+                "version": "1.0.0",
+                "min_core_api": "0.20.0",
+                "icon": "uc:integration",
+                "description": { "en": "An example." },
+                "developer": { "name": "Example Ltd", "url": "https://example.com", "email": "dev@example.com" },
+                "home_page": "https://example.com",
+                "release_date": "2026-12-11"
+            })
+        );
+    }
+}

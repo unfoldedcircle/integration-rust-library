@@ -1,6 +1,47 @@
-# Rust wrapper for the UC Integration API
+# Rust SDK for the UC Integration API
 
-⚠️ The library is under development and not ready for use yet.
+A library for writing integration drivers for the Unfolded Circle Remote Two and Remote 3 in Rust.
+
+An integration driver is a WebSocket server that speaks the
+[Integration API](https://github.com/unfoldedcircle/core-api/tree/main/integration-api): the Remote connects to the
+driver, sets it up, subscribes to its entities and sends them commands. The library runs that server on
+[Tokio](https://tokio.rs) and takes care of the protocol, so that a driver is mostly the code that talks to its devices.
+
+⚠️ The library is under development and not ready for use yet. What exists so far:
+
+- `ucr-integration`: the WebSocket server, authentication, driver metadata, device state and message tracing.
+- `ucr-integration-testing`: a simulated Remote for testing a driver without a device.
+
+Entities, setup flows, voice assistant audio streaming, the configuration store and mDNS advertisement follow.
+
+## Example
+
+```rust
+use ucr_integration::{DeviceState, DriverMetadata, Error, Integration};
+
+#[tokio::main]
+async fn main() -> Result<(), Error> {
+    let metadata = DriverMetadata::from_json(include_str!("../driver.json"))?;
+    let integration = Integration::builder(metadata).bind().await?;
+
+    let handle = integration.handle();
+    handle.set_device_state(DeviceState::Connected).await?;
+
+    integration
+        .run_until(async {
+            tokio::signal::ctrl_c().await.ok();
+        })
+        .await
+}
+```
+
+See [crates/ucr-integration/examples](crates/ucr-integration/examples) for drivers that can be run.
+
+## Development
+
+Non-trivial work is planned as an [OpenSpec](https://openspec.dev) change before it is implemented, and architecture
+decisions are recorded as ADRs. See [docs/workflow.md](docs/workflow.md) and [docs/adr](docs/adr/README.md).
+
 
 ## Contributing
 

@@ -1,0 +1,266 @@
+//! The WebSocket server: accepts Remotes and runs one task per connection.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures_util::{SinkExt, StreamExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::mpsc;
+use tokio::task::JoinSet;
+use tokio::time::{Instant, MissedTickBehavior, timeout};
+use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
+use tokio_tungstenite::tungstenite::http::StatusCode;
+use tokio_tungstenite::tungstenite::protocol::{CloseFrame, WebSocketConfig};
+use tokio_tungstenite::tungstenite::{Bytes, Message};
+use tokio_tungstenite::{WebSocketStream, accept_hdr_async_with_config};
+use tokio_util::sync::CancellationToken;
+use tracing::{Instrument, Level, debug, info, info_span, warn};
+
+use crate::MessageTracing;
+use crate::auth::token_matches;
+use crate::engine::core::{ConnId, Input};
+use crate::engine::{Command, Link, OUTBOUND_QUEUE, Outbound};
+use crate::protocol::{self, trace};
+
+/// The header of the connection request that may carry the token.
+const AUTH_HEADER: &str = "auth-token";
+/// WebSocket close code "going away".
+const CLOSE_AWAY: u16 = 1001;
+/// How long a Remote has to complete the WebSocket handshake.
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long writing one message may take.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a Remote has to answer a close frame before the connection is dropped.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+/// How long open connections have to close when the driver shuts down.
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
+/// The pause after the listener failed to accept, so that a lasting failure is not a busy loop.
+const ACCEPT_RETRY: Duration = Duration::from_millis(100);
+
+/// The settings of the server.
+pub(crate) struct Config {
+    pub(crate) token: Option<String>,
+    pub(crate) ping_interval: Duration,
+    pub(crate) idle_timeout: Duration,
+    pub(crate) max_message_size: usize,
+    pub(crate) tracing: MessageTracing,
+}
+
+/// Accepts connections until `shutdown` is cancelled, then closes them.
+pub(crate) async fn serve(
+    listener: TcpListener,
+    config: Arc<Config>,
+    commands: mpsc::Sender<Command>,
+    shutdown: CancellationToken,
+) {
+    let mut connections = JoinSet::new();
+    let mut next_conn: ConnId = 0;
+    loop {
+        tokio::select! {
+            () = shutdown.cancelled() => break,
+            // Forget connection tasks that have ended.
+            Some(_) = connections.join_next() => {}
+            accepted = listener.accept() => match accepted {
+                Ok((stream, peer)) => {
+                    next_conn += 1;
+                    let span = info_span!("conn", id = next_conn, %peer);
+                    let task = connection(
+                        next_conn,
+                        stream,
+                        config.clone(),
+                        commands.clone(),
+                        shutdown.clone(),
+                    );
+                    connections.spawn(task.instrument(span));
+                }
+                Err(error) => {
+                    warn!(%error, "cannot accept a connection");
+                    tokio::time::sleep(ACCEPT_RETRY).await;
+                }
+            },
+        }
+    }
+    drop(listener);
+
+    let closed = async { while connections.join_next().await.is_some() {} };
+    if timeout(SHUTDOWN_GRACE, closed).await.is_err() {
+        warn!("connections did not close in time");
+        connections.shutdown().await;
+    }
+}
+
+/// Serves one Remote until its connection ends.
+async fn connection(
+    conn: ConnId,
+    stream: TcpStream,
+    config: Arc<Config>,
+    commands: mpsc::Sender<Command>,
+    shutdown: CancellationToken,
+) {
+    let Some((mut ws, header_auth)) = handshake(stream, &config).await else {
+        return;
+    };
+
+    let (outbound, mut outbound_rx) = mpsc::channel(OUTBOUND_QUEUE);
+    let cancel = CancellationToken::new();
+    let link = Link {
+        outbound,
+        cancel: cancel.clone(),
+    };
+    let open = Command::Open {
+        conn,
+        header_auth,
+        link,
+    };
+    if commands.send(open).await.is_err() {
+        return;
+    }
+    info!("Remote connected");
+
+    let mut heartbeat =
+        tokio::time::interval_at(Instant::now() + config.ping_interval, config.ping_interval);
+    heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut last_received = Instant::now();
+
+    // The code to close the connection with, or `None` if it is gone or does not respond.
+    let close_code = loop {
+        tokio::select! {
+            () = shutdown.cancelled() => break Some(CLOSE_AWAY),
+            () = cancel.cancelled() => break None,
+            outbound = outbound_rx.recv() => match outbound {
+                Some(Outbound::Message(text)) => {
+                    if config.tracing.outgoing() {
+                        trace_message("out", &text);
+                    }
+                    if !write(&mut ws, Message::text(text)).await {
+                        break None;
+                    }
+                }
+                Some(Outbound::Close(code)) => break Some(code),
+                // The engine has stopped.
+                None => break Some(CLOSE_AWAY),
+            },
+            received = ws.next() => match received {
+                Some(Ok(message)) => {
+                    last_received = Instant::now();
+                    match message {
+                        Message::Text(text) => {
+                            if config.tracing.incoming() {
+                                trace_message("in", &text);
+                            }
+                            let input = match protocol::parse(&text) {
+                                Ok(message) => Input::Message { conn, message },
+                                Err(error) => Input::Invalid { conn, error },
+                            };
+                            if commands.send(Command::Input(input)).await.is_err() {
+                                break Some(CLOSE_AWAY);
+                            }
+                        }
+                        Message::Binary(data) => {
+                            debug!(bytes = data.len(), "ignored a binary message");
+                        }
+                        // Pings are answered and a close is completed by the WebSocket layer;
+                        // after a close the stream ends.
+                        _ => {}
+                    }
+                }
+                Some(Err(error)) => {
+                    debug!(%error, "connection failed");
+                    break None;
+                }
+                None => break None,
+            },
+            _ = heartbeat.tick() => {
+                if last_received.elapsed() >= config.idle_timeout {
+                    info!("closing: nothing received from the Remote");
+                    break Some(CLOSE_AWAY);
+                }
+                if !write(&mut ws, Message::Ping(Bytes::new())).await {
+                    break None;
+                }
+            }
+        }
+    };
+
+    if let Some(code) = close_code {
+        let frame = CloseFrame {
+            code: code.into(),
+            reason: "".into(),
+        };
+        // Dropping the connection right after the close frame could discard the frame on the
+        // way, so wait for the Remote to answer it. Errors mean the connection is gone already.
+        let closing = async {
+            if ws.close(Some(frame)).await.is_ok() {
+                while let Some(Ok(_)) = ws.next().await {}
+            }
+        };
+        let _ = timeout(CLOSE_TIMEOUT, closing).await;
+    }
+    // An error means the engine has stopped.
+    let _ = commands
+        .send(Command::Input(Input::Disconnected { conn }))
+        .await;
+    info!("Remote disconnected");
+}
+
+/// Upgrades the connection to WebSocket. With a token configured, a token in the request must
+/// match; the returned flag tells whether one did.
+async fn handshake(
+    stream: TcpStream,
+    config: &Config,
+) -> Option<(WebSocketStream<TcpStream>, bool)> {
+    let mut header_auth = false;
+    let check_token = |request: &Request, response: Response| {
+        let given = request.headers().get(AUTH_HEADER);
+        if let (Some(expected), Some(given)) = (&config.token, given) {
+            let matches = given
+                .to_str()
+                .is_ok_and(|given| token_matches(expected, given));
+            if !matches {
+                let mut unauthorized = ErrorResponse::new(Some("invalid token".into()));
+                *unauthorized.status_mut() = StatusCode::UNAUTHORIZED;
+                return Err(unauthorized);
+            }
+            header_auth = true;
+        }
+        Ok(response)
+    };
+    let limits = WebSocketConfig::default()
+        .max_message_size(Some(config.max_message_size))
+        .max_frame_size(Some(config.max_message_size));
+
+    let upgrade = accept_hdr_async_with_config(stream, check_token, Some(limits));
+    match timeout(HANDSHAKE_TIMEOUT, upgrade).await {
+        Ok(Ok(ws)) => Some((ws, header_auth)),
+        Ok(Err(error)) => {
+            info!(%error, "connection rejected");
+            None
+        }
+        Err(_) => {
+            info!("connection rejected: handshake not completed in time");
+            None
+        }
+    }
+}
+
+/// Writes a message. Returns whether the connection is still usable.
+async fn write(ws: &mut WebSocketStream<TcpStream>, message: Message) -> bool {
+    match timeout(WRITE_TIMEOUT, ws.send(message)).await {
+        Ok(Ok(())) => true,
+        Ok(Err(error)) => {
+            debug!(%error, "connection failed");
+            false
+        }
+        Err(_) => {
+            warn!("closing: the Remote does not read its messages");
+            false
+        }
+    }
+}
+
+/// Logs a message without its secrets.
+fn trace_message(direction: &'static str, text: &str) {
+    if tracing::enabled!(target: trace::TARGET, Level::DEBUG) {
+        debug!(target: trace::TARGET, direction, "{}", trace::redacted(text));
+    }
+}

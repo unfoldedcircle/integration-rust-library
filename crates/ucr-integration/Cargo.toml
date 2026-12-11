@@ -11,5 +11,22 @@ readme = "../../README.md"
 keywords = ["unfoldedcircle", "integration", "websocket", "remote"]
 categories = ["network-programming", "asynchronous"]
 
+[dependencies]
+futures-util = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["macros", "net", "rt", "sync", "time"] }
+tokio-tungstenite = { workspace = true, features = ["handshake"] }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+uc_api = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "test-util"] }
+tracing-subscriber = { workspace = true }
+ucr-integration-testing = { path = "../ucr-integration-testing" }
+
 [lints]
 workspace = true
