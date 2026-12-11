@@ -1,0 +1,9 @@
+{
+  "setup": {
+    "error": {
+      "invalid_value": "La valeur de {field} n'est pas valide.",
+      "missing_value": "La valeur de {field} est manquante.",
+      "unexpected": "La configuration a échoué de manière inattendue."
+    }
+  }
+}

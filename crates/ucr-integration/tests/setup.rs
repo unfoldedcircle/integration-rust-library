@@ -208,6 +208,13 @@ async fn an_error_of_the_flow_ends_the_setup() {
         (&stop["state"], &stop["error"]),
         (&json!("ERROR"), &json!("OTHER"))
     );
+    // The message of the library comes in the languages of its catalog.
+    let message = &stop["error_message"];
+    assert_eq!(message["en"], "The setup failed unexpectedly.");
+    assert_eq!(
+        message["de_DE"],
+        "Die Einrichtung ist unerwartet fehlgeschlagen."
+    );
     start(&mut remote, "10.0.0.5").await;
     assert_eq!(setup_event(&mut remote).await["state"], "WAIT_USER_ACTION");
 }
