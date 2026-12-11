@@ -1,0 +1,156 @@
+//! The parameters of a command, checked.
+
+use std::ops::RangeInclusive;
+
+use serde_json::{Map, Value};
+
+use super::CommandError;
+
+/// The parameters a Remote sent with a command. A parameter of the wrong type or outside its
+/// range is an error that names the parameter; parameters a kind does not ask for are ignored.
+pub(crate) struct Params(Map<String, Value>);
+
+impl Params {
+    pub(crate) fn new(params: Map<String, Value>) -> Self {
+        Self(params)
+    }
+
+    fn get(&self, name: &str) -> Option<&Value> {
+        // `null` is how some clients say "not set".
+        self.0.get(name).filter(|value| !value.is_null())
+    }
+
+    fn invalid(name: &str) -> CommandError {
+        CommandError::BadRequest(format!("invalid parameter: {name}"))
+    }
+
+    fn missing(name: &str) -> CommandError {
+        CommandError::BadRequest(format!("missing parameter: {name}"))
+    }
+
+    /// A whole number in the range. A float without a fraction counts as whole.
+    pub(crate) fn integer<T: TryFrom<i64>>(
+        &self,
+        name: &str,
+        range: RangeInclusive<i64>,
+    ) -> Result<Option<T>, CommandError> {
+        let Some(value) = self.get(name) else {
+            return Ok(None);
+        };
+        let whole = value.as_i64().or_else(|| {
+            let float = value.as_f64().filter(|float| float.fract() == 0.0)?;
+            // Out of the range of `i64` is out of every range asked for.
+            (float.abs() < 1e15).then_some(float as i64)
+        });
+        let in_range = whole.filter(|whole| range.contains(whole));
+        let converted = in_range.and_then(|whole| T::try_from(whole).ok());
+        converted.map(Some).ok_or_else(|| Self::invalid(name))
+    }
+
+    pub(crate) fn number(&self, name: &str) -> Result<Option<f64>, CommandError> {
+        let Some(value) = self.get(name) else {
+            return Ok(None);
+        };
+        value.as_f64().map(Some).ok_or_else(|| Self::invalid(name))
+    }
+
+    pub(crate) fn text(&self, name: &str) -> Result<Option<&str>, CommandError> {
+        let Some(value) = self.get(name) else {
+            return Ok(None);
+        };
+        value.as_str().map(Some).ok_or_else(|| Self::invalid(name))
+    }
+
+    pub(crate) fn flag(&self, name: &str) -> Result<Option<bool>, CommandError> {
+        let Some(value) = self.get(name) else {
+            return Ok(None);
+        };
+        value.as_bool().map(Some).ok_or_else(|| Self::invalid(name))
+    }
+
+    pub(crate) fn required_integer<T: TryFrom<i64>>(
+        &self,
+        name: &str,
+        range: RangeInclusive<i64>,
+    ) -> Result<T, CommandError> {
+        self.integer(name, range)?
+            .ok_or_else(|| Self::missing(name))
+    }
+
+    pub(crate) fn required_number(&self, name: &str) -> Result<f64, CommandError> {
+        self.number(name)?.ok_or_else(|| Self::missing(name))
+    }
+
+    pub(crate) fn required_text(&self, name: &str) -> Result<&str, CommandError> {
+        self.text(name)?.ok_or_else(|| Self::missing(name))
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// The parameters of a command in a test.
+    pub(crate) fn map(params: Value) -> Map<String, Value> {
+        params.as_object().expect("a JSON object").clone()
+    }
+
+    fn params(params: Value) -> Params {
+        Params::new(map(params))
+    }
+
+    fn invalid(name: &str) -> CommandError {
+        CommandError::BadRequest(format!("invalid parameter: {name}"))
+    }
+
+    fn missing(name: &str) -> CommandError {
+        CommandError::BadRequest(format!("missing parameter: {name}"))
+    }
+
+    #[test]
+    fn integers() {
+        let p = params(
+            json!({ "a": 128, "whole": 128.0, "low": -1, "high": 256, "fraction": 1.5, "text": "1", "null": null }),
+        );
+        assert_eq!(p.integer::<u8>("a", 0..=255), Ok(Some(128)));
+        assert_eq!(p.integer::<u8>("whole", 0..=255), Ok(Some(128)));
+        assert_eq!(p.integer::<u8>("absent", 0..=255), Ok(None));
+        assert_eq!(p.integer::<u8>("null", 0..=255), Ok(None));
+        for name in ["low", "high", "fraction", "text"] {
+            assert_eq!(p.integer::<u8>(name, 0..=255), Err(invalid(name)));
+        }
+        // The range is narrower than the type, and the type narrower than the range.
+        assert_eq!(p.integer::<u8>("a", 0..=100), Err(invalid("a")));
+        assert_eq!(p.integer::<u8>("high", 0..=1000), Err(invalid("high")));
+        assert_eq!(p.required_integer::<u16>("high", 0..=360), Ok(256));
+        assert_eq!(
+            p.required_integer::<u8>("absent", 0..=255),
+            Err(missing("absent"))
+        );
+        let huge = params(json!({ "a": 1e300 }));
+        assert_eq!(huge.integer::<u8>("a", 0..=255), Err(invalid("a")));
+    }
+
+    #[test]
+    fn numbers_texts_and_flags() {
+        let p = params(json!({ "n": 21.5, "i": 3, "t": "HDMI 2", "f": false }));
+        assert_eq!(p.number("n"), Ok(Some(21.5)));
+        assert_eq!(p.number("i"), Ok(Some(3.0)));
+        assert_eq!(p.number("absent"), Ok(None));
+        assert_eq!(p.number("t"), Err(invalid("t")));
+        assert_eq!(p.required_number("n"), Ok(21.5));
+        assert_eq!(p.required_number("absent"), Err(missing("absent")));
+
+        assert_eq!(p.text("t"), Ok(Some("HDMI 2")));
+        assert_eq!(p.text("absent"), Ok(None));
+        assert_eq!(p.text("n"), Err(invalid("n")));
+        assert_eq!(p.required_text("t"), Ok("HDMI 2"));
+        assert_eq!(p.required_text("absent"), Err(missing("absent")));
+
+        assert_eq!(p.flag("f"), Ok(Some(false)));
+        assert_eq!(p.flag("absent"), Ok(None));
+        assert_eq!(p.flag("t"), Err(invalid("t")));
+    }
+}

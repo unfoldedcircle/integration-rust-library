@@ -48,6 +48,9 @@ _Changes in the next release_
   the transcript, the text response and the speech response. The library acknowledges `voice_start`, decodes the
   binary protobuf frames, checks the audio format, bounds the waiting audio and the duration of a session, and sends
   the `ready`, `finished` and `error` events.
+- Entity kinds `Light`, `Sensor`, `Cover`, `Climate`, `Select` and `Number` with typed features, options, updates
+  and commands. The library checks the type and range of command parameters and answers invalid ones itself.
+  `NoCommands` is the handler for entities without commands.
 - `ucr-integration-testing`: `RemoteSimulator`, a simulated Remote for testing a driver without a device.
   `RemoteSimulatorBuilder::api_version` sets the API version it reports.
   `voice_begin`, `voice_data` and `voice_end` send the binary frames of a voice command.

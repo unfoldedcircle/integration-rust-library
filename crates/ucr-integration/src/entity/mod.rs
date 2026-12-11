@@ -1,8 +1,15 @@
 //! Entities: what a driver offers to the Remote.
 
 mod button;
+mod climate;
+mod cover;
 mod handle;
+mod light;
+mod number;
+mod params;
 mod raw;
+mod select;
+mod sensor;
 mod switch;
 mod voice_assistant;
 pub(crate) mod worker;
@@ -12,9 +19,22 @@ use std::marker::PhantomData;
 use serde_json::{Map, Value};
 
 pub use self::button::{Button, ButtonCommand, ButtonState, ButtonUpdate};
+pub use self::climate::{
+    Climate, ClimateCommand, ClimateFeature, ClimateUpdate, HvacMode, TemperatureUnit,
+};
+pub use self::cover::{
+    Cover, CoverCommand, CoverDeviceClass, CoverFeature, CoverState, CoverUpdate,
+};
 pub use self::handle::{CommandHandler, EntityHandle};
 pub(crate) use self::handle::{add, add_voice_assistant};
+pub use self::light::{Light, LightCommand, LightFeature, LightState, LightUpdate};
+pub use self::number::{
+    Number, NumberCommand, NumberDeviceClass, NumberDisplayMode, NumberFeature, NumberState,
+    NumberUpdate,
+};
 pub use self::raw::{Raw, RawCommand, RawUpdate};
+pub use self::select::{Select, SelectCommand, SelectState, SelectUpdate};
+pub use self::sensor::{Sensor, SensorDeviceClass, SensorState, SensorUpdate, SensorValue};
 pub use self::switch::{
     Switch, SwitchCommand, SwitchDeviceClass, SwitchFeature, SwitchState, SwitchUpdate,
 };
@@ -55,6 +75,35 @@ pub trait EntityKind: sealed::Sealed + Send + Sync + 'static {
 
     #[doc(hidden)]
     fn attributes(update: Self::Update) -> Map<String, Value>;
+}
+
+/// The command handler of an entity that has no commands, such as a [`Sensor`].
+///
+/// ```no_run
+/// use ucr_integration::entity::{NoCommands, Sensor, SensorDeviceClass};
+///
+/// # async fn example(handle: ucr_integration::IntegrationHandle) -> Result<(), ucr_integration::Error> {
+/// let outside = Sensor::entity("sensor.outside", "Outside")
+///     .with_device_class(SensorDeviceClass::Temperature);
+/// let outside = handle.add_entity(outside, NoCommands).await?;
+/// # Ok(())
+/// # }
+/// ```
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoCommands;
+
+impl<K> CommandHandler<K> for NoCommands
+where
+    K: EntityKind<Command = std::convert::Infallible>,
+{
+    async fn command(
+        &self,
+        _entity: &EntityHandle<K>,
+        command: std::convert::Infallible,
+    ) -> Result<(), CommandError> {
+        // There is no such command, so this is never called.
+        match command {}
+    }
 }
 
 /// The definition of an entity: what a Remote needs to know to offer it to the user.
