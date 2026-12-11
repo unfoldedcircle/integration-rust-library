@@ -1,0 +1,15 @@
+[package]
+name = "ucr-integration"
+description = "SDK for writing integration drivers for the Unfolded Circle Remote Two and Remote 3"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+keywords = ["unfoldedcircle", "integration", "websocket", "remote"]
+categories = ["network-programming", "asynchronous"]
+
+[lints]
+workspace = true

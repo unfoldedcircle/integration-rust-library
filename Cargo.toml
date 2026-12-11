@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = []
+members = ["crates/ucr-integration", "crates/ucr-integration-testing"]
 
 [workspace.package]
 version = "0.1.0"
@@ -9,3 +9,8 @@ rust-version = "1.88"
 authors = ["Markus Zehnder <markus.z@unfoldedcircle.com>"]
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/unfoldedcircle/integration-rust-library"
+
+[workspace.lints.rust]
+missing_docs = "deny"
+non_ascii_idents = "forbid"
+unsafe_code = "forbid"
