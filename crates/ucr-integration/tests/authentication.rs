@@ -117,7 +117,7 @@ async fn an_unauthenticated_remote_is_not_served() {
     remote.send_event("connect", None).await.unwrap();
     driver
         .handle
-        .set_device_state(ucr_integration::DeviceState::Connected)
+        .set_device_state(ucr_integration::DeviceState::Error)
         .await
         .unwrap();
     remote

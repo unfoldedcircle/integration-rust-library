@@ -18,8 +18,9 @@ use crate::voice::VoiceHandler;
 /// Whether the driver is connected to a device.
 ///
 /// The driver sets it with [`DeviceHandle::set_connection`]. The library derives from it what
-/// Remotes see of the entities of the device, and the [`DeviceState`](crate::DeviceState) of the
-/// driver.
+/// Remotes see of the entities of the device, and nothing else: the
+/// [`DeviceState`](crate::DeviceState) is the state of the driver, which a device does not
+/// change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum DeviceConnection {
@@ -50,9 +51,6 @@ impl DeviceConnection {
 /// - While the device is [connecting](DeviceConnection::Connecting) or
 ///   [unreachable](DeviceConnection::Unreachable), Remotes see its entities as unavailable. The
 ///   attributes of the entities are kept and shown again when the device is back.
-/// - The [`DeviceState`](crate::DeviceState) of the driver follows its devices: connected if at
-///   least one is connected, otherwise connecting if one is connecting, otherwise error if one
-///   is unreachable, otherwise disconnected.
 /// - [`wanted`](Self::wanted) tells whether a Remote uses the device at the moment.
 /// - Commands for the entities of a device are executed one at a time, in the order they
 ///   arrived.

@@ -134,21 +134,22 @@ async fn the_device_state_is_reported_on_request_and_on_connect() {
 
     remote.send_request("get_device_state", None).await.unwrap();
     let event = remote.expect_event("device_state").await.unwrap();
-    assert_eq!(event["msg_data"]["state"], "DISCONNECTED");
+    // A driver that runs is connected until it says otherwise.
+    assert_eq!(event["msg_data"]["state"], "CONNECTED");
     assert_eq!(event["cat"], "DEVICE");
 
     driver
         .handle
-        .set_device_state(DeviceState::Connected)
+        .set_device_state(DeviceState::Error)
         .await
         .unwrap();
     // The broadcast of the change.
     let event = remote.expect_event("device_state").await.unwrap();
-    assert_eq!(event["msg_data"]["state"], "CONNECTED");
+    assert_eq!(event["msg_data"]["state"], "ERROR");
 
     remote.send_event("connect", None).await.unwrap();
     let event = remote.expect_event("device_state").await.unwrap();
-    assert_eq!(event["msg_data"]["state"], "CONNECTED");
+    assert_eq!(event["msg_data"]["state"], "ERROR");
     remote.expect_silence(SILENCE).await.unwrap();
 }
 
@@ -189,7 +190,7 @@ async fn a_remote_in_standby_receives_no_events() {
 
     driver
         .handle
-        .set_device_state(DeviceState::Connected)
+        .set_device_state(DeviceState::Error)
         .await
         .unwrap();
     awake.expect_event("device_state").await.unwrap();
@@ -197,7 +198,7 @@ async fn a_remote_in_standby_receives_no_events() {
 
     sleeping.send_event("exit_standby", None).await.unwrap();
     let event = sleeping.expect_event("device_state").await.unwrap();
-    assert_eq!(event["msg_data"]["state"], "CONNECTED");
+    assert_eq!(event["msg_data"]["state"], "ERROR");
     sleeping.expect_silence(SILENCE).await.unwrap();
 }
 

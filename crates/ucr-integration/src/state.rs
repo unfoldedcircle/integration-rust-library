@@ -2,19 +2,24 @@
 
 use uc_api::intg::DeviceState as WireDeviceState;
 
-/// Whether the driver can reach the devices it controls.
+/// The state of the driver as a whole, as a Remote sees it. It is
+/// [`Connected`](Self::Connected) unless the driver sets another state.
 ///
-/// The Remote shows a notification to the user while the state is [`Error`](Self::Error).
+/// It is not the state of a device: a driver with several devices reports whether a device
+/// can be used through the [connection](crate::DeviceConnection) of that device, which
+/// shows in the state of its entities. The Remote shows a notification to the user while
+/// the state is [`Error`](Self::Error), and may stop talking to a driver that is in error
+/// or disconnected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum DeviceState {
-    /// The driver is connected to its devices.
+    /// The driver works. This is the state of a driver that sets none.
     Connected,
-    /// The driver is connecting to its devices.
+    /// The driver is getting ready to work.
     Connecting,
-    /// The driver is not connected: not set up yet, or it disconnected on purpose.
+    /// The driver does not work at the moment, on purpose.
     Disconnected,
-    /// The driver cannot reach its devices.
+    /// The driver cannot work.
     Error,
 }
 

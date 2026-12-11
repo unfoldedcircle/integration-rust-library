@@ -401,7 +401,8 @@ impl Core {
             has_setup_flow: false,
             setup: None,
             last_setup_id: 0,
-            device_state: DeviceState::Disconnected,
+            // A driver that runs can be talked to. Only the driver changes it.
+            device_state: DeviceState::Connected,
             sessions: BTreeMap::new(),
             entities: BTreeMap::new(),
             devices: BTreeMap::new(),
@@ -448,7 +449,6 @@ impl Core {
         for session in self.sessions.values_mut() {
             session.using.remove(id);
         }
-        self.aggregate_device_state(&mut effects);
         (device.entities.into_iter().collect(), effects)
     }
 
@@ -1047,21 +1047,6 @@ impl Core {
         }
     }
 
-    /// Sets the device state of the driver from the connections of its devices.
-    fn aggregate_device_state(&mut self, effects: &mut Vec<Effect>) {
-        let any = |connection| self.devices.values().any(|d| d.connection == connection);
-        let state = if any(DeviceConnection::Connected) {
-            DeviceState::Connected
-        } else if any(DeviceConnection::Connecting) {
-            DeviceState::Connecting
-        } else if any(DeviceConnection::Unreachable) {
-            DeviceState::Error
-        } else {
-            DeviceState::Disconnected
-        };
-        self.set_device_state(state, effects);
-    }
-
     fn set_connection(
         &mut self,
         id: &str,
@@ -1084,7 +1069,6 @@ impl Core {
                 self.send_change(&entity, &state, effects);
             }
         }
-        self.aggregate_device_state(effects);
     }
 
     fn remove_entity(&mut self, id: &str, effects: &mut Vec<Effect>) {
@@ -1762,15 +1746,16 @@ mod tests {
             summary(&effects),
             [json!({ "to": 1, "msg": "device_state" })]
         );
-        assert_eq!(data(&effects[0])["state"], "DISCONNECTED");
+        // A driver that runs is connected until it says otherwise.
+        assert_eq!(data(&effects[0])["state"], "CONNECTED");
 
-        core.handle(Input::SetDeviceState(DeviceState::Connected));
+        core.handle(Input::SetDeviceState(DeviceState::Error));
         let effects = core.handle(event(1, "connect"));
         assert_eq!(
             summary(&effects),
             [json!({ "to": 1, "msg": "device_state" })]
         );
-        assert_eq!(data(&effects[0])["state"], "CONNECTED");
+        assert_eq!(data(&effects[0])["state"], "ERROR");
     }
 
     #[test]
@@ -1854,7 +1839,7 @@ mod tests {
         let mut core = core_with(&[1, 2]);
         assert!(core.handle(event(1, "enter_standby")).is_empty());
 
-        let effects = core.handle(Input::SetDeviceState(DeviceState::Connected));
+        let effects = core.handle(Input::SetDeviceState(DeviceState::Error));
         assert_eq!(
             summary(&effects),
             [json!({ "to": 2, "msg": "device_state" })]
@@ -1865,7 +1850,7 @@ mod tests {
             summary(&effects),
             [json!({ "to": 1, "msg": "device_state" })]
         );
-        assert_eq!(data(&effects[0])["state"], "CONNECTED");
+        assert_eq!(data(&effects[0])["state"], "ERROR");
     }
 
     #[test]
@@ -1903,7 +1888,7 @@ mod tests {
         assert!(core.handle(Input::Disconnected { conn: 1 }).is_empty());
         assert_eq!(core.remote(1), None);
 
-        let effects = core.handle(Input::SetDeviceState(DeviceState::Connected));
+        let effects = core.handle(Input::SetDeviceState(DeviceState::Error));
         assert_eq!(
             summary(&effects),
             [json!({ "to": 2, "msg": "device_state" })]
@@ -2677,9 +2662,7 @@ mod tests {
             state_events(&effects),
             [
                 json!({ "to": 1, "a": { "state": "OFF" } }),
-                json!({ "to": 1, "b": { "state": "UNKNOWN" } }),
-                json!({ "to": 1, "device_state": "CONNECTED" }),
-                json!({ "to": 2, "device_state": "CONNECTED" })
+                json!({ "to": 1, "b": { "state": "UNKNOWN" } })
             ]
         );
         // `b` never reported a state.
@@ -2692,16 +2675,9 @@ mod tests {
     #[test]
     fn a_disconnected_device_keeps_the_state_of_its_entities() {
         let mut core = core_with_device();
-        let effects = connection(&mut core, "bridge", Connected);
-        assert_eq!(state_events(&effects).len(), 2, "only the device state");
-        let effects = connection(&mut core, "bridge", Disconnected);
-        assert_eq!(
-            state_events(&effects),
-            [
-                json!({ "to": 1, "device_state": "DISCONNECTED" }),
-                json!({ "to": 2, "device_state": "DISCONNECTED" })
-            ]
-        );
+        // Neither the entities nor the device state of the driver change.
+        assert!(connection(&mut core, "bridge", Connected).is_empty());
+        assert!(connection(&mut core, "bridge", Disconnected).is_empty());
         // The same connection again changes nothing.
         assert!(connection(&mut core, "bridge", Disconnected).is_empty());
         assert_eq!(states(&mut core)["a"], "ON");
@@ -2751,44 +2727,37 @@ mod tests {
     }
 
     #[test]
-    fn the_device_state_follows_the_devices() {
+    fn a_device_connection_does_not_change_the_device_state() {
         let mut core = core_with(&[1]);
         core.add_device("x".into()).unwrap();
         core.add_device("y".into()).unwrap();
-        let mut set = |device: &str, connection| {
-            let effects = connection_of(&mut core, device, connection);
-            state_events(&effects)
-                .first()
-                .map(|e| e["device_state"].clone())
+        let device_state = |core: &mut Core| {
+            let effects = core.handle(request(1, 7, "get_device_state", None));
+            data(&effects[0])["state"].clone()
         };
 
-        assert_eq!(set("x", Unreachable), Some(json!("ERROR")));
-        assert_eq!(set("y", Connecting), Some(json!("CONNECTING")));
-        assert_eq!(set("y", Connected), Some(json!("CONNECTED")));
-        // One connected device is enough.
-        assert_eq!(set("x", Connecting), None);
-        assert_eq!(set("x", Unreachable), None);
-        assert_eq!(set("y", Disconnected), Some(json!("ERROR")));
-        assert_eq!(set("x", Disconnected), Some(json!("DISCONNECTED")));
+        // Whatever the devices do, the driver is connected and says nothing.
+        for (device, connection) in [
+            ("x", Unreachable),
+            ("y", Connecting),
+            ("y", Connected),
+            ("x", Disconnected),
+            ("y", Disconnected),
+        ] {
+            assert!(connection_of(&mut core, device, connection).is_empty());
+            assert_eq!(device_state(&mut core), "CONNECTED");
+        }
 
-        // A state the driver sets itself holds until a device changes.
-        let effects = core.handle(Input::SetDeviceState(DeviceState::Connected));
-        assert_eq!(
-            state_events(&effects),
-            [json!({ "to": 1, "device_state": "CONNECTED" })]
-        );
-        let effects = connection_of(&mut core, "x", Unreachable);
+        // A state the driver sets itself holds, whatever the devices do then.
+        let effects = core.handle(Input::SetDeviceState(DeviceState::Error));
         assert_eq!(
             state_events(&effects),
             [json!({ "to": 1, "device_state": "ERROR" })]
         );
-
-        // Removing the last device that cannot be reached.
+        assert!(connection_of(&mut core, "x", Connected).is_empty());
         let (_, effects) = core.remove_device("x");
-        assert_eq!(
-            state_events(&effects),
-            [json!({ "to": 1, "device_state": "DISCONNECTED" })]
-        );
+        assert!(effects.is_empty());
+        assert_eq!(device_state(&mut core), "ERROR");
     }
 
     fn connection_of(core: &mut Core, device: &str, connection: DeviceConnection) -> Vec<Effect> {
