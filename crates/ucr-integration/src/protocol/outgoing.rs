@@ -1,9 +1,14 @@
 //! The messages the driver sends.
 
+use std::collections::HashMap;
+
 use serde_json::{Value, json};
-use uc_api::intg::IntegrationVersion;
 use uc_api::intg::ws::{
     DeviceStateMsgData, DriverEvent, DriverRequest, DriverResponse, DriverVersionMsgData,
+};
+use uc_api::intg::{DriverSetupChange, IntegrationVersion};
+use uc_api::model::intg::{
+    IntegrationSetupError, IntegrationSetupState, RequireUserAction, SetupChangeEventType,
 };
 use uc_api::ws::{EventCategory, WsMessage, WsResponse, WsResultMsgData};
 
@@ -123,6 +128,59 @@ pub(crate) fn entity_removed(entity_type: &str, entity_id: &str) -> WsMessage {
 
 fn entity_event(name: DriverEvent, data: Value) -> WsMessage {
     event(name.as_ref(), Some(EventCategory::Entity), data)
+}
+
+/// The event that shows the user that the setup is still working.
+pub(crate) fn setup_progress() -> WsMessage {
+    setup_change(DriverSetupChange {
+        event_type: SetupChangeEventType::Setup,
+        state: IntegrationSetupState::Setup,
+        error: None,
+        error_message: None,
+        require_user_action: None,
+    })
+}
+
+/// The event that shows the user a page. `invalid`: what was wrong with the last input.
+pub(crate) fn setup_page(
+    page: RequireUserAction,
+    invalid: Option<HashMap<String, String>>,
+) -> WsMessage {
+    setup_change(DriverSetupChange {
+        event_type: SetupChangeEventType::Setup,
+        state: IntegrationSetupState::WaitUserAction,
+        error: invalid
+            .is_some()
+            .then_some(IntegrationSetupError::InvalidInput),
+        error_message: invalid,
+        require_user_action: Some(page),
+    })
+}
+
+/// The event that ends a setup, successfully or with an error and its message.
+pub(crate) fn setup_stop(
+    error: Option<(IntegrationSetupError, Option<HashMap<String, String>>)>,
+) -> WsMessage {
+    let state = match error {
+        Some(_) => IntegrationSetupState::Error,
+        None => IntegrationSetupState::Ok,
+    };
+    let (error, error_message) = error.unzip();
+    setup_change(DriverSetupChange {
+        event_type: SetupChangeEventType::Stop,
+        state,
+        error,
+        error_message: error_message.flatten(),
+        require_user_action: None,
+    })
+}
+
+fn setup_change(change: DriverSetupChange) -> WsMessage {
+    event(
+        DriverEvent::DriverSetupChange.as_ref(),
+        Some(EventCategory::Device),
+        json!(change),
+    )
 }
 
 /// A request to the Remote that has no data.
@@ -310,6 +368,61 @@ mod tests {
                 "kind": "event", "msg": "entity_removed", "cat": "ENTITY",
                 "msg_data": { "entity_type": "switch", "entity_id": "switch-1" }
             })
+        );
+    }
+
+    #[test]
+    fn setup_events() {
+        let event = |data: Value| json!({ "kind": "event", "msg": "driver_setup_change", "cat": "DEVICE", "msg_data": data });
+        assert_eq!(
+            value(&setup_progress()),
+            event(json!({ "event_type": "SETUP", "state": "SETUP" }))
+        );
+        assert_eq!(
+            value(&setup_stop(None)),
+            event(json!({ "event_type": "STOP", "state": "OK" }))
+        );
+        let message = HashMap::from([("en".to_owned(), "No bridge found".to_owned())]);
+        assert_eq!(
+            value(&setup_stop(Some((
+                IntegrationSetupError::NotFound,
+                Some(message.clone())
+            )))),
+            event(json!({
+                "event_type": "STOP", "state": "ERROR", "error": "NOT_FOUND",
+                "error_message": { "en": "No bridge found" }
+            }))
+        );
+        assert_eq!(
+            value(&setup_stop(Some((IntegrationSetupError::Other, None)))),
+            event(json!({ "event_type": "STOP", "state": "ERROR", "error": "OTHER" }))
+        );
+
+        let form = || {
+            let form = crate::setup::Form::new("Pairing");
+            RequireUserAction::Input(form.to_wire())
+        };
+        let page = json!({ "input": { "title": { "en": "Pairing" }, "settings": [] } });
+        assert_eq!(
+            value(&setup_page(form(), None)),
+            event(json!({
+                "event_type": "SETUP", "state": "WAIT_USER_ACTION", "require_user_action": page
+            }))
+        );
+        assert_eq!(
+            value(&setup_page(form(), Some(message))),
+            event(json!({
+                "event_type": "SETUP", "state": "WAIT_USER_ACTION", "error": "INVALID_INPUT",
+                "error_message": { "en": "No bridge found" }, "require_user_action": page
+            }))
+        );
+        let confirmation = crate::setup::Confirmation::new("Sure?").to_wire();
+        assert_eq!(
+            value(&setup_page(
+                RequireUserAction::Confirmation(confirmation),
+                None
+            ))["msg_data"]["require_user_action"],
+            json!({ "confirmation": { "title": { "en": "Sure?" } } })
         );
     }
 

@@ -28,6 +28,12 @@ _Changes in the next release_
   While a device is connecting or unreachable its entities are shown as unavailable and their attributes are kept,
   the device state of the driver follows its devices, and commands of a device run in order.
 - `DeviceHandle::wanted` tells a driver whether a Remote that is awake uses a device, so that it can connect on demand.
+- Setup flows (`ucr_integration::setup`, `IntegrationBuilder::setup`): the setup of a driver is one asynchronous
+  function that asks the user with `SetupContext::ask`, `ask_again` and `confirm` and returns the result. Pages are
+  built with `Form`, `Field` and `Confirmation`; `DriverMetadata::with_setup_form` sets the first page.
+- The library sends progress to the Remote while a setup flow works, ends the flow when the setup is aborted, and
+  sends errors (`SetupError`) in a form that Remotes before API 0.19 understand as well.
 - `ucr-integration-testing`: `RemoteSimulator`, a simulated Remote for testing a driver without a device.
+  `RemoteSimulatorBuilder::api_version` sets the API version it reports.
 
 ---

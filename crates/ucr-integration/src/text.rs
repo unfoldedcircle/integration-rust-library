@@ -1,6 +1,6 @@
 //! Texts in several languages.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
@@ -46,6 +46,20 @@ impl Text {
     /// Whether there is no text in any language.
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    /// The English text, or else the text in any language.
+    pub(crate) fn any(&self) -> Option<&str> {
+        self.get("en")
+            .or_else(|| self.0.values().next().map(String::as_str))
+    }
+
+    /// The form of the text in the `uc_api` types.
+    pub(crate) fn to_map(&self) -> HashMap<String, String> {
+        let texts = self.0.iter();
+        texts
+            .map(|(language, text)| (language.clone(), text.clone()))
+            .collect()
     }
 }
 

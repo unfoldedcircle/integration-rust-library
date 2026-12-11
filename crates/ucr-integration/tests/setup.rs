@@ -1,0 +1,303 @@
+//! Capability `driver-setup`.
+
+mod common;
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use common::Driver;
+use serde_json::{Value, json};
+use ucr_integration::setup::{Confirmation, Field, Form, SetupContext, SetupError};
+use ucr_integration_testing::RemoteSimulator;
+
+const PIN: u16 = 4711;
+
+fn pin_form() -> Form {
+    Form::new("Pairing").field(Field::number("pin", "PIN", 0))
+}
+
+/// A setup that reads the address of the first page, asks for a PIN until it is right and then
+/// for a confirmation. Some addresses make it fail in a particular way.
+async fn flow(mut ctx: SetupContext, seen: Seen) -> Result<(), SetupError> {
+    let address = ctx.values().text("address")?.to_owned();
+    *seen.lock().unwrap() = Some(json!({
+        "reconfigure": ctx.reconfigure(),
+        "language": ctx.language(),
+        "address": address,
+    }));
+    match address.as_str() {
+        "unknown" => return Err(SetupError::not_found("No hub found")),
+        "configured" => return Err(SetupError::already_configured()),
+        "panic" => panic!("the flow panics"),
+        _ => {}
+    }
+
+    let mut input = ctx.ask(pin_form()).await?;
+    while input.parse::<u16>("pin")? != PIN {
+        input = ctx.ask_again(pin_form(), "Wrong PIN").await?;
+    }
+    ctx.confirm(Confirmation::new("Press the button").message("On the back."))
+        .await
+}
+
+/// What the flow saw of its request.
+type Seen = Arc<Mutex<Option<Value>>>;
+
+async fn driver() -> (Driver, Seen) {
+    let seen = Seen::default();
+    let for_flow = seen.clone();
+    let driver = Driver::start_with(|b| b.setup(move |ctx| flow(ctx, for_flow.clone()))).await;
+    (driver, seen)
+}
+
+async fn start(remote: &mut RemoteSimulator, address: &str) {
+    let data = json!({ "setup_data": { "address": address } });
+    let response = remote.request("setup_driver", Some(data)).await.unwrap();
+    assert_eq!(
+        (&response["msg"], &response["code"]),
+        (&json!("result"), &json!(200))
+    );
+    let progress = setup_event(remote).await;
+    assert_eq!(progress, json!({ "event_type": "SETUP", "state": "SETUP" }));
+}
+
+/// The data of the next `driver_setup_change` event.
+async fn setup_event(remote: &mut RemoteSimulator) -> Value {
+    let event = remote.expect_event("driver_setup_change").await.unwrap();
+    assert_eq!(event["cat"], "DEVICE");
+    event["msg_data"].clone()
+}
+
+async fn answer(remote: &mut RemoteSimulator, data: Value) -> Value {
+    remote
+        .request("set_driver_user_data", Some(data))
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_driver_without_a_flow_is_set_up_at_once() {
+    let driver = Driver::start().await;
+    let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+
+    let data = json!({ "setup_data": {} });
+    let response = remote.request("setup_driver", Some(data)).await.unwrap();
+    assert_eq!(response["code"], 200);
+    assert_eq!(
+        setup_event(&mut remote).await,
+        json!({ "event_type": "STOP", "state": "OK" })
+    );
+}
+
+#[tokio::test]
+async fn a_setup_from_the_first_page_to_the_end() {
+    let (driver, seen) = driver().await;
+    let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+
+    let data =
+        json!({ "reconfigure": true, "setup_data": { "address": "10.0.0.5" }, "language": "de" });
+    let response = remote.request("setup_driver", Some(data)).await.unwrap();
+    assert_eq!(response["code"], 200);
+    assert_eq!(setup_event(&mut remote).await["state"], "SETUP");
+
+    // The flow asks for the PIN.
+    let page = setup_event(&mut remote).await;
+    assert_eq!(page["event_type"], "SETUP");
+    assert_eq!(page["state"], "WAIT_USER_ACTION");
+    assert_eq!(
+        page["require_user_action"]["input"],
+        json!({
+            "title": { "en": "Pairing" },
+            "settings": [{ "id": "pin", "label": { "en": "PIN" }, "field": { "number": { "value": 0 } } }]
+        })
+    );
+    assert_eq!(
+        *seen.lock().unwrap(),
+        Some(json!({ "reconfigure": true, "language": "de", "address": "10.0.0.5" }))
+    );
+
+    // A wrong PIN: the page again, with the message.
+    let response = answer(&mut remote, json!({ "input_values": { "pin": "1" } })).await;
+    assert_eq!(response["code"], 200);
+    let page = setup_event(&mut remote).await;
+    assert_eq!(page["state"], "WAIT_USER_ACTION");
+    assert_eq!(page["error"], "INVALID_INPUT");
+    assert_eq!(page["error_message"], json!({ "en": "Wrong PIN" }));
+    assert_eq!(
+        page["require_user_action"]["input"]["settings"][0]["id"],
+        "pin"
+    );
+
+    // The right PIN: the confirmation.
+    answer(
+        &mut remote,
+        json!({ "input_values": { "pin": PIN.to_string() } }),
+    )
+    .await;
+    let page = setup_event(&mut remote).await;
+    assert_eq!(
+        page["require_user_action"]["confirmation"],
+        json!({ "title": { "en": "Press the button" }, "message1": { "en": "On the back." } })
+    );
+    let response = answer(&mut remote, json!({ "confirm": true })).await;
+    assert_eq!(response["code"], 200);
+
+    assert_eq!(
+        setup_event(&mut remote).await,
+        json!({ "event_type": "STOP", "state": "OK" })
+    );
+}
+
+#[tokio::test]
+async fn an_older_remote_gets_the_message_on_the_page() {
+    let (driver, seen) = driver().await;
+    let mut remote = RemoteSimulator::builder(driver.addr)
+        .api_version("0.18.0")
+        .connect()
+        .await
+        .unwrap();
+    // Let the driver learn the version of the Remote.
+    for _ in 0..3 {
+        remote.request("get_driver_version", None).await.unwrap();
+    }
+
+    start(&mut remote, "10.0.0.5").await;
+    // Without a language in the request, the language of the Remote is used.
+    setup_event(&mut remote).await;
+    assert_eq!(seen.lock().unwrap().as_ref().unwrap()["language"], "en_US");
+
+    answer(&mut remote, json!({ "input_values": { "pin": "1" } })).await;
+    let page = setup_event(&mut remote).await;
+    assert_eq!(page["state"], "WAIT_USER_ACTION");
+    assert_eq!(page["error"], Value::Null);
+    let settings = &page["require_user_action"]["input"]["settings"];
+    assert_eq!(
+        settings[0]["field"]["label"]["value"],
+        json!({ "en": "Wrong PIN" })
+    );
+    assert_eq!(settings[1]["id"], "pin");
+}
+
+#[tokio::test]
+async fn an_error_of_the_flow_ends_the_setup() {
+    let (driver, _) = driver().await;
+    let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+    for _ in 0..3 {
+        remote.request("get_driver_version", None).await.unwrap();
+    }
+
+    start(&mut remote, "unknown").await;
+    assert_eq!(
+        setup_event(&mut remote).await,
+        json!({
+            "event_type": "STOP", "state": "ERROR", "error": "NOT_FOUND",
+            "error_message": { "en": "No hub found" }
+        })
+    );
+
+    start(&mut remote, "configured").await;
+    assert_eq!(
+        setup_event(&mut remote).await["error"],
+        "ALREADY_CONFIGURED"
+    );
+
+    // A panic of the flow is an error too, and the next setup works.
+    start(&mut remote, "panic").await;
+    let stop = setup_event(&mut remote).await;
+    assert_eq!(
+        (&stop["state"], &stop["error"]),
+        (&json!("ERROR"), &json!("OTHER"))
+    );
+    start(&mut remote, "10.0.0.5").await;
+    assert_eq!(setup_event(&mut remote).await["state"], "WAIT_USER_ACTION");
+}
+
+#[tokio::test]
+async fn a_declined_confirmation_ends_the_setup() {
+    let (driver, _) = driver().await;
+    let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+    start(&mut remote, "10.0.0.5").await;
+    setup_event(&mut remote).await;
+    answer(
+        &mut remote,
+        json!({ "input_values": { "pin": PIN.to_string() } }),
+    )
+    .await;
+    setup_event(&mut remote).await;
+
+    answer(&mut remote, json!({ "confirm": false })).await;
+    let stop = setup_event(&mut remote).await;
+    assert_eq!(
+        (&stop["event_type"], &stop["state"]),
+        (&json!("STOP"), &json!("ERROR"))
+    );
+}
+
+#[tokio::test]
+async fn an_aborted_setup_ends_silently_and_another_can_start() {
+    let (driver, _) = driver().await;
+    let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+    start(&mut remote, "10.0.0.5").await;
+    setup_event(&mut remote).await;
+
+    remote
+        .send_event("abort_driver_setup", Some(json!({ "error": "NONE" })))
+        .await
+        .unwrap();
+    remote
+        .expect_silence(Duration::from_millis(150))
+        .await
+        .unwrap();
+    // The page is gone.
+    let response = answer(&mut remote, json!({ "input_values": { "pin": "1" } })).await;
+    assert_eq!(response["code"], 400);
+
+    start(&mut remote, "10.0.0.5").await;
+    assert_eq!(setup_event(&mut remote).await["state"], "WAIT_USER_ACTION");
+}
+
+#[tokio::test]
+async fn a_setup_ends_when_its_remote_disconnects() {
+    let (driver, _) = driver().await;
+    let mut first = RemoteSimulator::connect(driver.addr).await.unwrap();
+    start(&mut first, "10.0.0.5").await;
+    setup_event(&mut first).await;
+
+    // While the first setup runs, another Remote cannot start one.
+    let mut second = RemoteSimulator::connect(driver.addr).await.unwrap();
+    let data = json!({ "setup_data": { "address": "10.0.0.5" } });
+    let response = second.request("setup_driver", Some(data)).await.unwrap();
+    assert_eq!(response["code"], 503);
+
+    first.close().await;
+    // The driver notices the closed connection after a moment.
+    for attempt in 0.. {
+        let data = json!({ "setup_data": { "address": "10.0.0.5" } });
+        let response = second.request("setup_driver", Some(data)).await.unwrap();
+        if response["code"] == 200 {
+            break;
+        }
+        assert!(
+            attempt < 20,
+            "the setup of the closed connection is not released"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(setup_event(&mut second).await["state"], "SETUP");
+    assert_eq!(setup_event(&mut second).await["state"], "WAIT_USER_ACTION");
+}
+
+#[tokio::test]
+async fn user_data_without_a_question_is_rejected() {
+    let (driver, _) = driver().await;
+    let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+    let response = answer(&mut remote, json!({ "confirm": true })).await;
+    assert_eq!(response["code"], 400);
+    assert_eq!(response["msg_data"]["code"], "BAD_REQUEST");
+
+    // A confirmation where input is asked for.
+    start(&mut remote, "10.0.0.5").await;
+    setup_event(&mut remote).await;
+    let response = answer(&mut remote, json!({ "confirm": true })).await;
+    assert_eq!(response["code"], 400);
+}

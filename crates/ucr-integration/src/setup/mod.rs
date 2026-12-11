@@ -1,0 +1,486 @@
+//! Setting up a driver: the conversation with the user at a Remote.
+//!
+//! A driver has one [`SetupFlow`], an asynchronous function that asks the user questions
+//! through a [`SetupContext`] and returns when the driver is set up. Register it with
+//! [`IntegrationBuilder::setup`](crate::IntegrationBuilder::setup).
+
+mod error;
+mod form;
+mod values;
+
+use std::future::Future;
+use std::panic::AssertUnwindSafe;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures_util::FutureExt;
+use tokio::sync::mpsc;
+use tokio::time::{Instant, MissedTickBehavior};
+use tokio_util::sync::CancellationToken;
+use tracing::error;
+
+pub use self::error::{SetupError, SetupErrorKind};
+pub use self::form::{Confirmation, DropdownField, Field, Form, NumberField, TextField};
+pub use self::values::InputValues;
+use crate::Text;
+use crate::engine::Command;
+use crate::engine::core::Input;
+
+/// How often the Remote is shown that a flow is still working.
+const PROGRESS_INTERVAL: Duration = Duration::from_secs(10);
+/// How long a flow has to return after its setup was aborted.
+const ABORT_GRACE: Duration = Duration::from_secs(5);
+
+/// The setup of a driver, as a conversation with the user.
+///
+/// The library calls [`run`](Self::run) when a user starts the setup of the driver in a Remote
+/// or in the web configurator, on a task of its own. The flow asks its questions through the
+/// [`SetupContext`]; each question returns when the user has answered. When the flow returns
+/// `Ok`, the Remote completes the setup; when it returns an error, the Remote shows it.
+///
+/// A function is a flow:
+///
+/// ```
+/// use ucr_integration::setup::{Confirmation, Field, Form, SetupContext, SetupError};
+///
+/// # struct Hub;
+/// # impl Hub {
+/// #     async fn connect(_: &str) -> Result<Hub, std::io::Error> { Ok(Hub) }
+/// #     async fn pair(&self, _: u16) -> bool { true }
+/// # }
+/// async fn setup(mut ctx: SetupContext) -> Result<(), SetupError> {
+///     // The values of the first page, which the Remote shows from the driver metadata.
+///     let address = ctx.values().text("address")?.to_owned();
+///     let hub = Hub::connect(&address)
+///         .await
+///         .map_err(|e| SetupError::connection_refused(e.to_string()))?;
+///
+///     // Ask until the PIN is right.
+///     let form = Form::new("Pairing").field(Field::number("pin", "PIN shown on the hub", 0));
+///     let mut input = ctx.ask(form.clone()).await?;
+///     while !hub.pair(input.parse("pin")?).await {
+///         input = ctx.ask_again(form.clone(), "Wrong PIN").await?;
+///     }
+///
+///     ctx.confirm(Confirmation::new("Press the button on the hub")).await?;
+///     // Store the configuration and add the entities here.
+///     Ok(())
+/// }
+/// # fn is_flow(_: impl ucr_integration::setup::SetupFlow) {}
+/// # is_flow(setup);
+/// ```
+///
+/// # When a setup is aborted
+///
+/// The user can abort a setup at any time, and the Remote ends one that takes too long. The
+/// flow sees it as a [`SetupError`] of the kind
+/// [`Aborted`](SetupErrorKind::Aborted) from the question it is waiting on, or from its next
+/// one. Return it, as `?` does, after releasing what the setup holds, such as a pairing mode of
+/// the device. A flow that has not returned 5 seconds after the abort is dropped: its local
+/// variables are dropped, the code after its current `await` does not run.
+///
+/// Only one setup runs at a time. Do not block the thread in a flow.
+pub trait SetupFlow: Send + Sync + 'static {
+    /// Runs a setup from its start to its result.
+    fn run(&self, ctx: SetupContext) -> impl Future<Output = Result<(), SetupError>> + Send;
+}
+
+impl<F, Fut> SetupFlow for F
+where
+    F: Fn(SetupContext) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Result<(), SetupError>> + Send,
+{
+    fn run(&self, ctx: SetupContext) -> impl Future<Output = Result<(), SetupError>> + Send {
+        self(ctx)
+    }
+}
+
+/// How a setup was started.
+#[derive(Debug)]
+pub(crate) struct SetupRequest {
+    pub(crate) reconfigure: bool,
+    pub(crate) values: InputValues,
+    pub(crate) language: Option<String>,
+}
+
+/// A page for the user.
+#[derive(Debug)]
+pub(crate) enum Page {
+    Input(Form),
+    Confirmation(Confirmation),
+}
+
+/// The answer of the user to a page.
+#[derive(Debug)]
+pub(crate) enum UserData {
+    Input(InputValues),
+    Confirm(bool),
+}
+
+/// The running setup, as its [`SetupFlow`] sees it.
+#[derive(Debug)]
+pub struct SetupContext {
+    setup: u64,
+    request: SetupRequest,
+    engine: mpsc::Sender<Command>,
+    /// The answers of the user. Closed when the setup is aborted.
+    replies: mpsc::Receiver<UserData>,
+}
+
+impl SetupContext {
+    /// Whether the driver is set up already and the user wants to change its configuration.
+    pub fn reconfigure(&self) -> bool {
+        self.request.reconfigure
+    }
+
+    /// The language of the user, for example `en` or `de_CH`, if the Remote told it.
+    ///
+    /// A flow that has its texts in several languages needs to send only this one and English.
+    pub fn language(&self) -> Option<&str> {
+        self.request.language.as_deref()
+    }
+
+    /// The values of the first page, which the Remote shows before the flow starts. That page
+    /// is part of the driver metadata, see
+    /// [`DriverMetadata::with_setup_form`](crate::DriverMetadata::with_setup_form).
+    pub fn values(&self) -> &InputValues {
+        &self.request.values
+    }
+
+    /// Shows the user a form and waits for the values.
+    ///
+    /// # Errors
+    ///
+    /// A [`SetupError`] of the kind [`Aborted`](SetupErrorKind::Aborted) if the setup was
+    /// aborted.
+    pub async fn ask(&mut self, form: Form) -> Result<InputValues, SetupError> {
+        self.input(form, None).await
+    }
+
+    /// Shows the user a form again, with a message that says what was wrong with the values,
+    /// and waits for the new values.
+    ///
+    /// Use it for input the user can correct, such as a wrong PIN or an address that cannot be
+    /// reached, instead of failing the setup.
+    ///
+    /// # Errors
+    ///
+    /// A [`SetupError`] of the kind [`Aborted`](SetupErrorKind::Aborted) if the setup was
+    /// aborted.
+    pub async fn ask_again(
+        &mut self,
+        form: Form,
+        message: impl Into<Text>,
+    ) -> Result<InputValues, SetupError> {
+        self.input(form, Some(message.into())).await
+    }
+
+    /// Shows the user a confirmation page and waits until the user continues.
+    ///
+    /// # Errors
+    ///
+    /// A [`SetupError`] of the kind [`Aborted`](SetupErrorKind::Aborted) if the user declined
+    /// or the setup was aborted.
+    pub async fn confirm(&mut self, confirmation: Confirmation) -> Result<(), SetupError> {
+        match self.show(Page::Confirmation(confirmation), None).await? {
+            UserData::Confirm(true) => Ok(()),
+            _ => Err(SetupError::aborted()),
+        }
+    }
+
+    async fn input(
+        &mut self,
+        form: Form,
+        invalid: Option<Text>,
+    ) -> Result<InputValues, SetupError> {
+        match self.show(Page::Input(form), invalid).await? {
+            UserData::Input(values) => Ok(values),
+            UserData::Confirm(_) => Err(SetupError::aborted()),
+        }
+    }
+
+    /// Sends a page to the Remote and waits for the answer.
+    async fn show(&mut self, page: Page, invalid: Option<Text>) -> Result<UserData, SetupError> {
+        let page = Input::SetupPage {
+            setup: self.setup,
+            page,
+            invalid,
+        };
+        let sent = self.engine.send(Command::Input(page)).await;
+        sent.map_err(|_| SetupError::aborted())?;
+        self.replies.recv().await.ok_or_else(SetupError::aborted)
+    }
+}
+
+type FlowCall = Pin<Box<dyn Future<Output = Result<(), SetupError>> + Send>>;
+/// A [`SetupFlow`] of any type.
+pub(crate) type ErasedFlow = Arc<dyn Fn(SetupContext) -> FlowCall + Send + Sync>;
+
+pub(crate) fn erase(flow: impl SetupFlow) -> ErasedFlow {
+    let flow = Arc::new(flow);
+    Arc::new(move |ctx| {
+        let flow = flow.clone();
+        Box::pin(async move { flow.run(ctx).await })
+    })
+}
+
+/// The engine's side of a running flow.
+pub(crate) struct FlowLink {
+    pub(crate) setup: u64,
+    /// The answers of the user. Dropping it fails the questions of the flow as aborted.
+    pub(crate) replies: mpsc::Sender<UserData>,
+    /// Cancelled when the setup is aborted.
+    pub(crate) aborted: CancellationToken,
+}
+
+/// Starts the task that runs a flow for a setup and reports its result to the engine.
+pub(crate) fn spawn(
+    flow: &ErasedFlow,
+    setup: u64,
+    request: SetupRequest,
+    engine: mpsc::Sender<Command>,
+) -> FlowLink {
+    // The core accepts an answer only while a page is shown, so one place is enough.
+    let (replies, replies_rx) = mpsc::channel(1);
+    let aborted = CancellationToken::new();
+    let ctx = SetupContext {
+        setup,
+        request,
+        engine: engine.clone(),
+        replies: replies_rx,
+    };
+    tokio::spawn(run(flow.clone(), ctx, engine, aborted.clone()));
+    FlowLink {
+        setup,
+        replies,
+        aborted,
+    }
+}
+
+async fn run(
+    flow: ErasedFlow,
+    ctx: SetupContext,
+    engine: mpsc::Sender<Command>,
+    aborted: CancellationToken,
+) {
+    let setup = ctx.setup;
+    // The flow is driver code: a panic must not go unanswered. Unwind safety: nothing of the
+    // flow is used after a panic.
+    let call = AssertUnwindSafe(async { flow(ctx).await }).catch_unwind();
+    tokio::pin!(call);
+    let mut progress =
+        tokio::time::interval_at(Instant::now() + PROGRESS_INTERVAL, PROGRESS_INTERVAL);
+    progress.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let grace = async {
+        aborted.cancelled().await;
+        tokio::time::sleep(ABORT_GRACE).await;
+    };
+    tokio::pin!(grace);
+
+    let result = loop {
+        tokio::select! {
+            result = &mut call => break match result {
+                Ok(result) => result,
+                Err(_) => {
+                    error!("the setup flow panicked");
+                    Err(SetupError::other("the setup flow failed unexpectedly"))
+                }
+            },
+            () = &mut grace => break Err(SetupError::aborted()),
+            _ = progress.tick() => {
+                let progress = Command::Input(Input::SetupProgress { setup });
+                if engine.send(progress).await.is_err() {
+                    return;
+                }
+            }
+        }
+    };
+    // An error means the engine has stopped.
+    let finished = Input::SetupFinished { setup, result };
+    let _ = engine.send(Command::Input(finished)).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+
+    /// A flow that asks for a name, then for a confirmation, and fails if the name is `fail`.
+    async fn flow(mut ctx: SetupContext) -> Result<(), SetupError> {
+        assert!(ctx.reconfigure());
+        assert_eq!(ctx.language(), Some("de"));
+        assert_eq!(ctx.values().get("first"), Some("1"));
+
+        let input = ctx.ask(Form::new("Name")).await?;
+        match input.text("name")? {
+            "fail" => return Err(SetupError::not_found("nothing there")),
+            "panic" => panic!("the flow panics"),
+            "again" => {
+                ctx.ask_again(Form::new("Name"), "Not this name").await?;
+            }
+            "work" => tokio::time::sleep(PROGRESS_INTERVAL * 2 + Duration::from_secs(1)).await,
+            "ignore-abort" => {
+                let _ = ctx.confirm(Confirmation::new("Sure?")).await;
+                std::future::pending::<()>().await;
+            }
+            _ => {}
+        }
+        ctx.confirm(Confirmation::new("Sure?")).await
+    }
+
+    struct Fixture {
+        link: FlowLink,
+        engine: mpsc::Receiver<Command>,
+    }
+
+    impl Fixture {
+        fn start() -> Self {
+            let (engine_tx, engine) = mpsc::channel(8);
+            let request = SetupRequest {
+                reconfigure: true,
+                values: InputValues::new(HashMap::from([("first".to_owned(), "1".to_owned())])),
+                language: Some("de".to_owned()),
+            };
+            let link = spawn(&erase(flow), 3, request, engine_tx);
+            Self { link, engine }
+        }
+
+        async fn input(&mut self) -> Input {
+            match self.engine.recv().await {
+                Some(Command::Input(input)) => input,
+                _ => panic!("the flow sends an input"),
+            }
+        }
+
+        /// Waits for a page and tells whether it is a form, and whether it has a message.
+        async fn page(&mut self) -> (&'static str, bool) {
+            match self.input().await {
+                Input::SetupPage {
+                    setup: 3,
+                    page,
+                    invalid,
+                } => {
+                    let kind = match page {
+                        Page::Input(_) => "form",
+                        Page::Confirmation(_) => "confirmation",
+                    };
+                    (kind, invalid.is_some())
+                }
+                other => panic!("not a page: {other:?}"),
+            }
+        }
+
+        async fn answer_name(&mut self, name: &str) {
+            assert_eq!(self.page().await, ("form", false));
+            let values = HashMap::from([("name".to_owned(), name.to_owned())]);
+            let data = UserData::Input(InputValues::new(values));
+            self.link.replies.send(data).await.unwrap();
+        }
+
+        async fn result(&mut self) -> Result<(), SetupError> {
+            match self.input().await {
+                Input::SetupFinished { setup: 3, result } => result,
+                other => panic!("not a result: {other:?}"),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn questions_are_answered_and_the_result_is_reported() {
+        let mut flow = Fixture::start();
+        flow.answer_name("ok").await;
+        assert_eq!(flow.page().await, ("confirmation", false));
+        flow.link
+            .replies
+            .send(UserData::Confirm(true))
+            .await
+            .unwrap();
+        assert_eq!(flow.result().await, Ok(()));
+
+        let mut flow = Fixture::start();
+        flow.answer_name("fail").await;
+        assert_eq!(
+            flow.result().await,
+            Err(SetupError::not_found("nothing there"))
+        );
+    }
+
+    #[tokio::test]
+    async fn asking_again_carries_the_message() {
+        let mut flow = Fixture::start();
+        flow.answer_name("again").await;
+        assert_eq!(flow.page().await, ("form", true));
+    }
+
+    #[tokio::test]
+    async fn a_declined_confirmation_is_an_abort() {
+        let mut flow = Fixture::start();
+        flow.answer_name("ok").await;
+        flow.page().await;
+        flow.link
+            .replies
+            .send(UserData::Confirm(false))
+            .await
+            .unwrap();
+        assert_eq!(flow.result().await, Err(SetupError::aborted()));
+    }
+
+    #[tokio::test]
+    async fn a_panic_is_reported_as_a_failure() {
+        let mut flow = Fixture::start();
+        flow.answer_name("panic").await;
+        let error = flow.result().await.unwrap_err();
+        assert_eq!(error.kind(), SetupErrorKind::Other);
+    }
+
+    #[tokio::test]
+    async fn an_abort_fails_the_pending_question() {
+        let mut flow = Fixture::start();
+        assert_eq!(flow.page().await, ("form", false));
+        // What the engine does when the setup is aborted.
+        let Fixture { link, mut engine } = flow;
+        link.aborted.cancel();
+        drop(link.replies);
+
+        match engine.recv().await {
+            Some(Command::Input(Input::SetupFinished { result, .. })) => {
+                assert_eq!(result, Err(SetupError::aborted()));
+            }
+            _ => panic!("the flow ends"),
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn progress_is_reported_while_the_flow_works() {
+        let mut flow = Fixture::start();
+        flow.answer_name("work").await;
+        for _ in 0..2 {
+            assert!(matches!(
+                flow.input().await,
+                Input::SetupProgress { setup: 3 }
+            ));
+        }
+        assert_eq!(flow.page().await, ("confirmation", false));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_flow_that_does_not_return_after_an_abort_is_dropped() {
+        let mut flow = Fixture::start();
+        flow.answer_name("ignore-abort").await;
+        assert_eq!(flow.page().await, ("confirmation", false));
+        let Fixture { link, mut engine } = flow;
+        let aborted_at = Instant::now();
+        link.aborted.cancel();
+        drop(link.replies);
+
+        match engine.recv().await {
+            Some(Command::Input(Input::SetupFinished { result, .. })) => {
+                assert_eq!(result, Err(SetupError::aborted()));
+            }
+            _ => panic!("the flow is ended"),
+        }
+        assert_eq!(aborted_at.elapsed(), ABORT_GRACE);
+    }
+}

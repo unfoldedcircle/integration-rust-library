@@ -77,6 +77,7 @@ pub struct RemoteSimulatorBuilder {
     header_token: Option<String>,
     await_authentication: bool,
     answer_requests: bool,
+    api_version: String,
     timeout: Duration,
 }
 
@@ -106,6 +107,17 @@ impl RemoteSimulatorBuilder {
     #[must_use]
     pub fn manual_answers(mut self) -> Self {
         self.answer_requests = false;
+        self
+    }
+
+    /// Sets the version of the Integration API the simulator reports when the driver asks for
+    /// its version. The default is `0.20.0`.
+    ///
+    /// A driver behaves differently towards a Remote with an older version, for example in a
+    /// setup: use this to test that.
+    #[must_use]
+    pub fn api_version(mut self, version: impl Into<String>) -> Self {
+        self.api_version = version.into();
         self
     }
 
@@ -146,6 +158,7 @@ impl RemoteSimulatorBuilder {
             last_id: 0,
             timeout: self.timeout,
             answer_requests: self.answer_requests,
+            api_version: self.api_version,
             inbox: VecDeque::new(),
         };
         if self.await_authentication {
@@ -167,6 +180,7 @@ pub struct RemoteSimulator {
     last_id: u32,
     timeout: Duration,
     answer_requests: bool,
+    api_version: String,
     /// Messages that were received while a call waited for another one.
     inbox: VecDeque<Value>,
 }
@@ -189,6 +203,7 @@ impl RemoteSimulator {
             header_token: None,
             await_authentication: true,
             answer_requests: true,
+            api_version: "0.20.0".to_owned(),
             timeout: Duration::from_secs(2),
         }
     }
@@ -373,7 +388,7 @@ impl RemoteSimulator {
             })?;
             if self.answer_requests
                 && message["kind"] == "req"
-                && let Some(answer) = answer(&message)
+                && let Some(answer) = answer(&message, &self.api_version)
             {
                 // An error means the driver is closing; what it sent before is still read.
                 let _ = self.send_text(&answer.to_string()).await;
@@ -385,7 +400,7 @@ impl RemoteSimulator {
 }
 
 /// The answer of a Remote 3 to a request of the driver, for the requests the simulator knows.
-fn answer(request: &Value) -> Option<Value> {
+fn answer(request: &Value, api_version: &str) -> Option<Value> {
     let (msg, msg_data) = match request["msg"].as_str()? {
         "get_version" => (
             "version",
@@ -394,7 +409,7 @@ fn answer(request: &Value) -> Option<Value> {
                 "device_name": "Remote simulator",
                 "hostname": "remote-simulator",
                 "address": "02:00:00:00:00:01",
-                "api": "0.20.0",
+                "api": api_version,
                 "core": "2.9.0",
                 "ui": "2.9.0",
                 "os": "2.9.0"

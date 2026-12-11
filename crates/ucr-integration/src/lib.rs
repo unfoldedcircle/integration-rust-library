@@ -13,6 +13,7 @@ mod error;
 mod integration;
 mod metadata;
 mod protocol;
+pub mod setup;
 mod state;
 mod text;
 mod transport;
