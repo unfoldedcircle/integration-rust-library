@@ -4,18 +4,18 @@
 //! Run it with `cargo run --example switch` and register it in the Remote as an external
 //! integration with the URL `ws://<address of this computer>:9090`.
 
-use tracing::{Level, info};
+use tracing::info;
 use ucr_integration::entity::{
     Button, ButtonCommand, CommandError, EntityHandle, Switch, SwitchCommand, SwitchFeature,
     SwitchState,
 };
+use ucr_integration::logging::Level;
 use ucr_integration::{DeviceState, DriverMetadata, Error, Integration, MessageTracing};
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {
-    tracing_subscriber::fmt()
-        .with_max_level(Level::DEBUG)
-        .init();
+    // The debug level shows the traced messages.
+    ucr_integration::logging::init_with_level(Level::Debug);
 
     let metadata = DriverMetadata::new(
         "switch-example",
@@ -65,9 +65,6 @@ async fn main() -> Result<(), Error> {
 
     handle.set_device_state(DeviceState::Connected).await?;
 
-    integration
-        .run_until(async {
-            tokio::signal::ctrl_c().await.ok();
-        })
-        .await
+    // Until Ctrl-C or SIGTERM.
+    integration.run_until_shutdown().await
 }

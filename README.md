@@ -12,11 +12,11 @@ driver, sets it up, subscribes to its entities and sends them commands. The libr
 - `ucr-integration`: the WebSocket server, authentication, driver metadata and device state; entities with typed
   commands and state updates (switch, button, and every other entity type in an untyped form); devices that group
   entities, with their connection state and a signal for when a Remote uses them; setup flows written as one
-  asynchronous function, with typed pages; message tracing.
+  asynchronous function, with typed pages; message tracing; settings from the environment variables of the Remote,
+  a configuration store, mDNS advertisement, and log output with priorities for the systemd journal.
 - `ucr-integration-testing`: a simulated Remote for testing a driver without a device.
 
-The remaining typed entities, voice assistant audio streaming, the configuration store, logging for the systemd journal
-and mDNS advertisement follow.
+The remaining typed entities, media browsing and voice assistant audio streaming follow.
 
 ## Example
 
@@ -26,6 +26,7 @@ use ucr_integration::{DeviceState, DriverMetadata, Error, Integration};
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {
+    ucr_integration::logging::init();
     let metadata = DriverMetadata::from_json(include_str!("../driver.json"))?;
     let integration = Integration::builder(metadata).bind().await?;
     let handle = integration.handle();
@@ -52,11 +53,8 @@ async fn main() -> Result<(), Error> {
     lamp.update(SwitchState::Off).await?;
     handle.set_device_state(DeviceState::Connected).await?;
 
-    integration
-        .run_until(async {
-            tokio::signal::ctrl_c().await.ok();
-        })
-        .await
+    // Until Ctrl-C or SIGTERM.
+    integration.run_until_shutdown().await
 }
 ```
 

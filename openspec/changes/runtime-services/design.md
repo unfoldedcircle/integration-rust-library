@@ -141,9 +141,10 @@ Failure Mode Analysis (files written to the config directory, task lifecycle and
 
 Examples switch from `tracing_subscriber::fmt().init()` and `ctrl_c` to `logging::init()` and
 `run_until_shutdown`. Verification target: unit tests (environment ranking, store with a
-temporary directory, TXT record, journal format through a capturing writer); end-to-end tests
-for `run_until_shutdown` are not possible without sending signals to the test process, so the
-signal handling is verified by hand with an example. Feature flags: default, none, all.
+temporary directory, TXT record, journal format through a capturing writer); an end-to-end test
+of the mDNS advertisement that is ignored by default because it needs multicast networking;
+`run_until_shutdown` cannot be tested without sending signals to the test process, so the signal
+handling is verified by hand with an example. Feature flags: default, none, all.
 
 ## Open Questions
 

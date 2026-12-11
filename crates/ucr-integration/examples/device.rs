@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use tracing::{Level, info};
+use tracing::info;
 use ucr_integration::entity::{CommandError, EntityHandle, Switch, SwitchCommand, SwitchState};
 use ucr_integration::{DeviceConnection, DeviceHandle, DriverMetadata, Error, Integration};
 
@@ -41,7 +41,8 @@ async fn connection(strip: DeviceHandle) -> Result<(), Error> {
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {
-    tracing_subscriber::fmt().with_max_level(Level::INFO).init();
+    // The level is info, or what the environment variable `UC_LOG_LEVEL` says.
+    ucr_integration::logging::init();
 
     let metadata = DriverMetadata::new(
         "device-example",
@@ -63,9 +64,6 @@ async fn main() -> Result<(), Error> {
     }
     tokio::spawn(connection(strip));
 
-    integration
-        .run_until(async {
-            tokio::signal::ctrl_c().await.ok();
-        })
-        .await
+    // Until Ctrl-C or SIGTERM.
+    integration.run_until_shutdown().await
 }
