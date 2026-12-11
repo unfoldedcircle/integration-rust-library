@@ -16,6 +16,7 @@ use crate::engine::core::{Core, Input};
 use crate::engine::{self, COMMAND_QUEUE, Command};
 use crate::entity::worker::Lane;
 use crate::entity::{self, CommandHandler, Entity, EntityHandle, EntityKind};
+use crate::env::Environment;
 use crate::setup::{self, ErasedFlow, SetupFlow};
 use crate::transport::{self, Config};
 use crate::{DeviceState, DriverMetadata, Error, MessageTracing};
@@ -55,6 +56,16 @@ pub struct Integration {
     stop: CancellationToken,
     /// Stops the engine if the integration is dropped without having run.
     _stop_on_drop: DropGuard,
+    /// What is needed to advertise the driver with mDNS, if it is to be advertised.
+    #[cfg(feature = "mdns")]
+    advertise: Option<Advertise>,
+}
+
+/// What is advertised with mDNS.
+#[cfg(feature = "mdns")]
+struct Advertise {
+    metadata: Arc<DriverMetadata>,
+    hostname: Option<String>,
 }
 
 impl Integration {
@@ -63,6 +74,8 @@ impl Integration {
         IntegrationBuilder {
             metadata,
             listen: None,
+            tracing: None,
+            mdns: None,
             setup: None,
             command_timeout: Duration::from_secs(10),
             config: Config {
@@ -99,6 +112,17 @@ impl Integration {
         self.run_until(std::future::pending()).await
     }
 
+    /// Serves Remotes until the process is asked to end, with Ctrl-C or, on Unix, with the
+    /// signal SIGTERM, which is how the Remote stops a driver. Then shuts down as
+    /// [`run_until`](Self::run_until) does.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Stopped`] if the driver stopped by itself because of an internal failure.
+    pub async fn run_until_shutdown(self) -> Result<(), Error> {
+        self.run_until(shutdown_signal()).await
+    }
+
     /// Serves Remotes until `shutdown` completes, then shuts down: no new connection is
     /// accepted, and the open ones are closed with WebSocket close code 1001. Connections that
     /// are not closed after 5 seconds are dropped.
@@ -120,6 +144,12 @@ impl Integration {
         // `self._stop_on_drop` stops the tasks also when this future is dropped.
         let stop = self.stop;
         let mut engine = self.engine;
+        #[cfg(feature = "mdns")]
+        let advertisement = self.advertise.and_then(|advertise| {
+            let token = self.config.token.is_some();
+            let hostname = advertise.hostname.as_deref();
+            crate::mdns::publish(&advertise.metadata, self.local_addr.port(), token, hostname)
+        });
         let mut server = tokio::spawn(transport::serve(
             self.listener,
             self.config,
@@ -134,6 +164,11 @@ impl Integration {
             _ = &mut server => Some(false),
         };
         stop.cancel();
+        #[cfg(feature = "mdns")]
+        if let Some(advertisement) = advertisement {
+            // Waits for the network for a moment; a failure means the runtime is ending.
+            let _ = tokio::task::spawn_blocking(|| advertisement.withdraw()).await;
+        }
         match engine_failed {
             None => {
                 let (engine, server) = tokio::join!(engine, server);
@@ -166,7 +201,10 @@ impl fmt::Debug for Integration {
 /// Configures a driver. Created by [`Integration::builder`].
 pub struct IntegrationBuilder {
     metadata: DriverMetadata,
+    // `None`: the environment decides, or else the default.
     listen: Option<SocketAddr>,
+    tracing: Option<MessageTracing>,
+    mdns: Option<bool>,
     setup: Option<ErasedFlow>,
     command_timeout: Duration,
     config: Config,
@@ -223,7 +261,18 @@ impl IntegrationBuilder {
     /// strings longer than 256 characters by their length.
     #[must_use]
     pub fn message_tracing(mut self, tracing: MessageTracing) -> Self {
-        self.config.tracing = tracing;
+        self.tracing = Some(tracing);
+        self
+    }
+
+    /// Sets whether the driver advertises itself with mDNS while it runs, so that Remotes in
+    /// the local network find it. It does by default, unless the environment variable
+    /// `UC_DISABLE_MDNS_PUBLISH` is `true`, as it is for a driver that runs on the Remote.
+    ///
+    /// Without the feature `mdns` of the library a driver is never advertised.
+    #[must_use]
+    pub fn mdns(mut self, advertise: bool) -> Self {
+        self.mdns = Some(advertise);
         self
     }
 
@@ -266,20 +315,49 @@ impl IntegrationBuilder {
     /// Starts to listen. Remotes are served once the returned [`Integration`] runs; handles
     /// work from now on, so entities can be added before the first Remote connects.
     ///
+    /// What was not set in code is taken from the environment, which is how the Remote
+    /// configures a driver it runs:
+    ///
+    /// | Variable | Setting |
+    /// |---|---|
+    /// | `UC_INTEGRATION_INTERFACE` | the address to listen on, instead of all IPv4 interfaces |
+    /// | `UC_INTEGRATION_HTTP_PORT` | the port, instead of the one of the metadata or 9090 |
+    /// | `UC_API_MSG_TRACING` | message tracing: `in`, `out` or `all` |
+    /// | `UC_DISABLE_MDNS_PUBLISH` | `true`: no mDNS advertisement |
+    /// | `UC_MDNS_LOCAL_HOSTNAME` | the host name of the mDNS advertisement |
+    ///
     /// # Errors
     ///
-    /// [`Error::Bind`] if the address cannot be listened on.
+    /// [`Error::Bind`] if the address cannot be listened on, [`Error::InvalidEnvironment`] if
+    /// one of the variables has a value that cannot be used.
     pub async fn bind(self) -> Result<Integration, Error> {
-        let port = self.metadata.port().unwrap_or(DEFAULT_PORT);
-        let addr = self
-            .listen
-            .unwrap_or_else(|| SocketAddr::from(([0, 0, 0, 0], port)));
+        let environment = Environment::of_process()?;
+        self.bind_in(environment).await
+    }
+
+    /// The address to listen on, message tracing, and whether to advertise with mDNS: from
+    /// the settings in code, or else the environment, or else the defaults.
+    fn resolve(&self, environment: &Environment) -> (SocketAddr, MessageTracing, bool) {
+        let addr = self.listen.unwrap_or_else(|| {
+            let address = environment.address.unwrap_or([0, 0, 0, 0].into());
+            let port = environment.port.or(self.metadata.port());
+            SocketAddr::new(address, port.unwrap_or(DEFAULT_PORT))
+        });
+        let tracing = self.tracing.or(environment.tracing).unwrap_or_default();
+        let mdns = self.mdns.unwrap_or(!environment.mdns_disabled);
+        (addr, tracing, mdns)
+    }
+
+    async fn bind_in(mut self, environment: Environment) -> Result<Integration, Error> {
+        let (addr, tracing, mdns) = self.resolve(&environment);
+        self.config.tracing = tracing;
         let bind = |source| Error::Bind { addr, source };
         let listener = TcpListener::bind(addr).await.map_err(bind)?;
         let local_addr = listener.local_addr().map_err(bind)?;
 
         let (commands, commands_rx) = mpsc::channel(COMMAND_QUEUE);
-        let mut core = Core::new(Arc::new(self.metadata), self.config.token.clone());
+        let metadata = Arc::new(self.metadata);
+        let mut core = Core::new(metadata.clone(), self.config.token.clone());
         if self.setup.is_some() {
             core = core.with_setup_flow();
         }
@@ -291,6 +369,13 @@ impl IntegrationBuilder {
             self.setup,
             stop.clone(),
         ));
+        #[cfg(feature = "mdns")]
+        let advertise = mdns.then_some(Advertise {
+            metadata,
+            hostname: environment.mdns_hostname,
+        });
+        #[cfg(not(feature = "mdns"))]
+        let _ = mdns;
         Ok(Integration {
             listener,
             local_addr,
@@ -300,8 +385,39 @@ impl IntegrationBuilder {
             engine,
             _stop_on_drop: stop.clone().drop_guard(),
             stop,
+            #[cfg(feature = "mdns")]
+            advertise,
         })
     }
+}
+
+/// Completes when the process is asked to end.
+async fn shutdown_signal() {
+    let interrupt = async {
+        if let Err(error) = tokio::signal::ctrl_c().await {
+            tracing::warn!(%error, "cannot wait for Ctrl-C");
+            std::future::pending::<()>().await;
+        }
+    };
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        match signal(SignalKind::terminate()) {
+            Ok(mut terminate) => {
+                tokio::select! {
+                    () = interrupt => {}
+                    _ = terminate.recv() => {}
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%error, "cannot wait for SIGTERM");
+                interrupt.await;
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    interrupt.await;
+    tracing::info!("shutting down");
 }
 
 impl fmt::Debug for IntegrationBuilder {
@@ -421,5 +537,95 @@ impl IntegrationHandle {
 impl fmt::Debug for IntegrationHandle {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("IntegrationHandle").finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn builder() -> IntegrationBuilder {
+        let metadata = DriverMetadata::new("example", "Example", "1.0.0").unwrap();
+        Integration::builder(metadata)
+    }
+
+    fn addr(text: &str) -> SocketAddr {
+        text.parse().unwrap()
+    }
+
+    #[test]
+    fn defaults_without_settings_and_environment() {
+        let (address, tracing, mdns) = builder().resolve(&Environment::default());
+        assert_eq!(address, addr("0.0.0.0:9090"));
+        assert_eq!(tracing, MessageTracing::Off);
+        assert!(mdns);
+
+        // The port of the metadata.
+        let metadata = DriverMetadata::new("example", "Example", "1.0.0")
+            .unwrap()
+            .with_port(9321);
+        let (address, ..) = Integration::builder(metadata).resolve(&Environment::default());
+        assert_eq!(address, addr("0.0.0.0:9321"));
+    }
+
+    #[test]
+    fn the_environment_applies_to_what_is_not_set_in_code() {
+        let environment = Environment {
+            address: Some([127, 0, 0, 1].into()),
+            port: Some(9500),
+            tracing: Some(MessageTracing::All),
+            mdns_disabled: true,
+            mdns_hostname: None,
+        };
+        let (address, tracing, mdns) = builder().resolve(&environment);
+        assert_eq!(address, addr("127.0.0.1:9500"));
+        assert_eq!(tracing, MessageTracing::All);
+        assert!(!mdns);
+
+        // The port of the environment ranks above the one of the metadata.
+        let metadata = DriverMetadata::new("example", "Example", "1.0.0")
+            .unwrap()
+            .with_port(9321);
+        let port_only = Environment {
+            port: Some(9500),
+            ..Environment::default()
+        };
+        let (address, ..) = Integration::builder(metadata).resolve(&port_only);
+        assert_eq!(address, addr("0.0.0.0:9500"));
+
+        // Settings in code rank above the environment.
+        let in_code = builder()
+            .listen(addr("127.0.0.1:1234"))
+            .message_tracing(MessageTracing::Incoming)
+            .mdns(true);
+        let (address, tracing, mdns) = in_code.resolve(&environment);
+        assert_eq!(address, addr("127.0.0.1:1234"));
+        assert_eq!(tracing, MessageTracing::Incoming);
+        assert!(mdns);
+        let (.., mdns) = builder().mdns(false).resolve(&Environment::default());
+        assert!(!mdns);
+    }
+
+    #[tokio::test]
+    async fn the_port_of_the_environment_is_listened_on() {
+        // A free port: listen on one the system chooses, and take its number.
+        let probe = builder().listen(addr("127.0.0.1:0")).mdns(false);
+        let port = probe
+            .bind_in(Environment::default())
+            .await
+            .unwrap()
+            .local_addr()
+            .port();
+
+        let environment = Environment {
+            address: Some([127, 0, 0, 1].into()),
+            port: Some(port),
+            ..Environment::default()
+        };
+        let integration = builder().mdns(false).bind_in(environment).await.unwrap();
+        assert_eq!(
+            integration.local_addr(),
+            SocketAddr::from(([127, 0, 0, 1], port))
+        );
     }
 }
