@@ -45,14 +45,22 @@
 //!
 //! # What Remotes see
 //!
-//! - The device is [connected](DeviceConnection::Connected) from [`Link::connected`] on.
+//! The supervisor reports every phase of the connection of the device, and Remotes see it
+//! in the entities of the device. The state of the driver itself
+//! ([`DeviceState`](crate::DeviceState)) is not touched.
+//!
+//! - The device is [connecting](DeviceConnection::Connecting) while an attempt runs. Its
+//!   entities are unavailable: a command would fail.
+//! - It is [connected](DeviceConnection::Connected) from [`Link::connected`] on, and the
+//!   entities show their state.
 //! - It is [unreachable](DeviceConnection::Unreachable), and its entities unavailable, after
 //!   an attempt failed and while the supervisor waits for the next one.
 //! - It is [disconnected](DeviceConnection::Disconnected) after the function closed a
 //!   connection because no Remote uses the device. The entities keep their state.
-//! - An attempt that runs changes nothing. The supervisor never reports
-//!   [`Connecting`](DeviceConnection::Connecting), which would show the entities as
-//!   unavailable each time a Remote wakes up.
+//!
+//! So the entities of a device are unavailable for a moment each time a Remote wakes up
+//! and the driver connects again. Keep that moment short: connect first, read the state
+//! of the device after [`Link::connected`].
 //!
 //! # When it tries again
 //!
@@ -183,12 +191,19 @@ impl Supervisor {
         let mut wanted = self.device.wanted();
         // The attempts in a row that did not lead to a stable connection.
         let mut failed = 0_u32;
+        // What the device is while no attempt runs: disconnected, or unreachable after an
+        // attempt that failed.
+        let mut settled = DeviceConnection::Disconnected;
         'supervise: loop {
             if wanted.wait_for(true).await.is_err() {
                 break;
             }
             // The wakes so far led to this attempt.
             wanted.catch_up();
+            let connecting = DeviceConnection::Connecting;
+            if self.device.set_connection(connecting).await.is_err() {
+                break;
+            }
             let link = Link::new(self.device.clone(), wanted.clone());
             let released = link.released.clone();
             let up = link.up.clone();
@@ -213,10 +228,11 @@ impl Supervisor {
                     }
                     drop(attempt);
                     if up.get().is_some() {
-                        let disconnected = DeviceConnection::Disconnected;
-                        let _ = self.device.set_connection(disconnected).await;
+                        settled = DeviceConnection::Disconnected;
                         failed = 0;
                     }
+                    // An attempt that was given up says nothing new about the device.
+                    let _ = self.device.set_connection(settled).await;
                     continue;
                 }
             };
@@ -248,12 +264,8 @@ impl Supervisor {
                     Some(delay(failed, self.initial_delay, self.max_delay, jitter()))
                 }
             };
-            if self
-                .device
-                .set_connection(DeviceConnection::Unreachable)
-                .await
-                .is_err()
-            {
+            settled = DeviceConnection::Unreachable;
+            if self.device.set_connection(settled).await.is_err() {
                 break;
             }
             let wait = async {

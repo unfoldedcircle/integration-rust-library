@@ -40,9 +40,27 @@ async fn remote(driver: &Driver) -> RemoteSimulator {
     remote
 }
 
+/// The state of the driver itself, which a supervisor never changes.
 async fn device_state(remote: &mut RemoteSimulator) -> String {
+    remote.send_request("get_device_state", None).await.unwrap();
     let event = remote.expect_event("device_state").await.unwrap();
     event["msg_data"]["state"].as_str().unwrap().to_owned()
+}
+
+/// The states of the entity in the events until the driver is silent. Any other event has
+/// to be the unchanged state of the driver.
+async fn entity_states(remote: &mut RemoteSimulator) -> Vec<Value> {
+    let mut states = Vec::new();
+    while let Ok(message) = tokio::time::timeout(SILENCE, remote.next_message()).await {
+        let message = message.unwrap();
+        if message["msg"] == "entity_change" {
+            states.push(message["msg_data"]["attributes"]["state"].clone());
+        } else {
+            assert_eq!(message["msg"], "device_state", "{message}");
+            assert_eq!(message["msg_data"]["state"], "CONNECTED", "{message}");
+        }
+    }
+    states
 }
 
 async fn entity_state(remote: &mut RemoteSimulator) -> Value {
@@ -88,24 +106,21 @@ async fn the_device_is_connected_while_a_remote_uses_it() {
     Supervisor::new(&tv).run(move |link| stay(link, report.clone()));
     nothing(&mut reports).await;
 
+    // The entity is unavailable while the device connects.
     let mut remote = remote(&driver).await;
     assert_eq!(next(&mut reports).await, "connected");
-    assert_eq!(device_state(&mut remote).await, "CONNECTED");
+    assert_eq!(entity_states(&mut remote).await, ["UNAVAILABLE", "ON"]);
 
-    // Standby closes the connection, and the entities keep their state.
+    // Standby closes the connection, and the entity keeps its state.
     remote.send_event("enter_standby", None).await.unwrap();
     assert_eq!(next(&mut reports).await, "closed");
     remote.send_event("exit_standby", None).await.unwrap();
     assert_eq!(next(&mut reports).await, "connected");
-    // The device was disconnected and is connected again. No entity turned unavailable.
-    let mut states = Vec::new();
-    while let Ok(message) = tokio::time::timeout(SILENCE, remote.next_message()).await {
-        let message = message.unwrap();
-        assert_eq!(message["msg"], "device_state", "{message}");
-        states.push(message["msg_data"]["state"].clone());
-    }
-    assert_eq!(states.last().unwrap(), "CONNECTED", "{states:?}");
-    assert!(states.contains(&json!("DISCONNECTED")), "{states:?}");
+    // The device connected again: the entity is available at the end.
+    let states = entity_states(&mut remote).await;
+    assert_eq!(states.last().unwrap(), "ON", "{states:?}");
+    // The driver itself was connected all the time.
+    assert_eq!(device_state(&mut remote).await, "CONNECTED");
 
     // A second Remote: the connect function is told, and stays.
     let _second = self::remote(&driver).await;
@@ -138,12 +153,13 @@ async fn a_device_that_cannot_be_reached_is_tried_again_with_a_growing_delay() {
             }
         });
 
+    // Connecting or unreachable: the entity is unavailable until an attempt succeeds, and
+    // the driver itself stays connected.
     let mut remote = remote(&driver).await;
     assert_eq!(entity_state(&mut remote).await, "UNAVAILABLE");
-    assert_eq!(device_state(&mut remote).await, "ERROR");
-    assert_eq!(next(&mut reports).await, "connected");
-    assert_eq!(entity_state(&mut remote).await, "ON");
     assert_eq!(device_state(&mut remote).await, "CONNECTED");
+    assert_eq!(next(&mut reports).await, "connected");
+    assert_eq!(entity_states(&mut remote).await, ["ON"]);
 
     // 200 ms, 400 ms and 800 ms, each shortened by up to a fifth.
     let started = started.lock().unwrap().clone();
@@ -247,9 +263,10 @@ async fn a_stable_connection_that_ends_is_made_again_at_once() {
 
     let mut remote = remote(&driver).await;
     assert_eq!(next(&mut reports).await, "closed by the device");
+    // At once, although the delay is a minute.
     assert_eq!(next(&mut reports).await, "connected");
-    assert_eq!(device_state(&mut remote).await, "CONNECTED");
-    remote.expect_silence(SILENCE).await.unwrap();
+    let states = entity_states(&mut remote).await;
+    assert_eq!(states.last().unwrap(), "ON", "{states:?}");
 }
 
 #[tokio::test]
@@ -269,9 +286,11 @@ async fn a_connection_that_ends_too_soon_is_not_made_again_at_once() {
 
     let mut remote = remote(&driver).await;
     assert_eq!(next(&mut reports).await, "lost");
-    assert_eq!(device_state(&mut remote).await, "CONNECTED");
-    assert_eq!(entity_state(&mut remote).await, "UNAVAILABLE");
-    assert_eq!(device_state(&mut remote).await, "ERROR");
+    // Connecting, connected, and unreachable while the supervisor waits.
+    assert_eq!(
+        entity_states(&mut remote).await,
+        ["UNAVAILABLE", "ON", "UNAVAILABLE"]
+    );
     nothing(&mut reports).await;
 }
 
