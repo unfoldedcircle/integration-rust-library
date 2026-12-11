@@ -1,0 +1,85 @@
+# Spec Delta
+
+## Purpose
+
+Gives a driver a typed media player entity and lets a Remote browse and search the media of the
+device behind it.
+
+## ADDED Requirements
+
+### Requirement: A media player is defined and updated with typed values
+The definition of a media player SHALL be sent to a Remote with the feature names, device
+class and options of the Integration API, and an update with its attribute names and value
+formats, containing only the attributes the driver set.
+
+#### Scenario: Now playing
+- **WHEN** a driver reports the state playing, a title, an artist, a position and a duration
+- **THEN** the kept attributes are `state: PLAYING`, `media_title`, `media_artist`, `media_position` and `media_duration` with those values
+
+### Requirement: Media player commands arrive typed
+The handler of a media player SHALL receive every command of the Integration API as a typed
+command with its parameters: seek with a position in seconds, volume with a level from 0 to 100,
+repeat with a mode, shuffle with a flag, source and sound mode with a name, the digits with their
+number, and play media with a media id, a media type and an optional action. A command with an
+invalid or missing parameter SHALL be answered with code 400.
+
+#### Scenario: Setting the volume
+- **WHEN** a Remote sends `volume` with `volume: 35` for a media player
+- **THEN** the handler receives the command to set the volume to 35
+
+#### Scenario: A volume out of range
+- **WHEN** a Remote sends `volume` with `volume: 150`
+- **THEN** it receives `result` with code 400 and the handler is not called
+
+### Requirement: Simple commands reach the handler by name
+A command id that is not a command of the Integration API SHALL reach the handler of a media
+player as a simple command with that id, so that the commands a driver lists in the
+`simple_commands` option can be executed.
+
+#### Scenario: A command of the device
+- **WHEN** a Remote sends the command id `MY_RECORDINGS_MENU` for a media player
+- **THEN** the handler receives the simple command `MY_RECORDINGS_MENU`
+
+### Requirement: A Remote browses the media of a player
+The driver SHALL hand a `browse_media` request for a media player that has a media browser
+to that browser, with the media id and type to browse (none for the top level), whether stable
+ids are wanted, and the page and limit of the request or else page 1 and limit 10. It SHALL
+answer with a `media_browse` response that contains the item the browser returns and a
+pagination with that page and limit and the total the browser gave.
+
+#### Scenario: The top level
+- **WHEN** a Remote sends `browse_media` without a media id and the browser returns a directory with two children
+- **THEN** it receives `media_browse` with the directory, its two children and pagination page 1, limit 10
+
+### Requirement: A Remote searches the media of a player
+The driver SHALL hand a `search_media` request to the media browser of the player, with the
+query, the scope, the media classes of the filter and the paging, and answer with a
+`media_search` response that contains the items the browser returns and the pagination. A
+browser that does not implement search SHALL make the request be answered with code 501.
+
+#### Scenario: A search
+- **WHEN** a Remote sends `search_media` with the query "miles" and the browser returns three items
+- **THEN** it receives `media_search` with the three items
+
+### Requirement: Browsing fails cleanly
+A browse or search request for an entity that does not exist SHALL be answered with code
+404, for an entity without a media browser with code 501, with invalid data with code 400, when
+the browser returns an error with the code of the error, when it panics with code 500, and when
+it does not finish within the command timeout with code 408. While a browser runs, the driver
+SHALL keep answering other requests.
+
+#### Scenario: A player without a browser
+- **WHEN** a Remote sends `browse_media` for a media player that was added without a media browser
+- **THEN** it receives `result` with code 501
+
+#### Scenario: A slow browser
+- **WHEN** a browser takes longer than the command timeout
+- **THEN** the Remote receives `result` with code 408
+
+### Requirement: Concurrent browsing is bounded
+The driver SHALL run at most 16 browse and search requests at a time and answer further
+ones with code 503.
+
+#### Scenario: Too many requests
+- **WHEN** 16 browse requests are running and another arrives
+- **THEN** it is answered with code 503 at once

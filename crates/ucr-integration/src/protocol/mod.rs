@@ -3,6 +3,7 @@
 pub(crate) mod entity;
 pub(crate) mod outgoing;
 pub(crate) mod trace;
+pub(crate) mod voice;
 
 use serde_json::Value;
 use uc_api::ws::WsMessage;

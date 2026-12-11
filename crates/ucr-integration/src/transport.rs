@@ -20,7 +20,8 @@ use crate::MessageTracing;
 use crate::auth::token_matches;
 use crate::engine::core::{ConnId, Input};
 use crate::engine::{Command, Link, OUTBOUND_QUEUE, Outbound};
-use crate::protocol::{self, trace};
+use crate::protocol::voice::{self, VoiceFrame};
+use crate::protocol::{self, ParseError, trace};
 
 /// The header of the connection request that may carry the token.
 const AUTH_HEADER: &str = "auth-token";
@@ -157,7 +158,23 @@ async fn connection(
                             }
                         }
                         Message::Binary(data) => {
-                            debug!(bytes = data.len(), "ignored a binary message");
+                            let bytes = data.len();
+                            let input = match voice::decode(data) {
+                                Some(frame) => {
+                                    if config.tracing.incoming() {
+                                        trace_voice_frame(&frame, bytes);
+                                    }
+                                    Input::VoiceFrame { conn, frame }
+                                }
+                                None => {
+                                    let reason = "not a valid binary message";
+                                    let error = ParseError { id: None, reason };
+                                    Input::Invalid { conn, error }
+                                }
+                            };
+                            if commands.send(Command::Input(input)).await.is_err() {
+                                break Some(CLOSE_AWAY);
+                            }
                         }
                         // Pings are answered and a close is completed by the WebSocket layer;
                         // after a close the stream ends.
@@ -254,6 +271,22 @@ async fn write(ws: &mut WebSocketStream<TcpStream>, message: Message) -> bool {
         Err(_) => {
             warn!("closing: the Remote does not read its messages");
             false
+        }
+    }
+}
+
+/// Logs a binary frame: what it is and how large, never the audio.
+fn trace_voice_frame(frame: &VoiceFrame, bytes: usize) {
+    match frame {
+        VoiceFrame::Begin { session_id, .. } => {
+            debug!(target: trace::TARGET, direction = "in", session_id, bytes, "voice_begin");
+        }
+        // Several per second.
+        VoiceFrame::Data { session_id, .. } => {
+            tracing::trace!(target: trace::TARGET, direction = "in", session_id, bytes, "voice_data");
+        }
+        VoiceFrame::End { session_id } => {
+            debug!(target: trace::TARGET, direction = "in", session_id, bytes, "voice_end");
         }
     }
 }

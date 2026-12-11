@@ -19,9 +19,11 @@ use self::core::{ConnId, Core, Dispatch, Effect, Input};
 use crate::Error;
 use crate::entity::CommandError;
 use crate::entity::worker::Job;
+use crate::media::{self, ErasedBrowser};
 use crate::protocol::entity::EntityDef;
 use crate::protocol::outgoing;
 use crate::setup::{self, ErasedFlow, FlowLink};
+use crate::voice::{self, AudioItem, ErasedVoiceHandler, VoiceError, VoiceLink};
 
 /// How many commands may wait for the engine. Senders wait when the queue is full.
 pub(crate) const COMMAND_QUEUE: usize = 256;
@@ -29,6 +31,8 @@ pub(crate) const COMMAND_QUEUE: usize = 256;
 pub(crate) const OUTBOUND_QUEUE: usize = 256;
 /// How long a Remote has to authenticate by message.
 const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
+/// How many browse and search requests run at a time.
+const MAX_BROWSING: usize = 16;
 
 /// What the engine is asked to do. A `reply` receives the outcome.
 pub(crate) enum Command {
@@ -38,14 +42,15 @@ pub(crate) enum Command {
         header_auth: bool,
         link: Link,
     },
-    /// The driver adds an entity, to a device or on its own. `jobs` is the queue of the lane
-    /// that executes its commands; `removed` tells the lane when the entity is removed.
+    /// The driver adds an entity, to a device or on its own.
     AddEntity {
         def: EntityDef,
         attributes: Map<String, Value>,
         device: Option<String>,
-        jobs: mpsc::Sender<Job>,
-        removed: CancellationToken,
+        executor: Executor,
+        /// Answers the browse and search requests for the entity, if it is a media player
+        /// with a media browser.
+        browser: Option<ErasedBrowser>,
         reply: oneshot::Sender<Result<(), Error>>,
     },
     /// The driver adds a device. `wanted` receives whether a Remote uses it.
@@ -70,6 +75,17 @@ pub(crate) enum Command {
         reply: oneshot::Sender<Result<(), Error>>,
     },
     Input(Input),
+}
+
+/// What executes the commands of an entity.
+pub(crate) enum Executor {
+    /// A command lane. `jobs` is its queue; `removed` tells it when the entity is removed.
+    Lane {
+        jobs: mpsc::Sender<Job>,
+        removed: CancellationToken,
+    },
+    /// The voice handler of a voice assistant, started per voice session.
+    Voice(ErasedVoiceHandler),
 }
 
 /// What a connection task is asked to do.
@@ -160,14 +176,22 @@ pub(crate) async fn run(
     mut commands: mpsc::Receiver<Command>,
     sender: mpsc::WeakSender<Command>,
     flow: Option<ErasedFlow>,
+    command_timeout: Duration,
     shutdown: CancellationToken,
 ) {
+    // The media browsers of the media players, by entity id, and how many requests they are
+    // answering at the moment.
+    let mut browsers: HashMap<String, ErasedBrowser> = HashMap::new();
+    let mut browsing = 0_usize;
     // The setup flow that is running.
     let mut setup: Option<FlowLink> = None;
     let mut links = Links::default();
     let mut workers = Workers::default();
     // Where the driver reads whether a device is wanted, by device id.
     let mut wanted: HashMap<String, watch::Sender<bool>> = HashMap::new();
+    // The voice handlers of the voice assistants, by entity id, and the running sessions.
+    let mut voice_handlers: HashMap<String, ErasedVoiceHandler> = HashMap::new();
+    let mut voice_sessions: HashMap<u64, VoiceLink> = HashMap::new();
     loop {
         let command = tokio::select! {
             () = shutdown.cancelled() => break,
@@ -190,14 +214,26 @@ pub(crate) async fn run(
                 def,
                 attributes,
                 device,
-                jobs,
-                removed,
+                executor,
+                browser,
                 reply,
             } => {
                 let id = def.entity_id.clone();
-                let (result, effects) = split(core.add_entity(def, attributes, device));
+                let voice = matches!(executor, Executor::Voice(_));
+                let (result, effects) = split(core.add_entity(def, attributes, device, voice));
                 if result.is_ok() {
-                    workers.0.insert(id, EntityLink { jobs, removed });
+                    if let Some(browser) = browser {
+                        core.set_browsable(&id);
+                        browsers.insert(id.clone(), browser);
+                    }
+                    match executor {
+                        Executor::Lane { jobs, removed } => {
+                            workers.0.insert(id, EntityLink { jobs, removed });
+                        }
+                        Executor::Voice(handler) => {
+                            voice_handlers.insert(id, handler);
+                        }
+                    }
                 }
                 let _ = reply.send(result);
                 effects
@@ -216,7 +252,11 @@ pub(crate) async fn run(
             }
             Command::RemoveDevice { id, reply } => {
                 let (entities, effects) = core.remove_device(&id);
-                entities.iter().for_each(|entity| workers.remove(entity));
+                for entity in &entities {
+                    workers.remove(entity);
+                    voice_handlers.remove(entity);
+                    browsers.remove(entity);
+                }
                 // Closes the channel: whoever waits for the device to be wanted is told.
                 wanted.remove(&id);
                 let _ = reply.send(Ok(()));
@@ -229,6 +269,8 @@ pub(crate) async fn run(
             }
             Command::RemoveEntity { id, reply } => {
                 workers.remove(&id);
+                voice_handlers.remove(&id);
+                browsers.remove(&id);
                 let effects = core.handle(Input::RemoveEntity { id });
                 let _ = reply.send(Ok(()));
                 effects
@@ -242,6 +284,12 @@ pub(crate) async fn run(
                     Input::SetupFinished { setup: id, .. } => {
                         setup.take_if(|link| link.setup == *id);
                     }
+                    // The voice handler has returned.
+                    Input::VoiceFinished { session, .. } => {
+                        voice_sessions.remove(session);
+                    }
+                    // A media browser has answered.
+                    Input::MediaFinished { .. } => browsing = browsing.saturating_sub(1),
                     _ => {}
                 }
                 core.handle(input)
@@ -289,6 +337,66 @@ pub(crate) async fn run(
                 } => {
                     if let Some(sender) = wanted.get(&device) {
                         sender.send_replace(value);
+                    }
+                }
+                Effect::Browse {
+                    conn,
+                    req_id,
+                    entity_id,
+                    query,
+                } => {
+                    let refused = match (browsers.get(&entity_id), sender.upgrade()) {
+                        (Some(_), Some(_)) if browsing >= MAX_BROWSING => {
+                            warn!(entity = entity_id, "too many browse requests are running");
+                            let busy = "too many browse requests are running";
+                            Some(CommandError::ServiceUnavailable(busy.into()))
+                        }
+                        (Some(browser), Some(engine)) => {
+                            browsing += 1;
+                            media::spawn(browser, query, conn, req_id, command_timeout, engine);
+                            None
+                        }
+                        // The entity was removed in this very moment.
+                        _ => Some(CommandError::NotFound(format!("entity {entity_id}"))),
+                    };
+                    if let Some(error) = refused {
+                        let result = Err(error);
+                        effects.extend(core.handle(Input::MediaFinished {
+                            conn,
+                            req_id,
+                            result,
+                        }));
+                    }
+                }
+                Effect::StartVoice { session, info } => {
+                    let handler = voice_handlers.get(&info.entity_id);
+                    match (handler, sender.upgrade()) {
+                        (Some(handler), Some(engine)) => {
+                            let link = voice::spawn(handler, session, info, engine);
+                            voice_sessions.insert(session, link);
+                        }
+                        // The entity was removed in this very moment.
+                        _ => {
+                            let result = Err(VoiceError::unexpected("the entity was removed"));
+                            let finished = Input::VoiceFinished { session, result };
+                            effects.extend(core.handle(finished));
+                        }
+                    }
+                }
+                Effect::VoiceAudio { session, chunk } => {
+                    let Some(link) = voice_sessions.get(&session) else {
+                        continue;
+                    };
+                    let item = chunk.map_or(AudioItem::End, AudioItem::Chunk);
+                    if let Err(TrySendError::Full(_)) = link.audio.try_send(item) {
+                        warn!(session, "the voice handler does not read the audio");
+                        effects.extend(core.handle(Input::VoiceOverflow { session }));
+                    }
+                }
+                Effect::AbortVoice { session } => {
+                    // Dropping the link fails the handler's requests for audio.
+                    if let Some(link) = voice_sessions.remove(&session) {
+                        link.aborted.cancel();
                     }
                 }
                 Effect::Dispatch(dispatch) => {

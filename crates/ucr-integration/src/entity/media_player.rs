@@ -1,0 +1,963 @@
+//! The media player entity.
+
+use std::str::FromStr;
+
+use serde_json::{Map, Value};
+use uc_api::MediaPlayerAttribute as Attribute;
+
+use super::params::Params;
+use super::{CommandError, Entity, EntityKind, UNAVAILABLE, UNKNOWN, sealed};
+use crate::Text;
+
+/// A device that plays audio or video: a receiver, a TV, a streaming box, a speaker.
+///
+/// ```
+/// use ucr_integration::entity::{
+///     MediaPlayer, MediaPlayerDeviceClass, MediaPlayerFeature, MediaPlayerState, MediaPlayerUpdate,
+/// };
+///
+/// let receiver = MediaPlayer::entity("media_player.receiver", "Receiver")
+///     .with_features([
+///         MediaPlayerFeature::OnOff,
+///         MediaPlayerFeature::Volume,
+///         MediaPlayerFeature::VolumeUpDown,
+///         MediaPlayerFeature::MuteToggle,
+///         MediaPlayerFeature::SelectSource,
+///         MediaPlayerFeature::MediaTitle,
+///     ])
+///     .with_device_class(MediaPlayerDeviceClass::Receiver)
+///     .with_simple_commands(["ZONE2_ON", "ZONE2_OFF"])
+///     .with_attributes(
+///         MediaPlayerUpdate::new()
+///             .state(MediaPlayerState::On)
+///             .volume(35)
+///             .source_list(["TV", "Bluetooth"])
+///             .source("TV"),
+///     );
+/// ```
+///
+/// To let a Remote browse and search the media of the player, add it with
+/// [`IntegrationHandle::add_media_player`](crate::IntegrationHandle::add_media_player) and a
+/// [`MediaBrowser`](crate::media::MediaBrowser).
+#[derive(Debug, Clone, Copy)]
+pub struct MediaPlayer;
+
+impl MediaPlayer {
+    /// Defines a media player entity without features; set them with
+    /// [`with_features`](Entity::<MediaPlayer>::with_features).
+    ///
+    /// `id` identifies the entity in the driver and must not change, because the Remote stores
+    /// it for every entity the user configured.
+    pub fn entity(id: impl Into<String>, name: impl Into<Text>) -> Entity<MediaPlayer> {
+        Entity::new(uc_api::EntityType::MediaPlayer.as_ref(), id, name)
+    }
+}
+
+impl Entity<MediaPlayer> {
+    /// Sets the features of the player, replacing the ones set before. The Remote offers the
+    /// controls of the features, and shows the attributes that belong to them.
+    #[must_use]
+    pub fn with_features(mut self, features: impl IntoIterator<Item = MediaPlayerFeature>) -> Self {
+        self.def.features = features.into_iter().map(|f| f.name()).collect();
+        self
+    }
+
+    /// Sets what kind of player it is. The Remote may show another icon for it.
+    #[must_use]
+    pub fn with_device_class(mut self, class: MediaPlayerDeviceClass) -> Self {
+        let class = match class {
+            MediaPlayerDeviceClass::Receiver => uc_api::MediaPlayerDeviceClass::Receiver,
+            MediaPlayerDeviceClass::SetTopBox => uc_api::MediaPlayerDeviceClass::SetTopBox,
+            MediaPlayerDeviceClass::Speaker => uc_api::MediaPlayerDeviceClass::Speaker,
+            MediaPlayerDeviceClass::StreamingBox => uc_api::MediaPlayerDeviceClass::StreamingBox,
+            MediaPlayerDeviceClass::Tv => uc_api::MediaPlayerDeviceClass::TV,
+        };
+        self.def.device_class = Some(class.as_ref().to_owned());
+        self
+    }
+
+    /// Sets commands of the device that no feature covers. The user can put them on buttons;
+    /// the handler receives them as [`MediaPlayerCommand::Simple`]. A name has up to 20
+    /// characters: uppercase letters, digits and the characters `/_.:+#*°@%()?-`.
+    #[must_use]
+    pub fn with_simple_commands<S: Into<String>>(
+        mut self,
+        commands: impl IntoIterator<Item = S>,
+    ) -> Self {
+        let option = uc_api::MediaPlayerOptionField::SimpleCommands.as_ref();
+        let commands: Vec<String> = commands.into_iter().map(Into::into).collect();
+        self.def.options.insert(option.to_owned(), commands.into());
+        self
+    }
+
+    /// Sets how many volume levels the device has, from 2 to 100. The default is 100.
+    #[must_use]
+    pub fn with_volume_steps(mut self, steps: u8) -> Self {
+        let option = uc_api::MediaPlayerOptionField::VolumeSteps.as_ref();
+        self.def.options.insert(option.to_owned(), steps.into());
+        self
+    }
+}
+
+/// Defines the features with their documentation, and their names from the `uc_api` enum.
+macro_rules! features {
+    ($($(#[$doc:meta])* $feature:ident,)+) => {
+        /// What a media player can do or report.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        #[non_exhaustive]
+        pub enum MediaPlayerFeature {
+            $($(#[$doc])* $feature,)+
+        }
+
+        impl MediaPlayerFeature {
+            #[cfg(test)]
+            const ALL: &[Self] = &[$(Self::$feature,)+];
+
+            fn name(self) -> String {
+                let feature = match self {
+                    $(Self::$feature => uc_api::MediaPlayerFeature::$feature,)+
+                };
+                feature.as_ref().to_owned()
+            }
+        }
+    };
+}
+
+features! {
+    /// It can be turned on and off.
+    OnOff,
+    /// It can toggle its power.
+    Toggle,
+    /// Its volume can be set to a level.
+    Volume,
+    /// Its volume can be stepped up and down.
+    VolumeUpDown,
+    /// It can toggle mute.
+    MuteToggle,
+    /// It can be muted.
+    Mute,
+    /// It can be unmuted.
+    Unmute,
+    /// It can toggle between playing and paused.
+    PlayPause,
+    /// It can stop.
+    Stop,
+    /// It can skip to the next item.
+    Next,
+    /// It can go to the previous item.
+    Previous,
+    /// It can fast forward.
+    FastForward,
+    /// It can rewind.
+    Rewind,
+    /// It has a repeat mode.
+    Repeat,
+    /// It can shuffle.
+    Shuffle,
+    /// It can seek to a position.
+    Seek,
+    /// It reports the duration of the media.
+    MediaDuration,
+    /// It reports the position in the media.
+    MediaPosition,
+    /// It reports the title of the media.
+    MediaTitle,
+    /// It reports the artist of the media.
+    MediaArtist,
+    /// It reports the album of the media.
+    MediaAlbum,
+    /// It reports an image of the media.
+    MediaImageUrl,
+    /// It reports the type of the media.
+    MediaType,
+    /// It has a directional pad with an enter key.
+    DPad,
+    /// It has number keys.
+    Numpad,
+    /// It has a home key.
+    Home,
+    /// It has a menu key.
+    Menu,
+    /// It has a context menu key.
+    ContextMenu,
+    /// It has a programme guide.
+    Guide,
+    /// It has an info key.
+    Info,
+    /// It has the red, green, yellow and blue keys.
+    ColorButtons,
+    /// It has channel up and down.
+    ChannelSwitcher,
+    /// An input source can be selected.
+    SelectSource,
+    /// A sound mode can be selected.
+    SelectSoundMode,
+    /// It can eject the media.
+    Eject,
+    /// It can open and close, for example a disc tray.
+    OpenClose,
+    /// The audio track can be switched.
+    AudioTrack,
+    /// The subtitle can be switched.
+    Subtitle,
+    /// It can record.
+    Record,
+    /// It has a settings menu.
+    Settings,
+    /// It can play a media item by its id.
+    PlayMedia,
+    /// It can play a media item now, next, or add it to the queue.
+    PlayMediaAction,
+    /// Its playlist can be cleared.
+    ClearPlaylist,
+    /// Its media can be browsed.
+    BrowseMedia,
+    /// Its media can be searched.
+    SearchMedia,
+    /// It reports the media classes a search can be limited to.
+    SearchMediaClasses,
+}
+
+/// The kind of a media player.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum MediaPlayerDeviceClass {
+    /// An audio-video receiver.
+    Receiver,
+    /// A set-top box.
+    SetTopBox,
+    /// A smart speaker or a stereo.
+    Speaker,
+    /// A box for streaming services.
+    StreamingBox,
+    /// A television.
+    Tv,
+}
+
+/// The state of a media player.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum MediaPlayerState {
+    /// The player is on.
+    On,
+    /// The player is off.
+    Off,
+    /// The player plays.
+    Playing,
+    /// The player is paused.
+    Paused,
+    /// The player is in a low-power state and accepts commands.
+    Standby,
+    /// The player is buffering to start playing.
+    Buffering,
+    /// The player cannot be reached. The Remote shows it as inactive.
+    Unavailable,
+    /// The player can be reached, but its state is not known.
+    Unknown,
+}
+
+/// What a player repeats.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum RepeatMode {
+    /// Nothing.
+    Off,
+    /// The whole playlist.
+    All,
+    /// The current item.
+    One,
+}
+
+impl RepeatMode {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Off => "OFF",
+            Self::All => "ALL",
+            Self::One => "ONE",
+        }
+    }
+}
+
+/// When a media item is to be played.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum PlayAction {
+    /// Now, instead of what is playing.
+    PlayNow,
+    /// After the current item.
+    PlayNext,
+    /// At the end of the queue.
+    AddToQueue,
+    /// An action of the driver.
+    Other(String),
+}
+
+/// A change of attributes of a media player. Only what is set is reported.
+///
+/// ```
+/// use ucr_integration::entity::{MediaPlayerState, MediaPlayerUpdate};
+///
+/// let now_playing = MediaPlayerUpdate::new()
+///     .state(MediaPlayerState::Playing)
+///     .title("So What")
+///     .artist("Miles Davis")
+///     .album("Kind of Blue")
+///     .duration(562)
+///     .position(0);
+/// ```
+///
+/// A [`MediaPlayerState`] can be used wherever an update is expected. To clear a text, set it
+/// to the empty string.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MediaPlayerUpdate {
+    attributes: Map<String, Value>,
+}
+
+impl MediaPlayerUpdate {
+    /// An update that changes nothing yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn set(mut self, attribute: Attribute, value: impl Into<Value>) -> Self {
+        self.attributes
+            .insert(attribute.as_ref().to_owned(), value.into());
+        self
+    }
+
+    /// Sets the state.
+    #[must_use]
+    pub fn state(self, state: MediaPlayerState) -> Self {
+        let state = match state {
+            MediaPlayerState::On => "ON",
+            MediaPlayerState::Off => "OFF",
+            MediaPlayerState::Playing => "PLAYING",
+            MediaPlayerState::Paused => "PAUSED",
+            MediaPlayerState::Standby => "STANDBY",
+            MediaPlayerState::Buffering => "BUFFERING",
+            MediaPlayerState::Unavailable => UNAVAILABLE,
+            MediaPlayerState::Unknown => UNKNOWN,
+        };
+        self.set(Attribute::State, state)
+    }
+
+    /// Sets the volume, from 0 to 100. Larger values are reported as 100.
+    #[must_use]
+    pub fn volume(self, volume: u8) -> Self {
+        self.set(Attribute::Volume, volume.min(100))
+    }
+
+    /// Sets whether the player is muted.
+    #[must_use]
+    pub fn muted(self, muted: bool) -> Self {
+        self.set(Attribute::Muted, muted)
+    }
+
+    /// Sets the duration of the media in seconds.
+    #[must_use]
+    pub fn duration(self, seconds: u32) -> Self {
+        self.set(Attribute::MediaDuration, seconds)
+    }
+
+    /// Sets the position in the media in seconds. The Remote counts on from it while the
+    /// state is playing, so report it when it jumps, not every second.
+    #[must_use]
+    pub fn position(self, seconds: u32) -> Self {
+        self.set(Attribute::MediaPosition, seconds)
+    }
+
+    /// Sets when the position was measured, as a date and time in ISO 8601 format, if the
+    /// device reports it.
+    #[must_use]
+    pub fn position_updated_at(self, timestamp: impl Into<String>) -> Self {
+        self.set(Attribute::MediaPositionUpdatedAt, timestamp.into())
+    }
+
+    /// Sets the title of the media.
+    #[must_use]
+    pub fn title(self, title: impl Into<String>) -> Self {
+        self.set(Attribute::MediaTitle, title.into())
+    }
+
+    /// Sets the artist of the media.
+    #[must_use]
+    pub fn artist(self, artist: impl Into<String>) -> Self {
+        self.set(Attribute::MediaArtist, artist.into())
+    }
+
+    /// Sets the album of the media.
+    #[must_use]
+    pub fn album(self, album: impl Into<String>) -> Self {
+        self.set(Attribute::MediaAlbum, album.into())
+    }
+
+    /// Sets the id of the media, as the device knows it.
+    #[must_use]
+    pub fn media_id(self, id: impl Into<String>) -> Self {
+        self.set(Attribute::MediaId, id.into())
+    }
+
+    /// Sets the type of the media, for example `MUSIC`, `VIDEO` or `TVSHOW`.
+    #[must_use]
+    pub fn media_type(self, media_type: impl Into<String>) -> Self {
+        self.set(Attribute::MediaType, media_type.into())
+    }
+
+    /// Sets the image of the media: a URL the Remote can fetch, or a data URI with a base64
+    /// image. Prefer a URL: an image in the message makes every update large.
+    #[must_use]
+    pub fn image_url(self, url: impl Into<String>) -> Self {
+        self.set(Attribute::MediaImageUrl, url.into())
+    }
+
+    /// Sets the title of the playlist that is playing.
+    #[must_use]
+    pub fn playlist(self, title: impl Into<String>) -> Self {
+        self.set(Attribute::MediaPlaylist, title.into())
+    }
+
+    /// Sets the repeat mode.
+    #[must_use]
+    pub fn repeat(self, mode: RepeatMode) -> Self {
+        self.set(Attribute::Repeat, mode.name())
+    }
+
+    /// Sets whether the player shuffles.
+    #[must_use]
+    pub fn shuffle(self, shuffle: bool) -> Self {
+        self.set(Attribute::Shuffle, shuffle)
+    }
+
+    /// Sets the selected input source.
+    #[must_use]
+    pub fn source(self, source: impl Into<String>) -> Self {
+        self.set(Attribute::Source, source.into())
+    }
+
+    /// Sets the input sources that can be selected.
+    #[must_use]
+    pub fn source_list<S: Into<String>>(self, sources: impl IntoIterator<Item = S>) -> Self {
+        let sources: Vec<String> = sources.into_iter().map(Into::into).collect();
+        self.set(Attribute::SourceList, sources)
+    }
+
+    /// Sets the selected sound mode.
+    #[must_use]
+    pub fn sound_mode(self, mode: impl Into<String>) -> Self {
+        self.set(Attribute::SoundMode, mode.into())
+    }
+
+    /// Sets the sound modes that can be selected.
+    #[must_use]
+    pub fn sound_mode_list<S: Into<String>>(self, modes: impl IntoIterator<Item = S>) -> Self {
+        let modes: Vec<String> = modes.into_iter().map(Into::into).collect();
+        self.set(Attribute::SoundModeList, modes)
+    }
+}
+
+impl From<MediaPlayerState> for MediaPlayerUpdate {
+    fn from(state: MediaPlayerState) -> Self {
+        Self::new().state(state)
+    }
+}
+
+/// A command for a media player.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum MediaPlayerCommand {
+    /// Turn the player on.
+    On,
+    /// Turn the player off.
+    Off,
+    /// Toggle the power.
+    Toggle,
+    /// Play if paused, pause if playing.
+    PlayPause,
+    /// Stop playing.
+    Stop,
+    /// Go to the previous item.
+    Previous,
+    /// Skip to the next item.
+    Next,
+    /// Fast forward.
+    FastForward,
+    /// Rewind.
+    Rewind,
+    /// Seek in the current item.
+    #[non_exhaustive]
+    Seek {
+        /// The position in seconds.
+        position: u32,
+    },
+    /// Set the volume to a level from 0 to 100.
+    Volume(u8),
+    /// Step the volume up.
+    VolumeUp,
+    /// Step the volume down.
+    VolumeDown,
+    /// Toggle mute.
+    MuteToggle,
+    /// Mute.
+    Mute,
+    /// Unmute.
+    Unmute,
+    /// Set the repeat mode.
+    Repeat(RepeatMode),
+    /// Turn shuffle on or off.
+    Shuffle(bool),
+    /// The next channel.
+    ChannelUp,
+    /// The previous channel.
+    ChannelDown,
+    /// Directional pad: up.
+    CursorUp,
+    /// Directional pad: down.
+    CursorDown,
+    /// Directional pad: left.
+    CursorLeft,
+    /// Directional pad: right.
+    CursorRight,
+    /// Directional pad: enter.
+    CursorEnter,
+    /// A number key, 0 to 9.
+    Digit(u8),
+    /// The red key.
+    FunctionRed,
+    /// The green key.
+    FunctionGreen,
+    /// The yellow key.
+    FunctionYellow,
+    /// The blue key.
+    FunctionBlue,
+    /// The home menu.
+    Home,
+    /// The menu.
+    Menu,
+    /// The context menu.
+    ContextMenu,
+    /// The programme guide.
+    Guide,
+    /// Information about what is playing.
+    Info,
+    /// Back, or exit a menu.
+    Back,
+    /// Select the input source with this name, one of the reported sources.
+    SelectSource(String),
+    /// Select the sound mode with this name, one of the reported sound modes.
+    SelectSoundMode(String),
+    /// Record, or open the recording menu.
+    Record,
+    /// Open the recordings.
+    MyRecordings,
+    /// Switch to live view.
+    Live,
+    /// Eject the media.
+    Eject,
+    /// Open or close.
+    OpenClose,
+    /// Switch the audio track.
+    AudioTrack,
+    /// Switch the subtitle.
+    Subtitle,
+    /// Open the settings.
+    Settings,
+    /// Play a media item, usually one that media browsing returned.
+    #[non_exhaustive]
+    PlayMedia {
+        /// The id of the item.
+        media_id: String,
+        /// The type of the item.
+        media_type: Option<String>,
+        /// When to play it; `None` means now.
+        action: Option<PlayAction>,
+    },
+    /// Remove all items from the playlist.
+    ClearPlaylist,
+    /// A command that is not one of the above: one of the simple commands of the entity
+    /// ([`with_simple_commands`](Entity::<MediaPlayer>::with_simple_commands)). Answer a name
+    /// the driver does not know with [`CommandError::NotImplemented`].
+    Simple(String),
+}
+
+impl sealed::Sealed for MediaPlayer {}
+
+impl EntityKind for MediaPlayer {
+    type Command = MediaPlayerCommand;
+    type Update = MediaPlayerUpdate;
+
+    fn parse_command(
+        cmd_id: &str,
+        params: Map<String, Value>,
+    ) -> Result<Self::Command, CommandError> {
+        use MediaPlayerCommand as Command;
+        use uc_api::MediaPlayerCommand as Wire;
+
+        let params = Params::new(params);
+        let Ok(command) = Wire::from_str(cmd_id) else {
+            return Ok(Command::Simple(cmd_id.to_owned()));
+        };
+        let invalid = |name: &str| CommandError::BadRequest(format!("invalid parameter: {name}"));
+        Ok(match command {
+            Wire::On => Command::On,
+            Wire::Off => Command::Off,
+            Wire::Toggle => Command::Toggle,
+            Wire::PlayPause => Command::PlayPause,
+            Wire::Stop => Command::Stop,
+            Wire::Previous => Command::Previous,
+            Wire::Next => Command::Next,
+            Wire::FastForward => Command::FastForward,
+            Wire::Rewind => Command::Rewind,
+            Wire::Seek => Command::Seek {
+                position: params.required_integer("media_position", 0..=i64::from(u32::MAX))?,
+            },
+            Wire::Volume => Command::Volume(params.required_integer("volume", 0..=100)?),
+            Wire::VolumeUp => Command::VolumeUp,
+            Wire::VolumeDown => Command::VolumeDown,
+            Wire::MuteToggle => Command::MuteToggle,
+            Wire::Mute => Command::Mute,
+            Wire::Unmute => Command::Unmute,
+            Wire::Repeat => {
+                let name = params.required_text("repeat")?;
+                let modes = [RepeatMode::Off, RepeatMode::All, RepeatMode::One];
+                let mode = modes.into_iter().find(|mode| mode.name() == name);
+                Command::Repeat(mode.ok_or_else(|| invalid("repeat"))?)
+            }
+            Wire::Shuffle => {
+                let missing = || CommandError::BadRequest("missing parameter: shuffle".into());
+                Command::Shuffle(params.flag("shuffle")?.ok_or_else(missing)?)
+            }
+            Wire::ChannelUp => Command::ChannelUp,
+            Wire::ChannelDown => Command::ChannelDown,
+            Wire::CursorUp => Command::CursorUp,
+            Wire::CursorDown => Command::CursorDown,
+            Wire::CursorLeft => Command::CursorLeft,
+            Wire::CursorRight => Command::CursorRight,
+            Wire::CursorEnter => Command::CursorEnter,
+            Wire::Digit_0 => Command::Digit(0),
+            Wire::Digit_1 => Command::Digit(1),
+            Wire::Digit_2 => Command::Digit(2),
+            Wire::Digit_3 => Command::Digit(3),
+            Wire::Digit_4 => Command::Digit(4),
+            Wire::Digit_5 => Command::Digit(5),
+            Wire::Digit_6 => Command::Digit(6),
+            Wire::Digit_7 => Command::Digit(7),
+            Wire::Digit_8 => Command::Digit(8),
+            Wire::Digit_9 => Command::Digit(9),
+            Wire::FunctionRed => Command::FunctionRed,
+            Wire::FunctionGreen => Command::FunctionGreen,
+            Wire::FunctionYellow => Command::FunctionYellow,
+            Wire::FunctionBlue => Command::FunctionBlue,
+            Wire::Home => Command::Home,
+            Wire::Menu => Command::Menu,
+            Wire::ContextMenu => Command::ContextMenu,
+            Wire::Guide => Command::Guide,
+            Wire::Info => Command::Info,
+            Wire::Back => Command::Back,
+            Wire::SelectSource => Command::SelectSource(params.required_text("source")?.to_owned()),
+            Wire::SelectSoundMode => {
+                Command::SelectSoundMode(params.required_text("mode")?.to_owned())
+            }
+            Wire::Record => Command::Record,
+            Wire::MyRecordings => Command::MyRecordings,
+            Wire::Live => Command::Live,
+            Wire::Eject => Command::Eject,
+            Wire::OpenClose => Command::OpenClose,
+            Wire::AudioTrack => Command::AudioTrack,
+            Wire::Subtitle => Command::Subtitle,
+            Wire::Settings => Command::Settings,
+            Wire::PlayMedia => Command::PlayMedia {
+                media_id: params.required_text("media_id")?.to_owned(),
+                media_type: params.text("media_type")?.map(str::to_owned),
+                action: params.text("action")?.map(|action| match action {
+                    "PLAY_NOW" => PlayAction::PlayNow,
+                    "PLAY_NEXT" => PlayAction::PlayNext,
+                    "ADD_TO_QUEUE" => PlayAction::AddToQueue,
+                    other => PlayAction::Other(other.to_owned()),
+                }),
+            },
+            Wire::ClearPlaylist => Command::ClearPlaylist,
+        })
+    }
+
+    fn attributes(update: Self::Update) -> Map<String, Value> {
+        update.attributes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::entity::params::tests::map;
+
+    #[test]
+    fn definition() {
+        let entity = MediaPlayer::entity("mp-1", "Player");
+        assert_eq!(
+            serde_json::to_value(&entity.def).unwrap(),
+            json!({
+                "entity_id": "mp-1",
+                "entity_type": "media_player",
+                "name": { "en": "Player" },
+                "features": []
+            })
+        );
+        let entity = MediaPlayer::entity("mp-1", "Player")
+            .with_features([
+                MediaPlayerFeature::OnOff,
+                MediaPlayerFeature::VolumeUpDown,
+                MediaPlayerFeature::DPad,
+                MediaPlayerFeature::MediaImageUrl,
+                MediaPlayerFeature::BrowseMedia,
+            ])
+            .with_device_class(MediaPlayerDeviceClass::SetTopBox)
+            .with_simple_commands(["ZONE2_ON"])
+            .with_volume_steps(50);
+        let def = serde_json::to_value(&entity.def).unwrap();
+        assert_eq!(
+            def["features"],
+            json!([
+                "on_off",
+                "volume_up_down",
+                "dpad",
+                "media_image_url",
+                "browse_media"
+            ])
+        );
+        assert_eq!(def["device_class"], "set_top_box");
+        assert_eq!(
+            def["options"],
+            json!({ "simple_commands": ["ZONE2_ON"], "volume_steps": 50 })
+        );
+
+        for (class, name) in [
+            (MediaPlayerDeviceClass::Receiver, "receiver"),
+            (MediaPlayerDeviceClass::Speaker, "speaker"),
+            (MediaPlayerDeviceClass::StreamingBox, "streaming_box"),
+            (MediaPlayerDeviceClass::Tv, "tv"),
+        ] {
+            let def = MediaPlayer::entity("m", "M").with_device_class(class).def;
+            assert_eq!(def.device_class.as_deref(), Some(name));
+        }
+    }
+
+    #[test]
+    fn every_feature_has_a_name_of_its_own() {
+        let names: std::collections::BTreeSet<_> =
+            MediaPlayerFeature::ALL.iter().map(|f| f.name()).collect();
+        assert_eq!(names.len(), 46);
+        assert!(names.contains("search_media_classes") && names.contains("color_buttons"));
+    }
+
+    #[test]
+    fn updates() {
+        let attributes = |update: MediaPlayerUpdate| Value::Object(MediaPlayer::attributes(update));
+        assert_eq!(attributes(MediaPlayerUpdate::new()), json!({}));
+        let all = MediaPlayerUpdate::new()
+            .state(MediaPlayerState::Playing)
+            .volume(130)
+            .muted(false)
+            .duration(562)
+            .position(12)
+            .position_updated_at("2026-12-11T10:00:00Z")
+            .title("So What")
+            .artist("Miles Davis")
+            .album("Kind of Blue")
+            .media_id("track-1")
+            .media_type("MUSIC")
+            .image_url("http://host/cover.jpg")
+            .playlist("Jazz")
+            .repeat(RepeatMode::All)
+            .shuffle(true)
+            .source("TV")
+            .source_list(["TV", "Bluetooth"])
+            .sound_mode("Stereo")
+            .sound_mode_list(["Stereo", "Movie"]);
+        assert_eq!(
+            attributes(all),
+            json!({
+                "state": "PLAYING", "volume": 100, "muted": false,
+                "media_duration": 562, "media_position": 12,
+                "media_position_updated_at": "2026-12-11T10:00:00Z",
+                "media_title": "So What", "media_artist": "Miles Davis", "media_album": "Kind of Blue",
+                "media_id": "track-1", "media_type": "MUSIC", "media_image_url": "http://host/cover.jpg",
+                "media_playlist": "Jazz", "repeat": "ALL", "shuffle": true,
+                "source": "TV", "source_list": ["TV", "Bluetooth"],
+                "sound_mode": "Stereo", "sound_mode_list": ["Stereo", "Movie"]
+            })
+        );
+        for (state, name) in [
+            (MediaPlayerState::On, "ON"),
+            (MediaPlayerState::Off, "OFF"),
+            (MediaPlayerState::Paused, "PAUSED"),
+            (MediaPlayerState::Standby, "STANDBY"),
+            (MediaPlayerState::Buffering, "BUFFERING"),
+            (MediaPlayerState::Unavailable, "UNAVAILABLE"),
+            (MediaPlayerState::Unknown, "UNKNOWN"),
+        ] {
+            assert_eq!(attributes(state.into()), json!({ "state": name }));
+        }
+        assert_eq!(
+            attributes(MediaPlayerUpdate::new().repeat(RepeatMode::Off)),
+            json!({ "repeat": "OFF" })
+        );
+        assert_eq!(
+            attributes(MediaPlayerUpdate::new().repeat(RepeatMode::One)),
+            json!({ "repeat": "ONE" })
+        );
+    }
+
+    fn parse(cmd_id: &str, params: Value) -> Result<MediaPlayerCommand, CommandError> {
+        MediaPlayer::parse_command(cmd_id, map(params))
+    }
+
+    #[test]
+    fn commands_without_parameters() {
+        use MediaPlayerCommand as C;
+        let commands = [
+            ("on", C::On),
+            ("off", C::Off),
+            ("toggle", C::Toggle),
+            ("play_pause", C::PlayPause),
+            ("stop", C::Stop),
+            ("previous", C::Previous),
+            ("next", C::Next),
+            ("fast_forward", C::FastForward),
+            ("rewind", C::Rewind),
+            ("volume_up", C::VolumeUp),
+            ("volume_down", C::VolumeDown),
+            ("mute_toggle", C::MuteToggle),
+            ("mute", C::Mute),
+            ("unmute", C::Unmute),
+            ("channel_up", C::ChannelUp),
+            ("channel_down", C::ChannelDown),
+            ("cursor_up", C::CursorUp),
+            ("cursor_down", C::CursorDown),
+            ("cursor_left", C::CursorLeft),
+            ("cursor_right", C::CursorRight),
+            ("cursor_enter", C::CursorEnter),
+            ("digit_0", C::Digit(0)),
+            ("digit_5", C::Digit(5)),
+            ("digit_9", C::Digit(9)),
+            ("function_red", C::FunctionRed),
+            ("function_green", C::FunctionGreen),
+            ("function_yellow", C::FunctionYellow),
+            ("function_blue", C::FunctionBlue),
+            ("home", C::Home),
+            ("menu", C::Menu),
+            ("context_menu", C::ContextMenu),
+            ("guide", C::Guide),
+            ("info", C::Info),
+            ("back", C::Back),
+            ("record", C::Record),
+            ("my_recordings", C::MyRecordings),
+            ("live", C::Live),
+            ("eject", C::Eject),
+            ("open_close", C::OpenClose),
+            ("audio_track", C::AudioTrack),
+            ("subtitle", C::Subtitle),
+            ("settings", C::Settings),
+            ("clear_playlist", C::ClearPlaylist),
+        ];
+        for (cmd_id, command) in commands {
+            assert_eq!(parse(cmd_id, json!({})), Ok(command), "{cmd_id}");
+        }
+    }
+
+    #[test]
+    fn commands_with_parameters() {
+        use MediaPlayerCommand as C;
+        assert_eq!(
+            parse("seek", json!({ "media_position": 90 })),
+            Ok(C::Seek { position: 90 })
+        );
+        assert_eq!(parse("volume", json!({ "volume": 35 })), Ok(C::Volume(35)));
+        assert_eq!(
+            parse("repeat", json!({ "repeat": "ONE" })),
+            Ok(C::Repeat(RepeatMode::One))
+        );
+        assert_eq!(
+            parse("shuffle", json!({ "shuffle": true })),
+            Ok(C::Shuffle(true))
+        );
+        assert_eq!(
+            parse("select_source", json!({ "source": "HDMI 2" })),
+            Ok(C::SelectSource("HDMI 2".into()))
+        );
+        assert_eq!(
+            parse("select_sound_mode", json!({ "mode": "Movie" })),
+            Ok(C::SelectSoundMode("Movie".into()))
+        );
+        assert_eq!(
+            parse("play_media", json!({ "media_id": "album-7" })),
+            Ok(C::PlayMedia {
+                media_id: "album-7".into(),
+                media_type: None,
+                action: None
+            })
+        );
+        for (name, action) in [
+            ("PLAY_NOW", PlayAction::PlayNow),
+            ("PLAY_NEXT", PlayAction::PlayNext),
+            ("ADD_TO_QUEUE", PlayAction::AddToQueue),
+            ("RADIO", PlayAction::Other("RADIO".into())),
+        ] {
+            let params = json!({ "media_id": "album-7", "media_type": "ALBUM", "action": name });
+            assert_eq!(
+                parse("play_media", params),
+                Ok(C::PlayMedia {
+                    media_id: "album-7".into(),
+                    media_type: Some("ALBUM".into()),
+                    action: Some(action)
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn invalid_parameters_and_simple_commands() {
+        for (cmd_id, params, error) in [
+            ("seek", json!({}), "missing parameter: media_position"),
+            (
+                "seek",
+                json!({ "media_position": -1 }),
+                "invalid parameter: media_position",
+            ),
+            (
+                "volume",
+                json!({ "volume": 150 }),
+                "invalid parameter: volume",
+            ),
+            ("volume", json!({}), "missing parameter: volume"),
+            (
+                "repeat",
+                json!({ "repeat": "TWICE" }),
+                "invalid parameter: repeat",
+            ),
+            ("shuffle", json!({}), "missing parameter: shuffle"),
+            (
+                "shuffle",
+                json!({ "shuffle": "yes" }),
+                "invalid parameter: shuffle",
+            ),
+            ("select_source", json!({}), "missing parameter: source"),
+            (
+                "select_sound_mode",
+                json!({ "mode": 3 }),
+                "invalid parameter: mode",
+            ),
+            ("play_media", json!({}), "missing parameter: media_id"),
+        ] {
+            assert_eq!(
+                parse(cmd_id, params),
+                Err(CommandError::BadRequest(error.into())),
+                "{cmd_id}"
+            );
+        }
+        assert_eq!(
+            parse("ZONE2_ON", json!({})),
+            Ok(MediaPlayerCommand::Simple("ZONE2_ON".into()))
+        );
+    }
+}

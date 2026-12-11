@@ -17,12 +17,14 @@ mod integration;
 pub mod logging;
 #[cfg(feature = "mdns")]
 mod mdns;
+pub mod media;
 mod metadata;
 mod protocol;
 pub mod setup;
 mod state;
 mod text;
 mod transport;
+pub mod voice;
 
 pub use device::{DeviceConnection, DeviceHandle, Wanted};
 pub use error::Error;

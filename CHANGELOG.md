@@ -43,7 +43,23 @@ _Changes in the next release_
   `IntegrationBuilder::mdns`).
 - `ucr_integration::logging` (feature `logging`, default): `init` sets up log output with priority prefixes for the
   systemd journal or with time and level for a terminal; `LogHandle` changes the level while the driver runs.
+- Voice assistants (`ucr_integration::voice`, `entity::VoiceAssistant`, `IntegrationHandle::add_voice_assistant`):
+  a `VoiceHandler` is called per voice command with a `VoiceSession`, reads the audio with `next_chunk` and reports
+  the transcript, the text response and the speech response. The library acknowledges `voice_start`, decodes the
+  binary protobuf frames, checks the audio format, bounds the waiting audio and the duration of a session, and sends
+  the `ready`, `finished` and `error` events.
+- Entity kinds `Light`, `Sensor`, `Cover`, `Climate`, `Select` and `Number` with typed features, options, updates
+  and commands. The library checks the type and range of command parameters and answers invalid ones itself.
+  `NoCommands` is the handler for entities without commands.
+- Entity kind `MediaPlayer` with all features, attributes and commands of the Integration API; commands of the
+  `simple_commands` option reach the handler as `MediaPlayerCommand::Simple`.
+- Media browsing and search (`ucr_integration::media`, `IntegrationHandle::add_media_player`): a `MediaBrowser`
+  answers `browse_media` and `search_media`; the library applies the paging defaults, bounds the requests in number
+  and time, and builds the responses with their pagination.
+- Entity kinds `Remote` and `IrEmitter`: commands arrive with their repeat count, delay, hold time, port and format,
+  with the defaults of the Integration API applied.
 - `ucr-integration-testing`: `RemoteSimulator`, a simulated Remote for testing a driver without a device.
   `RemoteSimulatorBuilder::api_version` sets the API version it reports.
+  `voice_begin`, `voice_data` and `voice_end` send the binary frames of a voice command.
 
 ---

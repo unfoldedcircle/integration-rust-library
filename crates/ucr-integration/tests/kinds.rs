@@ -1,0 +1,113 @@
+//! Capability `entity-kinds`, with a light and a sensor through the simulator. Every kind is
+//! covered by the unit tests next to it.
+
+mod common;
+
+use std::sync::{Arc, Mutex};
+
+use common::Driver;
+use serde_json::{Value, json};
+use ucr_integration::entity::{
+    CommandError, EntityHandle, Light, LightCommand, LightFeature, LightState, LightUpdate,
+    NoCommands, Sensor, SensorDeviceClass, SensorState, SensorUpdate,
+};
+use ucr_integration_testing::RemoteSimulator;
+
+fn command(entity_id: &str, cmd_id: &str, params: Value) -> Option<Value> {
+    Some(json!({ "entity_id": entity_id, "cmd_id": cmd_id, "params": params }))
+}
+
+#[tokio::test]
+async fn a_light_and_a_sensor() {
+    let driver = Driver::start().await;
+    let commands = Arc::new(Mutex::new(Vec::new()));
+    let seen = commands.clone();
+    let light = Light::entity("light.desk", "Desk lamp")
+        .with_features([LightFeature::OnOff, LightFeature::Dim])
+        .with_attributes(LightState::Off);
+    let handler = move |light: EntityHandle<Light>, command: LightCommand| {
+        let seen = seen.clone();
+        async move {
+            seen.lock().unwrap().push(command);
+            if let LightCommand::On { brightness, .. } = command {
+                let mut update = LightUpdate::new().state(LightState::On);
+                if let Some(brightness) = brightness {
+                    update = update.brightness(brightness);
+                }
+                light.update(update).await.ok();
+            }
+            Ok::<(), CommandError>(())
+        }
+    };
+    driver.handle.add_entity(light, handler).await.unwrap();
+
+    let sensor = Sensor::entity("sensor.outside", "Outside")
+        .with_device_class(SensorDeviceClass::Temperature)
+        .with_attributes(SensorUpdate::new().state(SensorState::On).value(21.5));
+    let sensor = driver.handle.add_entity(sensor, NoCommands).await.unwrap();
+
+    let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+    remote.request("subscribe_events", None).await.unwrap();
+
+    // The definitions.
+    let response = remote
+        .request("get_available_entities", None)
+        .await
+        .unwrap();
+    assert_eq!(
+        response["msg_data"]["available_entities"],
+        json!([
+            {
+                "entity_id": "light.desk",
+                "entity_type": "light",
+                "name": { "en": "Desk lamp" },
+                "features": ["on_off", "dim"]
+            },
+            {
+                "entity_id": "sensor.outside",
+                "entity_type": "sensor",
+                "device_class": "temperature",
+                "name": { "en": "Outside" },
+                "features": []
+            }
+        ])
+    );
+
+    // A command with a parameter arrives typed, and the update goes back.
+    let on = command("light.desk", "on", json!({ "brightness": 128 }));
+    let response = remote.request("entity_command", on).await.unwrap();
+    assert_eq!(response["code"], 200);
+    assert!(matches!(
+        commands.lock().unwrap()[..],
+        [LightCommand::On {
+            brightness: Some(128),
+            hue: None,
+            ..
+        }]
+    ));
+    let event = remote.expect_event("entity_change").await.unwrap();
+    assert_eq!(
+        event["msg_data"]["attributes"],
+        json!({ "state": "ON", "brightness": 128 })
+    );
+
+    // An invalid parameter is answered by the library.
+    let too_bright = command("light.desk", "on", json!({ "brightness": 300 }));
+    let response = remote.request("entity_command", too_bright).await.unwrap();
+    assert_eq!(response["code"], 400);
+    assert_eq!(
+        response["msg_data"]["message"],
+        "bad request: invalid parameter: brightness"
+    );
+    assert_eq!(commands.lock().unwrap().len(), 1);
+
+    // A sensor has no commands, and reports its value.
+    let response = remote
+        .request("entity_command", command("sensor.outside", "on", json!({})))
+        .await
+        .unwrap();
+    assert_eq!(response["code"], 501);
+    sensor.update(SensorUpdate::new().no_value()).await.unwrap();
+    let event = remote.expect_event("entity_change").await.unwrap();
+    assert_eq!(event["msg_data"]["attributes"], json!({ "value": null }));
+}

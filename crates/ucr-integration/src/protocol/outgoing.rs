@@ -6,13 +6,14 @@ use serde_json::{Value, json};
 use uc_api::intg::ws::{
     DeviceStateMsgData, DriverEvent, DriverRequest, DriverResponse, DriverVersionMsgData,
 };
-use uc_api::intg::{DriverSetupChange, IntegrationVersion};
+use uc_api::intg::{AssistantEvent, DriverSetupChange, IntegrationVersion};
 use uc_api::model::intg::{
     IntegrationSetupError, IntegrationSetupState, RequireUserAction, SetupChangeEventType,
 };
 use uc_api::ws::{EventCategory, WsMessage, WsResponse, WsResultMsgData};
 
 use super::entity::{EntityDef, EntityRemoved, EntityState};
+use crate::media::MediaAnswer;
 use crate::{DeviceState, DriverMetadata, INTEGRATION_API_VERSION};
 
 // Not part of the `uc_api` name enums.
@@ -181,6 +182,20 @@ fn setup_change(change: DriverSetupChange) -> WsMessage {
         Some(EventCategory::Device),
         json!(change),
     )
+}
+
+/// The response to a browse or search request.
+pub(crate) fn media(req_id: u32, answer: MediaAnswer) -> WsMessage {
+    let (name, data) = match answer {
+        MediaAnswer::Browse(data) => (DriverResponse::MediaBrowse, data),
+        MediaAnswer::Search(data) => (DriverResponse::MediaSearch, data),
+    };
+    WsMessage::response_json(req_id, name.as_ref(), data)
+}
+
+/// An event of a voice session.
+pub(crate) fn assistant_event(assistant_event: &AssistantEvent) -> WsMessage {
+    entity_event(DriverEvent::AssistantEvent, json!(assistant_event))
 }
 
 /// A request to the Remote that has no data.
@@ -423,6 +438,59 @@ mod tests {
                 None
             ))["msg_data"]["require_user_action"],
             json!({ "confirmation": { "title": { "en": "Sure?" } } })
+        );
+    }
+
+    #[test]
+    fn media_responses() {
+        let data = json!({ "media": { "media_id": "root", "title": "Library" } });
+        assert_eq!(
+            value(&media(4, MediaAnswer::Browse(data.clone()))),
+            json!({ "kind": "resp", "req_id": 4, "msg": "media_browse", "code": 200, "msg_data": data })
+        );
+        let data = json!({ "media": [] });
+        assert_eq!(
+            value(&media(5, MediaAnswer::Search(data.clone()))),
+            json!({ "kind": "resp", "req_id": 5, "msg": "media_search", "code": 200, "msg_data": data })
+        );
+    }
+
+    #[test]
+    fn assistant_events() {
+        use uc_api::intg::{AssistantError, AssistantErrorCode, AssistantSttResponse};
+
+        let (entity_id, session_id) = ("va-1".to_owned(), 8);
+        let ready = AssistantEvent::Ready {
+            entity_id: entity_id.clone(),
+            session_id,
+        };
+        assert_eq!(
+            value(&assistant_event(&ready)),
+            json!({
+                "kind": "event", "msg": "assistant_event", "cat": "ENTITY",
+                "msg_data": { "type": "ready", "entity_id": "va-1", "session_id": 8 }
+            })
+        );
+        let transcript = AssistantEvent::SttResponse {
+            entity_id: entity_id.clone(),
+            session_id,
+            data: AssistantSttResponse::new("turn on the light"),
+        };
+        assert_eq!(
+            value(&assistant_event(&transcript))["msg_data"],
+            json!({
+                "type": "stt_response", "entity_id": "va-1", "session_id": 8,
+                "data": { "text": "turn on the light" }
+            })
+        );
+        let error = AssistantEvent::Error {
+            entity_id,
+            session_id,
+            data: AssistantError::new(AssistantErrorCode::InvalidAudio, "bad"),
+        };
+        assert_eq!(
+            value(&assistant_event(&error))["msg_data"]["data"],
+            json!({ "code": "INVALID_AUDIO", "message": "bad" })
         );
     }
 

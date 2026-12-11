@@ -276,6 +276,86 @@ impl RemoteSimulator {
             .map_err(|error| SimulatorError::Connection(error.to_string()))
     }
 
+    /// Sends a binary message as it is.
+    ///
+    /// # Errors
+    ///
+    /// [`SimulatorError::Connection`] if the message cannot be sent.
+    pub async fn send_binary(&mut self, bytes: Vec<u8>) -> Result<(), SimulatorError> {
+        self.ws
+            .send(Message::binary(bytes))
+            .await
+            .map_err(|error| SimulatorError::Connection(error.to_string()))
+    }
+
+    /// Announces the audio of a voice session, as a Remote does before it sends audio:
+    /// uncompressed PCM with the given number of channels, sample rate and sample format. The
+    /// sample format is the name of the Integration API, for example `I16`.
+    ///
+    /// # Errors
+    ///
+    /// [`SimulatorError::Unexpected`] if there is no sample format with that name,
+    /// [`SimulatorError::Connection`] if the message cannot be sent.
+    pub async fn voice_begin(
+        &mut self,
+        session_id: u32,
+        channels: u32,
+        sample_rate: u32,
+        sample_format: &str,
+    ) -> Result<(), SimulatorError> {
+        let formats = ["", "I8", "I16", "I32", "U8", "U16", "U32", "F32"];
+        let Some(format) = formats.iter().position(|name| *name == sample_format) else {
+            let unknown = format!("no sample format is named {sample_format}");
+            return Err(SimulatorError::Unexpected(unknown));
+        };
+        let mut configuration = Vec::new();
+        proto::varint_field(&mut configuration, 1, u64::from(channels));
+        proto::varint_field(&mut configuration, 2, u64::from(sample_rate));
+        proto::varint_field(&mut configuration, 3, format as u64);
+        // The audio format: PCM.
+        proto::varint_field(&mut configuration, 4, 1);
+
+        let mut begin = Vec::new();
+        proto::varint_field(&mut begin, 1, u64::from(session_id));
+        proto::bytes_field(&mut begin, 2, &configuration);
+        self.send_voice(1, &begin).await
+    }
+
+    /// Sends audio samples of a voice session.
+    ///
+    /// # Errors
+    ///
+    /// [`SimulatorError::Connection`] if the message cannot be sent.
+    pub async fn voice_data(
+        &mut self,
+        session_id: u32,
+        samples: &[u8],
+    ) -> Result<(), SimulatorError> {
+        let mut data = Vec::new();
+        proto::varint_field(&mut data, 1, u64::from(session_id));
+        proto::bytes_field(&mut data, 2, samples);
+        self.send_voice(2, &data).await
+    }
+
+    /// Ends the audio of a voice session, as a Remote does when the user releases the voice
+    /// button.
+    ///
+    /// # Errors
+    ///
+    /// [`SimulatorError::Connection`] if the message cannot be sent.
+    pub async fn voice_end(&mut self, session_id: u32) -> Result<(), SimulatorError> {
+        let mut end = Vec::new();
+        proto::varint_field(&mut end, 1, u64::from(session_id));
+        self.send_voice(3, &end).await
+    }
+
+    /// Sends a voice message: the field of the `IntegrationMessage` with the given number.
+    async fn send_voice(&mut self, field: u32, message: &[u8]) -> Result<(), SimulatorError> {
+        let mut frame = Vec::new();
+        proto::bytes_field(&mut frame, field, message);
+        self.send_binary(frame).await
+    }
+
     /// Returns the next message of the driver.
     ///
     /// # Errors
@@ -452,4 +532,50 @@ fn answer(request: &Value, api_version: &str) -> Option<Value> {
         "code": 200,
         "msg_data": msg_data
     }))
+}
+
+/// The protocol buffer encoding of the voice messages
+/// (`integration-api/ucr_integration_voice.proto`), written out by hand: the simulator does not
+/// share an encoder with the library it tests.
+mod proto {
+    /// A number in the variable-length encoding: 7 bits per byte, the lowest first, and the
+    /// top bit set on every byte but the last.
+    fn varint(out: &mut Vec<u8>, mut value: u64) {
+        while value >= 0x80 {
+            out.push((value & 0x7f) as u8 | 0x80);
+            value >>= 7;
+        }
+        out.push(value as u8);
+    }
+
+    /// A field with a number as value (wire type 0).
+    pub(super) fn varint_field(out: &mut Vec<u8>, field: u32, value: u64) {
+        varint(out, u64::from(field) << 3);
+        varint(out, value);
+    }
+
+    /// A field with bytes or a nested message as value (wire type 2).
+    pub(super) fn bytes_field(out: &mut Vec<u8>, field: u32, value: &[u8]) {
+        varint(out, u64::from(field) << 3 | 2);
+        varint(out, value.len() as u64);
+        out.extend_from_slice(value);
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn encoding() {
+            let mut out = Vec::new();
+            varint_field(&mut out, 1, 8);
+            varint_field(&mut out, 2, 8000);
+            bytes_field(&mut out, 2, &[1, 2, 3]);
+            assert_eq!(out, [0x08, 0x08, 0x10, 0xc0, 0x3e, 0x12, 0x03, 1, 2, 3]);
+
+            let mut out = Vec::new();
+            varint_field(&mut out, 1, u64::from(u32::MAX));
+            assert_eq!(out, [0x08, 0xff, 0xff, 0xff, 0xff, 0x0f]);
+        }
+    }
 }
