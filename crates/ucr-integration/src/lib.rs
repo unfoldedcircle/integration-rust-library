@@ -4,3 +4,22 @@
 //! [Integration API](https://github.com/unfoldedcircle/core-api/tree/main/integration-api):
 //! the Remote connects to the driver, sets it up, subscribes to its entities and sends them
 //! commands.
+
+mod auth;
+mod engine;
+mod error;
+mod integration;
+mod metadata;
+mod protocol;
+mod state;
+mod text;
+mod transport;
+
+pub use error::Error;
+pub use integration::{Integration, IntegrationBuilder, IntegrationHandle};
+pub use metadata::{Developer, DriverMetadata};
+pub use state::{DeviceState, MessageTracing};
+pub use text::Text;
+
+/// The version of the Integration API the library implements.
+pub const INTEGRATION_API_VERSION: &str = "0.20.0";
