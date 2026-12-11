@@ -115,7 +115,7 @@ async fn outgoing_tracing_logs_only_what_the_driver_sends() {
 }
 
 #[tokio::test]
-async fn all_traces_both_directions_and_off_traces_nothing() {
+async fn all_traces_both_directions() {
     let (log, _guard) = Log::capture();
     let driver = driver(MessageTracing::All).await;
     let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
@@ -129,8 +129,11 @@ async fn all_traces_both_directions_and_off_traces_nothing() {
         traced.iter().any(|l| l.contains(r#"direction="out""#)),
         "{traced:?}"
     );
-    drop(_guard);
+}
 
+// A test of its own: the driver of another test in the same thread may still trace.
+#[tokio::test]
+async fn off_traces_nothing() {
     let (log, _guard) = Log::capture();
     let driver = Driver::start().await;
     let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
