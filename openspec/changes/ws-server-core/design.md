@@ -67,11 +67,11 @@ pub struct DriverMetadata { /* private */ }
 impl DriverMetadata {
     pub fn new(driver_id: impl Into<String>, name: impl Into<Text>, version: impl Into<String>) -> Result<Self, Error>;
     pub fn from_json(json: &str) -> Result<Self, Error>;
-    // setters: icon, description, developer, home_page, min_core_api, release_date, port, setup_data_schema
+    // setters (`with_…`): version, icon, description, developer, home_page, min_core_api, release_date, port
     // getters: driver_id, name, version, port
 }
 pub struct Text { /* language code -> text */ }   // From<&str> and From<String> are English
-#[non_exhaustive] pub enum Error { Bind { addr, source }, InvalidMetadata(String), Stopped, Io(std::io::Error) }
+#[non_exhaustive] pub enum Error { Bind { addr, source }, InvalidMetadata(String), Stopped }
 ```
 
 ```rust
@@ -143,16 +143,19 @@ redaction works on the parsed JSON value and is applied only when a message is t
 
 ```rust
 // crates/ucr-integration-testing
-let mut remote = RemoteSimulator::connect(addr).await?;                     // or ::builder(addr).auth_header("t").connect()
+let mut remote = RemoteSimulator::connect(addr).await?;                     // or ::builder(addr).header_token("t").connect()
 let resp = remote.request("get_driver_version", None).await?;               // serde_json::Value
 remote.send_event("enter_standby", None).await?;
 let event = remote.expect_event("device_state").await?;
+remote.expect_silence(Duration::from_millis(100)).await?;
+assert_eq!(remote.expect_close().await?, Some(1001));
 ```
 
 It is a plain WebSocket client working on `serde_json::Value`, deliberately without `uc_api`, so
 the tests do not share the code under test. By default it answers `get_version`,
 `get_supported_entity_types` and `get_localization_cfg` and consumes the `authentication`
-message; both can be switched off. Every wait has a timeout (default 2 seconds).
+message; both can be switched off (`manual_answers`, `manual_authentication`). Every wait has a
+timeout (default 2 seconds).
 
 ### Bounds
 
@@ -166,6 +169,7 @@ message; both can be switched off. Every wait has a timeout (default 2 seconds).
 | Authentication timeout | 10 s | that connection is closed with 1008 |
 | Malformed messages in a row | 10 | that connection is closed with 1008 |
 | Heartbeat | ping 20 s, timeout 40 s (configurable) | that connection is closed |
+| Close handshake | 2 s for the Remote to answer a close frame | the connection is dropped |
 | Shutdown grace period | 5 s | remaining connection tasks are aborted |
 
 ## Risks / Trade-offs
@@ -183,6 +187,9 @@ Failure Mode Analysis (transport, authentication, dispatch, task lifecycle):
   is not secret.
 - [A token is logged] → the `auth-token` header is never logged, message contents are logged
   only by message tracing, which redacts.
+- [The close frame is lost because the socket is dropped right after it] → after sending a
+  close frame the connection task waits up to 2 s for the Remote's answer before it drops the
+  socket.
 - [Shutdown while a connection task is blocked on a write] → write timeout, then the grace
   period aborts the task.
 - [Messages of one Remote are answered out of order] → one connection task feeds one engine
