@@ -34,3 +34,4 @@ what is currently in force. See [docs/workflow.md](../workflow.md) and
 | [0005](0005-one-entity-registry-the-library-owns-entity-state.md) | One entity registry; the library owns entity state and its delivery | Accepted |
 | [0006](0006-a-setup-flow-is-one-asynchronous-function.md) | A setup flow is one asynchronous function | Accepted |
 | [0007](0007-tls-with-rustls-the-driver-installs-the-crypto-provider.md) | TLS with `rustls`; the driver installs the crypto provider | Accepted |
+| [0008](0008-discovery-and-advertisement-go-through-providers.md) | Discovery goes through providers; the driver never names the implementation | Accepted |
