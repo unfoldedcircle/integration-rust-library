@@ -1,0 +1,35 @@
+{
+  "setup": {
+    "devices": {
+      "address": {
+        "label": "Adresse",
+        "note": "Laissez l'adresse vide pour rechercher les appareils sur le réseau.",
+        "search": "Recherche",
+        "title": "Mode d'installation"
+      },
+      "choice": {
+        "label": "Appareil",
+        "title": "Sélectionnez votre appareil"
+      },
+      "error": {
+        "none_found": "Aucun appareil n'a été trouvé.",
+        "not_in_list": "Ce choix ne figure pas dans la liste.",
+        "not_stored": "La configuration n'a pas pu être enregistrée."
+      },
+      "menu": {
+        "action": "Action",
+        "add": "Ajouter un nouvel appareil",
+        "configure": "Configurer l'appareil sélectionné",
+        "devices": "Appareils configurés",
+        "remove": "Supprimer l'appareil sélectionné",
+        "reset": "Réinitialiser la configuration et recommencer",
+        "title": "Mode de configuration"
+      }
+    },
+    "error": {
+      "invalid_value": "La valeur de {field} n'est pas valide.",
+      "missing_value": "La valeur de {field} est manquante.",
+      "unexpected": "La configuration a échoué de manière inattendue."
+    }
+  }
+}

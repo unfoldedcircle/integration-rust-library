@@ -10,6 +10,7 @@
 - [x] 2.2 `src/setup/devices.rs`: `DeviceSetup`, `Candidate`, `DeviceSetupFlow`, the texts
 - [x] 2.3 `tests/device_setup.rs`: the flows end to end with the simulated Remote
 - [x] 2.4 `examples/devices.rs`, `README.md`, `CHANGELOG.md`
+- [x] 2.5 After review: the texts of the flow from the catalog of the library (`locales/*.json`, keys `setup.devices.*`), `DeviceSetupFlow::with_texts`; the page texts of the examples `setup` and `devices` from catalogs
 
 ## 3. Gates
 

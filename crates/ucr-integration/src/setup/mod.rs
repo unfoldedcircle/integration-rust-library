@@ -29,6 +29,7 @@ use crate::Text;
 use crate::discovery::Discovery;
 use crate::engine::Command;
 use crate::engine::core::Input;
+use crate::i18n::Catalog;
 
 /// How often the Remote is shown that a flow is still working.
 const PROGRESS_INTERVAL: Duration = Duration::from_secs(10);
@@ -326,7 +327,9 @@ async fn run(
                 Ok(result) => result,
                 Err(_) => {
                     error!("the setup flow panicked");
-                    Err(SetupError::other("the setup flow failed unexpectedly"))
+                    Err(SetupError::other(
+                        Catalog::library().text("setup.error.unexpected"),
+                    ))
                 }
             },
             () = &mut grace => break Err(SetupError::aborted()),
