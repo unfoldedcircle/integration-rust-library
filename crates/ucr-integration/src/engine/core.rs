@@ -8,6 +8,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use serde::Deserialize;
 use serde_json::{Map, Value};
+use tokio::time::Instant;
 use tracing::{debug, info};
 use uc_api::intg::ws::{DriverRequest, R2Event, R2Request};
 use uc_api::intg::{
@@ -17,6 +18,7 @@ use uc_api::intg::{
 use uc_api::model::intg::{IntegrationSetupError, RequireUserAction};
 use uc_api::ws::WsMessage;
 
+use super::position::{self, Now};
 use crate::auth::token_matches;
 use crate::device::DeviceConnection;
 use crate::entity::{CommandError, STATE, UNAVAILABLE, UNKNOWN};
@@ -315,6 +317,8 @@ struct EntityRecord {
     voice: bool,
     /// Whether the entity is a media player with a media browser.
     browser: bool,
+    /// When the position in the media of a media player was right.
+    position_at: Option<Instant>,
 }
 
 /// A device of the driver.
@@ -336,6 +340,19 @@ fn effective(
     if device.is_some_and(|device| device.connection.hides_entities()) {
         attributes.insert(STATE.to_owned(), UNAVAILABLE.into());
     }
+    attributes
+}
+
+/// The attributes of an entity as Remotes see them now, for attributes that are sent some
+/// time after the driver reported them.
+fn current(
+    devices: &BTreeMap<String, DeviceRecord>,
+    record: &EntityRecord,
+    now: Now,
+) -> Map<String, Value> {
+    let mut attributes = effective(devices, record);
+    let entity_type = &record.def.entity_type;
+    position::count_on(entity_type, &mut attributes, record.position_at, now);
     attributes
 }
 
@@ -372,6 +389,8 @@ pub(crate) struct Core {
     /// The voice sessions that are running, by their id in the library.
     voice: BTreeMap<u64, VoiceState>,
     last_voice_id: u64,
+    /// The time, as far as the core knows it.
+    now: Now,
 }
 
 impl Core {
@@ -388,6 +407,7 @@ impl Core {
             devices: BTreeMap::new(),
             voice: BTreeMap::new(),
             last_voice_id: 0,
+            now: Now::read(),
         }
     }
 
@@ -395,6 +415,11 @@ impl Core {
     pub(crate) fn with_setup_flow(mut self) -> Self {
         self.has_setup_flow = true;
         self
+    }
+
+    /// Tells the core the time. It reads no clock itself.
+    pub(crate) fn set_now(&mut self, now: Now) {
+        self.now = now;
     }
 
     /// Adds a device. It is disconnected and has no entities.
@@ -447,12 +472,14 @@ impl Core {
             };
             device.entities.insert(id.clone());
         }
+        let position_at = position::reported(&entity_type, &attributes).then_some(self.now.instant);
         let record = EntityRecord {
             def,
             attributes,
             device,
             voice,
             browser: false,
+            position_at,
         };
         self.entities.insert(id.clone(), record);
 
@@ -559,11 +586,16 @@ impl Core {
                 let Some(record) = self.entities.get_mut(&id) else {
                     return effects;
                 };
-                let changed: Map<String, Value> = attributes
+                let mut changed: Map<String, Value> = attributes
                     .into_iter()
                     .filter(|(name, value)| record.attributes.get(name) != Some(value))
                     .collect();
                 record.attributes.extend(changed.clone());
+                let entity_type = &record.def.entity_type;
+                if position::reported(entity_type, &changed) {
+                    record.position_at = Some(self.now.instant);
+                }
+                position::keep_pair(entity_type, &mut changed, &record.attributes);
                 self.publish(&id, changed, &mut effects);
                 return effects;
             }
@@ -1272,7 +1304,7 @@ impl Core {
                 let subscribed =
                     subscribed.filter(|r| session.subscriptions.contains(&r.def.entity_id));
                 let states: Vec<_> = subscribed
-                    .map(|record| (record, effective(&self.devices, record)))
+                    .map(|record| (record, current(&self.devices, record, self.now)))
                     .collect();
                 let states: Vec<_> = states
                     .iter()
@@ -1430,7 +1462,7 @@ impl Core {
                     if let Some(record) = self.entities.get(&id)
                         && session.subscriptions.contains(&id)
                     {
-                        let attributes = effective(&self.devices, record);
+                        let attributes = current(&self.devices, record, self.now);
                         send(outgoing::entity_change(&EntityState {
                             entity_type: &record.def.entity_type,
                             entity_id: &id,
@@ -2402,6 +2434,91 @@ mod tests {
         // The Remote is gone: nothing to answer.
         core.handle(Input::Disconnected { conn: 1 });
         assert!(finished(&mut core, Ok(())).is_empty());
+    }
+
+    // ---- media position ------------------------------------------------------------------
+
+    #[test]
+    fn a_kept_position_is_counted_on_while_the_media_plays() {
+        use crate::entity::MediaPlayer;
+
+        let mut core = core_with(&[1]);
+        let start = Now::read();
+        let at = |seconds: u64| Now {
+            instant: start.instant + Duration::from_secs(seconds),
+            ..start
+        };
+        core.set_now(at(0));
+        add(&mut core, MediaPlayer::entity("player", "Player"));
+        subscribe(&mut core, 1, &["player"]);
+        // The position in the first message that has one.
+        let position = |effects: &[Effect]| {
+            let sent = effects.iter().filter(|e| matches!(e, Effect::Send { .. }));
+            let mut positions = sent.map(data).map(|data| {
+                let state = data.as_array().map_or(&data, |states| &states[0]);
+                state["attributes"]["media_position"].clone()
+            });
+            positions.find(|position| !position.is_null()).unwrap()
+        };
+        let states = |core: &mut Core| core.handle(request(1, 60, "get_entity_states", None));
+
+        let playing = json!({ "state": "PLAYING", "media_position": 100, "media_duration": 300 });
+        assert_eq!(position(&update(&mut core, "player", playing.clone())), 100);
+        core.set_now(at(60));
+        assert_eq!(position(&states(&mut core)), 160);
+        // What the driver reported is kept: nothing adds up.
+        assert_eq!(position(&states(&mut core)), 160);
+
+        // An update without a new position does not start the count again.
+        let mut louder = playing.clone();
+        louder["volume"] = json!(30);
+        let effects = update(&mut core, "player", louder);
+        assert_eq!(data(&effects[0])["attributes"], json!({ "volume": 30 }));
+        core.set_now(at(90));
+        assert_eq!(position(&states(&mut core)), 190);
+
+        // The changes a Remote missed in standby, and the end of the media.
+        core.handle(event(1, "enter_standby"));
+        update(&mut core, "player", json!({ "media_position": 200 }));
+        core.set_now(at(150));
+        assert_eq!(position(&core.handle(event(1, "exit_standby"))), 260);
+        core.set_now(at(1000));
+        assert_eq!(position(&states(&mut core)), 300);
+
+        // Paused media stays where it is, and runs from where it is played again.
+        update(
+            &mut core,
+            "player",
+            json!({ "state": "PAUSED", "media_position": 50 }),
+        );
+        core.set_now(at(2000));
+        assert_eq!(position(&states(&mut core)), 50);
+        update(&mut core, "player", json!({ "state": "PLAYING" }));
+        core.set_now(at(2010));
+        assert_eq!(position(&states(&mut core)), 60);
+    }
+
+    #[test]
+    fn the_position_and_its_time_are_sent_together() {
+        use crate::entity::MediaPlayer;
+
+        let mut core = core_with(&[1]);
+        add(&mut core, MediaPlayer::entity("player", "Player"));
+        subscribe(&mut core, 1, &["player"]);
+        let first = json!({ "media_position": 0, "media_position_updated_at": "10:00" });
+        let effects = update(&mut core, "player", first.clone());
+        assert_eq!(data(&effects[0])["attributes"], first);
+
+        // The same position at a later time.
+        let again = json!({ "media_position": 0, "media_position_updated_at": "10:05" });
+        let effects = update(&mut core, "player", again.clone());
+        assert_eq!(data(&effects[0])["attributes"], again);
+        // Another position at the same time.
+        let effects = update(&mut core, "player", json!({ "media_position": 7 }));
+        assert_eq!(
+            data(&effects[0])["attributes"],
+            json!({ "media_position": 7, "media_position_updated_at": "10:05" })
+        );
     }
 
     // ---- devices -------------------------------------------------------------------------

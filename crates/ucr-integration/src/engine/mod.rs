@@ -5,6 +5,7 @@
 //! driver code.
 
 pub(crate) mod core;
+mod position;
 
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
@@ -203,6 +204,7 @@ pub(crate) async fn run(
                 None => break,
             },
         };
+        core.set_now(position::Now::read());
         // A failed reply means the caller does not wait for it anymore.
         let effects = match command {
             Command::Open {

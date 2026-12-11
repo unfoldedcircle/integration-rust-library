@@ -288,3 +288,46 @@ async fn browsing_holds_up_nothing_and_is_bounded() {
         .unwrap();
     assert_eq!(response["code"], 200);
 }
+
+#[tokio::test]
+async fn a_remote_that_asks_later_gets_the_position_of_that_moment() {
+    let driver = Driver::start().await;
+    let entity = MediaPlayer::entity("mp.living", "Living room");
+    let handler = Player::default();
+    let player = driver.handle.add_entity(entity, handler).await.unwrap();
+    let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+    let ids = json!({ "entity_ids": ["mp.living"] });
+    remote.request("subscribe_events", Some(ids)).await.unwrap();
+
+    let playing = MediaPlayerUpdate::new()
+        .state(MediaPlayerState::Playing)
+        .duration(300)
+        .position(100)
+        .position_updated_at("2026-12-11T10:00:00.000Z");
+    player.update(playing).await.unwrap();
+    let change = remote.expect_event("entity_change").await.unwrap();
+    assert_eq!(change["msg_data"]["attributes"]["media_position"], 100);
+
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let response = remote.request("get_entity_states", None).await.unwrap();
+    let attributes = &response["msg_data"][0]["attributes"];
+    let position = attributes["media_position"].as_u64().unwrap();
+    assert!((101..=103).contains(&position), "{attributes}");
+    let updated_at = attributes["media_position_updated_at"].as_str().unwrap();
+    assert_ne!(updated_at, "2026-12-11T10:00:00.000Z");
+    assert!(
+        updated_at.ends_with('Z') && updated_at.len() == 24,
+        "{updated_at}"
+    );
+
+    // A new time alone is sent with its position.
+    let later = MediaPlayerUpdate::new()
+        .position(100)
+        .position_updated_at("2026-12-11T10:00:05.000Z");
+    player.update(later).await.unwrap();
+    let change = remote.expect_event("entity_change").await.unwrap();
+    assert_eq!(
+        change["msg_data"]["attributes"],
+        json!({ "media_position": 100, "media_position_updated_at": "2026-12-11T10:00:05.000Z" })
+    );
+}

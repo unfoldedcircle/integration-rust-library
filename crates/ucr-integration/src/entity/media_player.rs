@@ -361,13 +361,19 @@ impl MediaPlayerUpdate {
 
     /// Sets the position in the media in seconds. The Remote counts on from it while the
     /// state is playing, so report it when it jumps, not every second.
+    ///
+    /// The library counts on as well: a Remote that asks for the state later, or wakes up
+    /// from standby, gets the position of that moment and not the reported one, as long as
+    /// the state is playing. The count starts when the position, its time or the state
+    /// changes, and ends at the duration of the media.
     #[must_use]
     pub fn position(self, seconds: u32) -> Self {
         self.set(Attribute::MediaPosition, seconds)
     }
 
     /// Sets when the position was measured, as a date and time in ISO 8601 format, if the
-    /// device reports it.
+    /// device reports it. It is always sent together with the position. With a position that
+    /// the library counted on, the time of that moment is sent instead.
     #[must_use]
     pub fn position_updated_at(self, timestamp: impl Into<String>) -> Self {
         self.set(Attribute::MediaPositionUpdatedAt, timestamp.into())

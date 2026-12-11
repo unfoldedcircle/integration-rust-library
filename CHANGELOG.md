@@ -78,6 +78,9 @@ _Changes in the next release_
   `SupervisorHandle::retry`, and stops trying after refused credentials (`ConnectError::Unauthorized`). It does not
   report `Connecting`, so the entities do not turn unavailable for a moment each time a Remote wakes up.
 - `Wanted::woken` tells each time a Remote starts to use a device, also while the device is wanted already.
+- The position of a media player that plays is counted on by the library when it sends attributes it kept, in
+  `entity_states` and after standby, so a Remote that wakes up shows the right position. `media_position` and
+  `media_position_updated_at` are always sent together.
 - `ucr-integration-testing`: `RemoteSimulator`, a simulated Remote for testing a driver without a device.
   `RemoteSimulatorBuilder::api_version` sets the API version it reports.
   `voice_begin`, `voice_data` and `voice_end` send the binary frames of a voice command.
