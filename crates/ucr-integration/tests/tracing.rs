@@ -202,5 +202,8 @@ async fn without_tracing_no_message_content_is_logged() {
 
     let text = log.text();
     assert!(text.contains("malformed message"), "{text}");
-    assert!(!text.contains("4711"), "{text}");
+    // The whole secrets: their digits alone can be part of a port number in the log.
+    for secret in ["tok-4711", "pw-4711"] {
+        assert!(!text.contains(secret), "{secret} is logged: {text}");
+    }
 }

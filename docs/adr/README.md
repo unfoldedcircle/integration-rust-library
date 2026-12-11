@@ -36,3 +36,4 @@ what is currently in force. See [docs/workflow.md](../workflow.md) and
 | [0007](0007-tls-with-rustls-the-driver-installs-the-crypto-provider.md) | TLS with `rustls`; the driver installs the crypto provider | Accepted |
 | [0008](0008-discovery-and-advertisement-go-through-providers.md) | Discovery goes through providers; the driver never names the implementation | Accepted |
 | [0009](0009-texts-come-from-catalogs-in-icu-messageformat.md) | Texts for the user come from catalogs of ICU MessageFormat, never from code | Accepted |
+| [0010](0010-the-device-state-is-the-drivers-not-a-devices.md) | The device state is the driver's; a device connection only affects its entities | Accepted |

@@ -16,7 +16,8 @@ _Changes in the next release_
 - Authentication of Remotes with a token, in the `auth-token` header or with an `auth` message.
 - Driver metadata from `driver.json` or built in code (`DriverMetadata`, `Developer`, `Text`), answered to
   `get_driver_metadata` and `get_driver_version`.
-- The device state of the driver (`DeviceState`), sent to the Remotes when it changes and on request.
+- The device state of the driver (`DeviceState`), sent to the Remotes when it changes and on request. It is
+  `CONNECTED` unless the driver sets another state with `IntegrationHandle::set_device_state`.
 - Message tracing on the log target `ucr_integration::msg` with secrets redacted (`MessageTracing`).
 - Entities (`ucr_integration::entity`): a driver adds, redefines and removes entities at any time with
   `IntegrationHandle::add_entity` and `EntityHandle`. The library keeps their attributes, sends only changes to the
@@ -26,7 +27,7 @@ _Changes in the next release_
 - Entity kinds `Switch` and `Button`, and `Raw` for every other entity type.
 - Devices (`IntegrationHandle::add_device`, `DeviceHandle`, `DeviceConnection`): entities can belong to a device.
   While a device is connecting or unreachable its entities are shown as unavailable and their attributes are kept,
-  the device state of the driver follows its devices, and commands of a device run in order.
+  the connection of a device does not change the device state of the driver, and commands of a device run in order.
 - `DeviceHandle::wanted` tells a driver whether a Remote that is awake uses a device, so that it can connect on demand.
 - Setup flows (`ucr_integration::setup`, `IntegrationBuilder::setup`): the setup of a driver is one asynchronous
   function that asks the user with `SetupContext::ask`, `ask_again` and `confirm` and returns the result. Pages are
@@ -73,10 +74,10 @@ _Changes in the next release_
   the avahi daemon of the machine through the `avahi-browse` tool and is tried first, `InProcessMdns` (feature
   `mdns`) is used where that does not work, and `IntegrationBuilder::mdns_discovery` sets another one.
 - `ucr_integration::supervisor`: a `Supervisor` keeps a device connected while a Remote uses it. The driver writes
-  one function per connection, which gets a `Link`; the supervisor reports the connection of the device, tries again
-  with a growing delay while the device cannot be reached, at once when a Remote wakes up or with
-  `SupervisorHandle::retry`, and stops trying after refused credentials (`ConnectError::Unauthorized`). It does not
-  report `Connecting`, so the entities do not turn unavailable for a moment each time a Remote wakes up.
+  one function per connection, which gets a `Link`; the supervisor reports each phase of the connection of the device
+  (connecting, connected, unreachable, disconnected), tries again with a growing delay while the device cannot be
+  reached, at once when a Remote wakes up or with `SupervisorHandle::retry`, and stops trying after refused
+  credentials (`ConnectError::Unauthorized`). The entities of the device are unavailable while it connects.
 - `Wanted::woken` tells each time a Remote starts to use a device, also while the device is wanted already.
 - The position of a media player that plays is counted on by the library when it sends attributes it kept, in
   `entity_states` and after standby, so a Remote that wakes up shows the right position. `media_position` and

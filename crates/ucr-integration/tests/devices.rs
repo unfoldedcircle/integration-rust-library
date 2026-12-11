@@ -11,7 +11,7 @@ use tokio::sync::Notify;
 use ucr_integration::entity::{
     CommandError, CommandHandler, EntityHandle, Raw, RawCommand, Switch, SwitchCommand, SwitchState,
 };
-use ucr_integration::{DeviceConnection, DeviceHandle, Error, Wanted};
+use ucr_integration::{DeviceConnection, DeviceHandle, DeviceState, Error, Wanted};
 use ucr_integration_testing::RemoteSimulator;
 
 const SILENCE: Duration = Duration::from_millis(100);
@@ -111,11 +111,6 @@ async fn entities_follow_the_connection_of_their_device() {
     let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
     subscribe(&mut remote, &["a"]).await;
 
-    let device_state = async |remote: &mut RemoteSimulator| {
-        let event = remote.expect_event("device_state").await.unwrap();
-        event["msg_data"]["state"].as_str().unwrap().to_owned()
-    };
-
     bridge
         .set_connection(DeviceConnection::Unreachable)
         .await
@@ -124,7 +119,6 @@ async fn entities_follow_the_connection_of_their_device() {
         next_state(&mut remote).await,
         ("a".to_owned(), json!("UNAVAILABLE"))
     );
-    assert_eq!(device_state(&mut remote).await, "ERROR");
     let response = remote.request("get_entity_states", None).await.unwrap();
     assert_eq!(
         response["msg_data"][0]["attributes"],
@@ -142,50 +136,53 @@ async fn entities_follow_the_connection_of_their_device() {
         next_state(&mut remote).await,
         ("a".to_owned(), json!("OFF"))
     );
-    assert_eq!(device_state(&mut remote).await, "CONNECTED");
 
     // Disconnecting on purpose leaves the entities as they are.
     bridge
         .set_connection(DeviceConnection::Disconnected)
         .await
         .unwrap();
-    assert_eq!(device_state(&mut remote).await, "DISCONNECTED");
     remote.expect_silence(SILENCE).await.unwrap();
 }
 
 #[tokio::test]
-async fn the_device_state_follows_the_devices() {
+async fn a_device_connection_does_not_change_the_device_state_of_the_driver() {
     let driver = Driver::start().await;
     let first = driver.handle.add_device("first").await.unwrap();
     let second = driver.handle.add_device("second").await.unwrap();
     let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
     let state = async |remote: &mut RemoteSimulator| {
+        remote.send_request("get_device_state", None).await.unwrap();
         let event = remote.expect_event("device_state").await.unwrap();
         event["msg_data"]["state"].as_str().unwrap().to_owned()
     };
 
-    first
-        .set_connection(DeviceConnection::Unreachable)
+    // Whatever its devices do, the driver is connected and sends no device state.
+    for (device, connection) in [
+        (&first, DeviceConnection::Unreachable),
+        (&second, DeviceConnection::Connecting),
+        (&second, DeviceConnection::Connected),
+        (&second, DeviceConnection::Disconnected),
+    ] {
+        device.set_connection(connection).await.unwrap();
+    }
+    second.remove().await.unwrap();
+    remote.expect_silence(SILENCE).await.unwrap();
+    assert_eq!(state(&mut remote).await, "CONNECTED");
+
+    // The state the driver sets is the state, whatever its devices do then.
+    driver
+        .handle
+        .set_device_state(DeviceState::Error)
         .await
         .unwrap();
-    assert_eq!(state(&mut remote).await, "ERROR");
-    second
+    let event = remote.expect_event("device_state").await.unwrap();
+    assert_eq!(event["msg_data"]["state"], "ERROR");
+    first
         .set_connection(DeviceConnection::Connected)
         .await
         .unwrap();
-    assert_eq!(state(&mut remote).await, "CONNECTED");
-    // One of two is unreachable: the driver is still connected.
-    first
-        .set_connection(DeviceConnection::Connecting)
-        .await
-        .unwrap();
-    first
-        .set_connection(DeviceConnection::Unreachable)
-        .await
-        .unwrap();
     remote.expect_silence(SILENCE).await.unwrap();
-
-    second.remove().await.unwrap();
     assert_eq!(state(&mut remote).await, "ERROR");
 }
 

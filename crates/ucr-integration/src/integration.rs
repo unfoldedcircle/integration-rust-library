@@ -567,10 +567,16 @@ impl IntegrationHandle {
         self.discovery.clone()
     }
 
-    /// Tells the Remotes whether the driver can reach its devices.
+    /// Tells the Remotes the state of the driver as a whole.
     ///
-    /// The state is `Disconnected` until it is set. A change is sent to every connected Remote
-    /// that is not in standby; setting the current state again sends nothing.
+    /// The state is `Connected` from the start: a driver that runs can be talked to. Nothing
+    /// but this call changes it, the connections of the driver's devices included; those
+    /// show in the state of their entities. A Remote may stop talking to a driver that
+    /// reports `Error` or `Disconnected`, so set those only when the driver cannot work at
+    /// all.
+    ///
+    /// A change is sent to every connected Remote that is not in standby; setting the
+    /// current state again sends nothing.
     ///
     /// # Errors
     ///

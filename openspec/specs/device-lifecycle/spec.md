@@ -93,3 +93,22 @@ concurrently.
 #### Scenario: Two devices
 - **WHEN** a handler of one device is still running and a command for an entity of another device arrives
 - **THEN** the second command is handled without waiting for the first
+
+### Requirement: A device knows when a Remote starts to use it
+For each device the driver SHALL provide a signal that fires each time a Remote starts to
+use the device: when a Remote that did not use the device becomes authenticated, awake,
+connected and subscribed to one of its entities. The signal SHALL fire also while another
+Remote uses the device already, and SHALL NOT be lost when the device stops being used and is
+used again before the driver code looked.
+
+#### Scenario: A Remote wakes up
+- **WHEN** the only Remote that uses a device sends `enter_standby` and then `exit_standby`
+- **THEN** the signal fires once
+
+#### Scenario: A second Remote
+- **WHEN** a Remote uses a device and a second Remote subscribes to one of its entities
+- **THEN** the signal fires, and whether the device is wanted does not change
+
+#### Scenario: A further entity
+- **WHEN** a Remote that uses a device subscribes to another entity of it
+- **THEN** the signal does not fire
