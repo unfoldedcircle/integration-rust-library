@@ -109,6 +109,9 @@ _Changes in the next release_
   device state API and button actions (`WebviewButtonAction`, `WebviewFunction`, `WebviewKey`). The library checks
   the options when the entity is added or redefined and reports what a Remote would refuse as `Error::InvalidEntity`.
   The credentials and cookie values of a web view are replaced in traced messages.
+- Feature `journald` (not a default feature): `logging::init` sends records to the systemd journal over its socket
+  when the output of the process is connected to the journal and the journal can be reached. Records keep their
+  fields and a message of several lines stays one entry. Otherwise the output is as without the feature.
 - `ucr-integration-testing`: `RemoteSimulator`, a simulated Remote for testing a driver without a device.
   `RemoteSimulatorBuilder::api_version` sets the API version it reports.
   `voice_begin`, `voice_data` and `voice_end` send the binary frames of a voice command.

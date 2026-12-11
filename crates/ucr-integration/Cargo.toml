@@ -15,6 +15,8 @@ categories = ["network-programming", "asynchronous"]
 default = ["logging", "mdns"]
 # `logging::init`: log output for a terminal and for the systemd journal.
 logging = ["dep:tracing-subscriber"]
+# `logging::init` writes to the systemd journal directly when it can. Not a default feature.
+journald = ["logging", "dep:tracing-journald"]
 # Advertises the driver with mDNS, so that Remotes find it on the network.
 mdns = ["dep:mdns-sd"]
 # Secure WebSocket (wss). The driver installs a rustls `CryptoProvider`.
@@ -35,6 +37,7 @@ tokio-rustls = { workspace = true, optional = true }
 tokio-tungstenite = { workspace = true, features = ["handshake"] }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
+tracing-journald = { workspace = true, optional = true }
 tracing-subscriber = { workspace = true, optional = true }
 uc_api = { workspace = true }
 
