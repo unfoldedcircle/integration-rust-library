@@ -1,0 +1,55 @@
+# Spec Delta
+
+## Purpose
+
+Validates the Integration API messages a Remote sends and makes sure every request gets an answer,
+so that a faulty or newer Remote degrades to error responses instead of a broken connection.
+
+## ADDED Requirements
+
+### Requirement: Every request is answered
+The driver SHALL answer every request of an authenticated Remote with exactly one response that
+carries the request's `id` as `req_id`. The exception the Integration API defines is
+`get_device_state`, which is answered with a `device_state` event.
+
+#### Scenario: A supported request
+- **WHEN** a Remote sends `get_driver_version` with id 7
+- **THEN** it receives one response with `req_id` 7
+
+### Requirement: Unsupported requests get an error response
+The driver SHALL answer a request whose message name it does not know or does not support with
+a `result` response with code 501 and an error object with code `NOT_IMPLEMENTED`. The connection
+SHALL stay open.
+
+#### Scenario: An unknown request
+- **WHEN** a Remote sends a request with the message name `make_coffee`
+- **THEN** it receives a `result` response with code 501 and the connection stays usable
+
+### Requirement: Malformed messages get an error response
+The driver SHALL answer a text message that is not valid JSON, has no valid `kind`, or lacks a
+field its kind requires, with a `result` response with code 400 and an error object with code
+`BAD_REQUEST`. The `req_id` SHALL be the message's `id` when it can be read, otherwise 0.
+
+#### Scenario: Not JSON
+- **WHEN** a Remote sends the text `not json`
+- **THEN** it receives a `result` response with code 400 and `req_id` 0
+
+#### Scenario: A request without a message name
+- **WHEN** a Remote sends `{"kind":"req","id":5}`
+- **THEN** it receives a `result` response with code 400 and `req_id` 5
+
+### Requirement: Repeated malformed messages end the connection
+The driver SHALL close a connection with WebSocket close code 1008 after 10 malformed messages
+in a row. A well-formed message SHALL reset the count.
+
+#### Scenario: A Remote sends only garbage
+- **WHEN** a Remote sends 10 malformed messages one after the other
+- **THEN** the driver closes the connection with code 1008
+
+### Requirement: Unknown events and responses are ignored
+The driver SHALL ignore an event whose message name it does not know and a response whose
+`req_id` matches no request it sent. Neither SHALL be answered nor end the connection.
+
+#### Scenario: An event of a newer Remote
+- **WHEN** a Remote sends an event with a message name the driver does not know
+- **THEN** nothing is sent back and the connection stays usable

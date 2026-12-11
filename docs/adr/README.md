@@ -28,3 +28,6 @@ what is currently in force. See [docs/workflow.md](../workflow.md) and
 | ADR                            | Title                                                               | Status   |
 | ------------------------------ | ------------------------------------------------------------------- | -------- |
 | [0001](0001-adopt-openspec.md) | Adopt OpenSpec (`spec-driven-with-adr`) as the spec-driven workflow | Accepted |
+| [0002](0002-tokio-tasks-and-channels-one-engine-owns-the-state.md) | Tokio tasks and channels; one engine task owns the state | Accepted |
+| [0003](0003-typed-public-api-over-the-uc-api-wire-model.md) | The public API is the library's own, typed layer over the `uc_api` wire model | Accepted |
+| [0004](0004-logging-with-tracing-messages-on-their-own-target.md) | Logging with `tracing`; message contents only on their own, redacted target | Accepted |
