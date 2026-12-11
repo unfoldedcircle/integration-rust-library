@@ -18,5 +18,6 @@ _Changes in the next release_
   `get_driver_metadata` and `get_driver_version`.
 - The device state of the driver (`DeviceState`), sent to the Remotes when it changes and on request.
 - Message tracing on the log target `ucr_integration::msg` with secrets redacted (`MessageTracing`).
+- `ucr-integration-testing`: `RemoteSimulator`, a simulated Remote for testing a driver without a device.
 
 ---
