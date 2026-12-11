@@ -59,6 +59,10 @@ name = "device"
 required-features = ["logging"]
 
 [[example]]
+name = "supervisor"
+required-features = ["logging"]
+
+[[example]]
 name = "setup"
 required-features = ["logging"]
 

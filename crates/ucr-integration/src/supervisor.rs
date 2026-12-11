@@ -1,0 +1,413 @@
+//! Keeping a device connected while a Remote uses it.
+//!
+//! A [`Supervisor`] runs the connect function of the driver while its device is
+//! [wanted](crate::DeviceHandle::wanted), reports the connection of the device, and tries
+//! again when the device cannot be reached. The function is all a driver writes: connect,
+//! say that the connection is up, and stay until it is over.
+//!
+//! ```no_run
+//! use ucr_integration::supervisor::{ConnectError, Link, Supervisor};
+//!
+//! # struct Tv;
+//! # impl Tv {
+//! #     async fn connect(_: &str) -> Result<Self, std::io::Error> { Ok(Self) }
+//! #     async fn next_state(&mut self) -> Result<bool, std::io::Error> { Ok(true) }
+//! #     async fn read_state(&mut self) {}
+//! #     async fn close(self) {}
+//! # }
+//! async fn connection(link: Link) -> Result<(), ConnectError> {
+//!     let unreachable = |error: std::io::Error| ConnectError::Unreachable(error.to_string());
+//!     let mut tv = Tv::connect("192.168.1.20").await.map_err(unreachable)?;
+//!     link.connected().await;
+//!     loop {
+//!         tokio::select! {
+//!             // No Remote uses the device anymore.
+//!             () = link.released() => {
+//!                 tv.close().await;
+//!                 return Ok(());
+//!             }
+//!             // A Remote woke up: what it shows may be old.
+//!             () = link.woken() => tv.read_state().await,
+//!             state = tv.next_state() => {
+//!                 let _on = state.map_err(unreachable)?;
+//!                 // Update the entities of the device.
+//!             }
+//!         }
+//!     }
+//! }
+//!
+//! # async fn example(handle: ucr_integration::IntegrationHandle) -> Result<(), ucr_integration::Error> {
+//! let tv = handle.add_device("tv").await?;
+//! Supervisor::new(&tv).run(connection);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # What Remotes see
+//!
+//! - The device is [connected](DeviceConnection::Connected) from [`Link::connected`] on.
+//! - It is [unreachable](DeviceConnection::Unreachable), and its entities unavailable, after
+//!   an attempt failed and while the supervisor waits for the next one.
+//! - It is [disconnected](DeviceConnection::Disconnected) after the function closed a
+//!   connection because no Remote uses the device. The entities keep their state.
+//! - An attempt that runs changes nothing. The supervisor never reports
+//!   [`Connecting`](DeviceConnection::Connecting), which would show the entities as
+//!   unavailable each time a Remote wakes up.
+//!
+//! # When it tries again
+//!
+//! The first attempt is made at once, as is the one after a connection that was up for a
+//! while. Each further attempt waits: half a second, then twice as long as before, up to 30
+//! seconds. When a Remote starts to use the device (it wakes up, for example), or with
+//! [`SupervisorHandle::retry`], the next attempt is made at once and the delays start over.
+//!
+//! After [`ConnectError::Unauthorized`] the supervisor does not try again by itself, only at
+//! such a wake or `retry`.
+
+use std::collections::hash_map::RandomState;
+use std::future::Future;
+use std::hash::{BuildHasher, Hasher};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use tokio::sync::{Notify, watch};
+use tokio::task::JoinHandle;
+use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
+use tracing::{debug, error, info, warn};
+
+use crate::device::Use;
+use crate::{DeviceConnection, DeviceHandle, Wanted};
+
+const INITIAL_DELAY: Duration = Duration::from_millis(500);
+const MAX_DELAY: Duration = Duration::from_secs(30);
+/// How long a connection is up before the delays start over.
+const STABLE_AFTER: Duration = Duration::from_secs(30);
+/// How long the connect function has to return after it was released.
+const RELEASE_GRACE: Duration = Duration::from_secs(5);
+/// The largest part by which a delay is shortened at random.
+const JITTER: f64 = 0.2;
+
+/// Why a connection to a device is over, or was not made.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum ConnectError {
+    /// The device cannot be reached, or the connection to it was lost. The supervisor tries
+    /// again.
+    #[error("the device cannot be reached: {0}")]
+    Unreachable(String),
+    /// The device refused the credentials of the driver. The supervisor does not try again
+    /// by itself.
+    #[error("the device refused the credentials: {0}")]
+    Unauthorized(String),
+}
+
+/// Keeps a device connected while a Remote uses it. See the [module](self).
+#[derive(Debug)]
+pub struct Supervisor {
+    device: DeviceHandle,
+    initial_delay: Duration,
+    max_delay: Duration,
+    stable_after: Duration,
+    release_grace: Duration,
+}
+
+impl Supervisor {
+    /// A supervisor for the device, with the delays of the [module](self).
+    pub fn new(device: &DeviceHandle) -> Self {
+        Self {
+            device: device.clone(),
+            initial_delay: INITIAL_DELAY,
+            max_delay: MAX_DELAY,
+            stable_after: STABLE_AFTER,
+            release_grace: RELEASE_GRACE,
+        }
+    }
+
+    /// The delay before the second attempt, and the longest delay between attempts. The
+    /// default is half a second and 30 seconds.
+    pub fn backoff(mut self, initial: Duration, max: Duration) -> Self {
+        self.initial_delay = initial;
+        self.max_delay = max.max(initial);
+        self
+    }
+
+    /// How long a connection has to be up for the delays to start over when it ends. The
+    /// default is 30 seconds. It keeps a device that drops each connection after a moment
+    /// from being tried without a pause.
+    pub fn stable_after(mut self, uptime: Duration) -> Self {
+        self.stable_after = uptime;
+        self
+    }
+
+    /// How long the connect function has to return after [`Link::released`], before it is
+    /// ended. The default is five seconds.
+    pub fn release_grace(mut self, grace: Duration) -> Self {
+        self.release_grace = grace;
+        self
+    }
+
+    /// Starts to supervise the device, in a task of its own.
+    ///
+    /// `connect` is called for each attempt. It connects to the device, calls
+    /// [`Link::connected`], and returns when the connection is over: with `Ok` if it closed
+    /// the connection or the device did, with an error if the device cannot be reached or
+    /// refused the credentials. A function that panics counts as a failed attempt.
+    ///
+    /// The supervisor ends when the device is removed or the driver stops. Dropping the
+    /// returned handle does not end it.
+    ///
+    /// # Panics
+    ///
+    /// Outside of a Tokio runtime.
+    pub fn run<F, Fut>(self, connect: F) -> SupervisorHandle
+    where
+        F: FnMut(Link) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<(), ConnectError>> + Send + 'static,
+    {
+        let retry = Arc::new(Notify::new());
+        let handle = SupervisorHandle {
+            retry: retry.clone(),
+        };
+        tokio::spawn(self.supervise(connect, retry));
+        handle
+    }
+
+    async fn supervise<F, Fut>(self, mut connect: F, retry: Arc<Notify>)
+    where
+        F: FnMut(Link) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<(), ConnectError>> + Send + 'static,
+    {
+        let id = self.device.id().to_owned();
+        let mut wanted = self.device.wanted();
+        // The attempts in a row that did not lead to a stable connection.
+        let mut failed = 0_u32;
+        'supervise: loop {
+            if wanted.wait_for(true).await.is_err() {
+                break;
+            }
+            // The wakes so far led to this attempt.
+            wanted.catch_up();
+            let link = Link::new(self.device.clone(), wanted.clone());
+            let released = link.released.clone();
+            let up = link.up.clone();
+            let mut attempt = Attempt(tokio::spawn(connect(link)));
+            let result = tokio::select! {
+                result = &mut attempt.0 => Some(result),
+                // No Remote uses the device anymore, or the device is gone.
+                _ = wanted.wait_for(false) => None,
+            };
+            let result = match result {
+                Some(result) if wanted.get() => result,
+                ended => {
+                    if ended.is_none() {
+                        released.cancel();
+                        let returned = tokio::time::timeout(self.release_grace, &mut attempt.0);
+                        if returned.await.is_err() {
+                            warn!(
+                                device = id,
+                                "the connect function did not return after its release"
+                            );
+                        }
+                    }
+                    drop(attempt);
+                    if up.get().is_some() {
+                        let disconnected = DeviceConnection::Disconnected;
+                        let _ = self.device.set_connection(disconnected).await;
+                        failed = 0;
+                    }
+                    continue;
+                }
+            };
+
+            let unauthorized = match result {
+                Ok(Ok(())) => {
+                    debug!(device = id, "the connection to the device ended");
+                    false
+                }
+                Ok(Err(ConnectError::Unreachable(reason))) => {
+                    info!(device = id, reason, "the device cannot be reached");
+                    false
+                }
+                Ok(Err(ConnectError::Unauthorized(reason))) => {
+                    warn!(device = id, reason, "the device refused the credentials");
+                    true
+                }
+                Err(panic) => {
+                    error!(device = id, %panic, "the connect function failed");
+                    false
+                }
+            };
+            let stable = up.get().is_some_and(|up| up.elapsed() >= self.stable_after);
+            failed = if stable { 0 } else { failed + 1 };
+            let delay = match (unauthorized, failed) {
+                (true, _) => None,
+                (false, 0) => continue,
+                (false, failed) => {
+                    Some(delay(failed, self.initial_delay, self.max_delay, jitter()))
+                }
+            };
+            if self
+                .device
+                .set_connection(DeviceConnection::Unreachable)
+                .await
+                .is_err()
+            {
+                break;
+            }
+            let wait = async {
+                match delay {
+                    Some(delay) => tokio::time::sleep(delay).await,
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                () = wait => {}
+                () = retry.notified() => failed = 0,
+                woken = wanted.woken() => match woken {
+                    Ok(()) => failed = 0,
+                    Err(_) => break 'supervise,
+                },
+            }
+        }
+        debug!(device = id, "the supervisor of the device ended");
+    }
+}
+
+/// A connect function that runs. Ended when dropped.
+struct Attempt(JoinHandle<Result<(), ConnectError>>);
+
+impl Drop for Attempt {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// The delay before the attempt that follows `failed` attempts in a row: the initial delay,
+/// doubled per further attempt, at most the maximum, shortened by up to a fifth. `jitter` is
+/// in `0.0..=1.0`.
+fn delay(failed: u32, initial: Duration, max: Duration, jitter: f64) -> Duration {
+    let doubled = 2_f64.powi(failed.saturating_sub(1).min(32).cast_signed());
+    let delay = (initial.as_secs_f64() * doubled).min(max.as_secs_f64());
+    Duration::from_secs_f64(delay * (1.0 - jitter.clamp(0.0, 1.0) * JITTER))
+}
+
+/// A random number in `0.0..1.0`. The standard library seeds each `RandomState` anew.
+fn jitter() -> f64 {
+    let random = RandomState::new().build_hasher().finish();
+    // The upper 53 bits: what a float holds exactly.
+    (random >> 11) as f64 / (1_u64 << 53) as f64
+}
+
+/// What a running [`Supervisor`] can be asked. Cheap to clone.
+#[derive(Debug, Clone)]
+pub struct SupervisorHandle {
+    retry: Arc<Notify>,
+}
+
+impl SupervisorHandle {
+    /// Makes the next attempt at once and starts the delays over. For a driver that has
+    /// reason to believe that the device is back, or that got new credentials. It does
+    /// nothing while an attempt runs or the device is connected.
+    pub fn retry(&self) {
+        self.retry.notify_waiters();
+    }
+}
+
+/// What the connect function of a [`Supervisor`] gets for one connection.
+#[derive(Debug)]
+pub struct Link {
+    device: DeviceHandle,
+    wanted: watch::Receiver<Use>,
+    /// The wakes the function knows about.
+    wakes: AtomicU64,
+    released: CancellationToken,
+    /// Since when the connection is up, as the function reported.
+    up: Arc<OnceLock<Instant>>,
+}
+
+impl Link {
+    fn new(device: DeviceHandle, wanted: Wanted) -> Self {
+        let (wanted, seen) = wanted.into_parts();
+        Self {
+            device,
+            wanted,
+            wakes: AtomicU64::new(seen.wakes),
+            released: CancellationToken::new(),
+            up: Arc::default(),
+        }
+    }
+
+    /// The device.
+    pub fn device(&self) -> &DeviceHandle {
+        &self.device
+    }
+
+    /// Tells that the connection to the device is up: the device is
+    /// [connected](DeviceConnection::Connected) from now on.
+    pub async fn connected(&self) {
+        let _ = self.up.set(Instant::now());
+        // An error means that the driver stops, and the function is released.
+        let _ = self
+            .device
+            .set_connection(DeviceConnection::Connected)
+            .await;
+    }
+
+    /// Waits until the connection is not needed anymore: no Remote uses the device, the
+    /// device was removed, or the driver stops. The function should then close the
+    /// connection and return. It is ended if it takes longer than the
+    /// [grace](Supervisor::release_grace).
+    pub async fn released(&self) {
+        self.released.cancelled().await;
+    }
+
+    /// Waits until a Remote starts to use the device: it woke up from standby, connected,
+    /// or subscribed to the first entity of the device. What that Remote shows may be old,
+    /// so it is the moment to read the state of the device again.
+    ///
+    /// The wake that led to this connection does not count.
+    pub async fn woken(&self) {
+        let seen = self.wakes.load(Ordering::Relaxed);
+        let mut wanted = self.wanted.clone();
+        let woken = wanted.wait_for(|device| device.wakes != seen).await;
+        match woken.map(|device| device.wakes) {
+            Ok(wakes) => self.wakes.store(wakes, Ordering::Relaxed),
+            // The device is gone: the release follows.
+            Err(_) => std::future::pending().await,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const INITIAL: Duration = Duration::from_millis(500);
+    const MAX: Duration = Duration::from_secs(30);
+
+    #[test]
+    fn the_delay_doubles_up_to_the_maximum() {
+        let delays: Vec<_> = (1..=8)
+            .map(|failed| delay(failed, INITIAL, MAX, 0.0).as_millis())
+            .collect();
+        assert_eq!(delays, [500, 1000, 2000, 4000, 8000, 16000, 30000, 30000]);
+        assert_eq!(delay(u32::MAX, INITIAL, MAX, 0.0), MAX);
+    }
+
+    #[test]
+    fn the_delay_is_shortened_by_up_to_a_fifth() {
+        assert_eq!(delay(1, INITIAL, MAX, 0.5), Duration::from_millis(450));
+        assert_eq!(delay(1, INITIAL, MAX, 1.0), Duration::from_millis(400));
+        assert_eq!(delay(1, INITIAL, MAX, 7.0), Duration::from_millis(400));
+        assert_eq!(delay(9, INITIAL, MAX, 1.0), Duration::from_secs(24));
+    }
+
+    #[test]
+    fn the_jitter_is_a_fraction_that_varies() {
+        let values: Vec<_> = (0..16).map(|_| jitter()).collect();
+        assert!(values.iter().all(|value| (0.0..1.0).contains(value)));
+        assert!(values.iter().any(|value| *value != values[0]));
+    }
+}

@@ -11,7 +11,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::{CancellationToken, DropGuard};
 
-use crate::device::DeviceHandle;
+use crate::device::{DeviceHandle, Use};
 use crate::discovery::{Discovery, MdnsProvider};
 use crate::engine::core::{Core, Input};
 use crate::engine::{self, COMMAND_QUEUE, Command};
@@ -698,7 +698,7 @@ impl IntegrationHandle {
     /// the driver is not running anymore.
     pub async fn add_device(&self, id: impl Into<String>) -> Result<DeviceHandle, Error> {
         let id = id.into();
-        let (wanted, wanted_rx) = watch::channel(false);
+        let (wanted, wanted_rx) = watch::channel(Use::default());
         let (reply, result) = oneshot::channel();
         let add = Command::AddDevice {
             id: id.clone(),

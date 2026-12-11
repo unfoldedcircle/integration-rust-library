@@ -34,9 +34,9 @@ stream of Remote session events. They belong to the work on the reported issues.
 ### The wake signal is a count in the engine
 
 The core remembers per Remote the devices it uses (`Session::using`). `refresh_wanted`
-compares: a device a Remote uses now and did not use before counts as a wake of that device
-(`DeviceRecord::wakes`). The effect `Wanted` carries the value and the count, and the watch
-channel carries both. A count cannot be merged away the way a value can: whoever looks later
+compares: a device a Remote uses now and did not use before is a wake of that device, which
+the core reports with the effect `Woken`. The engine counts the wakes in the watch channel,
+next to the value. A count cannot be merged away the way a value can: whoever looks later
 sees that it changed.
 
 A wake is therefore: `exit_standby`, `connect` after `disconnect`, a new connection that
@@ -110,6 +110,7 @@ up to 20 %, and the count of attempts starts over after a connection was up for 
 first attempt and the one after such a stable connection have no delay. The random part comes
 from `std::collections::hash_map::RandomState`, which is seeded per instance by the standard
 library; `ucr-ws-client` uses `fastrand`, which would be a new dependency here for one number.
+The stable time is measured from `Link::connected`.
 
 A wake and `SupervisorHandle::retry` end a wait and start the count over. `retry` only acts
 on a supervisor that waits (for a delay or after refused credentials).
@@ -138,7 +139,7 @@ is too few to lock an account.
 - [The first subscription to a device counts as a wake, also in the middle of a session] →
   Accepted: the supervisor acts on a wake only while it waits.
 - [`Wanted::changed` behaves differently for the first call] → It is the behaviour its rustdoc
-  describes. Noted in the changelog.
+  describes, and nothing is released yet.
 
 ## Migration Plan
 

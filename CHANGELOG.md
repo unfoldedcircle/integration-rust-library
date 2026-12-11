@@ -72,6 +72,12 @@ _Changes in the next release_
   `Discovery::find` or continuously with `Discovery::browse`. Who discovers is an `MdnsProvider`: `AvahiBrowse` uses
   the avahi daemon of the machine through the `avahi-browse` tool and is tried first, `InProcessMdns` (feature
   `mdns`) is used where that does not work, and `IntegrationBuilder::mdns_discovery` sets another one.
+- `ucr_integration::supervisor`: a `Supervisor` keeps a device connected while a Remote uses it. The driver writes
+  one function per connection, which gets a `Link`; the supervisor reports the connection of the device, tries again
+  with a growing delay while the device cannot be reached, at once when a Remote wakes up or with
+  `SupervisorHandle::retry`, and stops trying after refused credentials (`ConnectError::Unauthorized`). It does not
+  report `Connecting`, so the entities do not turn unavailable for a moment each time a Remote wakes up.
+- `Wanted::woken` tells each time a Remote starts to use a device, also while the device is wanted already.
 - `ucr-integration-testing`: `RemoteSimulator`, a simulated Remote for testing a driver without a device.
   `RemoteSimulatorBuilder::api_version` sets the API version it reports.
   `voice_begin`, `voice_data` and `voice_end` send the binary frames of a voice command.

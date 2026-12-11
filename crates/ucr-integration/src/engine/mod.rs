@@ -17,6 +17,7 @@ use tracing::warn;
 
 use self::core::{ConnId, Core, Dispatch, Effect, Input};
 use crate::Error;
+use crate::device::Use;
 use crate::discovery::Discovery;
 use crate::entity::CommandError;
 use crate::entity::worker::Job;
@@ -57,7 +58,7 @@ pub(crate) enum Command {
     /// The driver adds a device. `wanted` receives whether a Remote uses it.
     AddDevice {
         id: String,
-        wanted: watch::Sender<bool>,
+        wanted: watch::Sender<Use>,
         reply: oneshot::Sender<Result<(), Error>>,
     },
     /// The driver removes a device with its entities.
@@ -190,7 +191,7 @@ pub(crate) async fn run(
     let mut links = Links::default();
     let mut workers = Workers::default();
     // Where the driver reads whether a device is wanted, by device id.
-    let mut wanted: HashMap<String, watch::Sender<bool>> = HashMap::new();
+    let mut wanted: HashMap<String, watch::Sender<Use>> = HashMap::new();
     // The voice handlers of the voice assistants, by entity id, and the running sessions.
     let mut voice_handlers: HashMap<String, ErasedVoiceHandler> = HashMap::new();
     let mut voice_sessions: HashMap<u64, VoiceLink> = HashMap::new();
@@ -339,7 +340,12 @@ pub(crate) async fn run(
                     wanted: value,
                 } => {
                     if let Some(sender) = wanted.get(&device) {
-                        sender.send_replace(value);
+                        sender.send_modify(|device| device.wanted = value);
+                    }
+                }
+                Effect::Woken { device } => {
+                    if let Some(sender) = wanted.get(&device) {
+                        sender.send_modify(|device| device.wakes += 1);
                     }
                 }
                 Effect::Browse {

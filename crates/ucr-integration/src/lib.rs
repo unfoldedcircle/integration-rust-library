@@ -23,6 +23,7 @@ mod metadata;
 mod protocol;
 pub mod setup;
 mod state;
+pub mod supervisor;
 mod text;
 #[cfg(feature = "tls")]
 mod tls;

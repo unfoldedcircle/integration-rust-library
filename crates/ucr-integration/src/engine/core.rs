@@ -122,6 +122,8 @@ pub(crate) enum Effect {
     Dispatch(Dispatch),
     /// Tell the driver whether a device is wanted.
     Wanted { device: String, wanted: bool },
+    /// Tell the driver that a Remote started to use a device.
+    Woken { device: String },
     /// Start the setup flow for a setup.
     StartSetup { setup: u64, request: SetupRequest },
     /// Give the setup flow the answer of the user.
@@ -252,6 +254,8 @@ struct Session {
     /// Entities that were added, redefined or removed while the Remote was in standby, with
     /// their type.
     missed_definitions: BTreeMap<String, String>,
+    /// The devices the Remote uses, as of the last look.
+    using: BTreeSet<String>,
 }
 
 impl Session {
@@ -267,6 +271,7 @@ impl Session {
             subscriptions: Subscriptions::default(),
             missed_changes: BTreeSet::new(),
             missed_definitions: BTreeMap::new(),
+            using: BTreeSet::new(),
         }
     }
 
@@ -414,6 +419,9 @@ impl Core {
         };
         for entity in &device.entities {
             self.remove_entity(entity, &mut effects);
+        }
+        for session in self.sessions.values_mut() {
+            session.using.remove(id);
         }
         self.aggregate_device_state(&mut effects);
         (device.entities.into_iter().collect(), effects)
@@ -1060,18 +1068,31 @@ impl Core {
         self.announce(id, &record.def.entity_type, effects);
     }
 
-    /// Tells the driver for which devices it changed whether a Remote uses them.
+    /// Tells the driver for which devices it changed whether a Remote uses them, and which
+    /// devices a Remote started to use.
     fn refresh_wanted(&mut self, effects: &mut Vec<Effect>) {
         for (id, device) in &mut self.devices {
-            let uses = |session: &Session| {
+            let mut wanted = false;
+            let mut woken = false;
+            for session in self.sessions.values_mut() {
                 let mut entities = device.entities.iter();
-                session.uses_entities() && entities.any(|e| session.subscriptions.contains(e))
-            };
-            let wanted = self.sessions.values().any(uses);
+                let uses =
+                    session.uses_entities() && entities.any(|e| session.subscriptions.contains(e));
+                if !uses {
+                    session.using.remove(id);
+                } else if session.using.insert(id.clone()) {
+                    woken = true;
+                }
+                wanted |= uses;
+            }
             if wanted != device.wanted {
                 device.wanted = wanted;
                 let device = id.clone();
                 effects.push(Effect::Wanted { device, wanted });
+            }
+            if woken {
+                let device = id.clone();
+                effects.push(Effect::Woken { device });
             }
         }
     }
@@ -1511,6 +1532,7 @@ mod tests {
                 Effect::Close { conn, code } => json!({ "close": conn, "code": code }),
                 Effect::StartAuthTimer { conn } => json!({ "auth_timer": conn }),
                 Effect::Wanted { device, wanted } => json!({ "device": device, "wanted": wanted }),
+                Effect::Woken { device } => json!({ "woken": device }),
                 Effect::StartSetup { setup, request } => json!({
                     "start_setup": setup,
                     "reconfigure": request.reconfigure,
@@ -2403,7 +2425,8 @@ mod tests {
             summary(&effects),
             [
                 json!({ "to": 1, "msg": "result", "req_id": 50, "code": 200 }),
-                json!({ "device": "bridge", "wanted": true })
+                json!({ "device": "bridge", "wanted": true }),
+                json!({ "woken": "bridge" })
             ]
         );
         core
@@ -2711,6 +2734,50 @@ mod tests {
         // The connection of the device does not matter.
         core.handle(request(1, 4, "subscribe_events", ids(&["x1"])));
         assert!(wanted(&connection(&mut core, "x", Unreachable)).is_empty());
+    }
+
+    #[test]
+    fn a_device_is_woken_each_time_a_remote_starts_to_use_it() {
+        let mut core = core_with(&[1, 2]);
+        core.add_device("x".into()).unwrap();
+        core.add_device("y".into()).unwrap();
+        add_to(&mut core, "x", Switch::entity("x1", "X1"));
+        add_to(&mut core, "x", Switch::entity("x2", "X2"));
+        add_to(&mut core, "y", Switch::entity("y1", "Y1"));
+        let ids = |ids: &[&str]| Some(json!({ "entity_ids": ids }));
+        let woken = |effects: Vec<Effect>| {
+            let woken = effects.into_iter().filter_map(|e| match e {
+                Effect::Woken { device } => Some(device),
+                _ => None,
+            });
+            woken.collect::<Vec<_>>()
+        };
+
+        assert_eq!(
+            woken(core.handle(request(1, 1, "subscribe_events", ids(&["x1"])))),
+            ["x"]
+        );
+        // A further entity of the device is no wake, a second Remote is one.
+        assert!(woken(core.handle(request(1, 2, "subscribe_events", ids(&["x2"])))).is_empty());
+        assert_eq!(
+            woken(core.handle(request(2, 1, "subscribe_events", ids(&["x1"])))),
+            ["x"]
+        );
+
+        // Standby and back, while the other Remote keeps the device wanted.
+        assert!(woken(core.handle(event(1, "enter_standby"))).is_empty());
+        assert_eq!(woken(core.handle(event(1, "exit_standby"))), ["x"]);
+        assert!(woken(core.handle(event(1, "exit_standby"))).is_empty());
+        assert!(woken(core.handle(event(1, "disconnect"))).is_empty());
+        assert_eq!(woken(core.handle(event(1, "connect"))), ["x"]);
+
+        // A device that is removed and added again starts over.
+        core.remove_device("x");
+        core.add_device("x".into()).unwrap();
+        assert_eq!(
+            woken(add_to(&mut core, "x", Switch::entity("x1", "X1"))),
+            ["x"]
+        );
     }
 
     #[test]
