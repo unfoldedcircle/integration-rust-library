@@ -1,0 +1,35 @@
+{
+  "setup": {
+    "devices": {
+      "address": {
+        "label": "Osoite",
+        "note": "Jätä osoite tyhjäksi, jos haluat etsiä laitteita verkosta.",
+        "search": "Haku",
+        "title": "Asennustila"
+      },
+      "choice": {
+        "label": "Laite",
+        "title": "Valitse laitteesi"
+      },
+      "error": {
+        "none_found": "Laitetta ei löytynyt.",
+        "not_in_list": "Tämä valinta ei ole luettelossa.",
+        "not_stored": "Määritystä ei voitu tallentaa."
+      },
+      "menu": {
+        "action": "Toiminto",
+        "add": "Lisää uusi laite",
+        "configure": "Määritä valittu laite",
+        "devices": "Määritetyt laitteet",
+        "remove": "Poista valittu laite",
+        "reset": "Nollaa määritys ja aloita alusta",
+        "title": "Määritystila"
+      }
+    },
+    "error": {
+      "invalid_value": "Kentän {field} arvo ei kelpaa.",
+      "missing_value": "Kentän {field} arvo puuttuu.",
+      "unexpected": "Asennus epäonnistui odottamatta."
+    }
+  }
+}

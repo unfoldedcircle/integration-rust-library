@@ -786,6 +786,20 @@ mod tests {
                 "{code} has keys that {FALLBACK} lacks: {unknown:?}"
             );
         }
+        // The languages of the Remote and the web configurator, each with every text: an
+        // entry per language and the English one.
+        let languages = [
+            "da_DK", "de_CH", "de_DE", "en_US", "es_ES", "fi_FI", "fr_FR", "hu_HU", "it_IT",
+            "nl_NL", "no_NO", "pl_PL", "pt_PT", "sk_SK", "sv_SE",
+        ];
+        assert_eq!(texts.languages(), languages);
+        let field = Args::new().with("field", "pin");
+        for key in &english {
+            let text = serde_json::to_value(texts.format(key, &field)).unwrap();
+            let entries = text.as_object().unwrap();
+            assert_eq!(entries.len(), languages.len() + 1, "{key}: {text}");
+            assert!(entries.values().all(|entry| entry != key), "{key}: {text}");
+        }
         let unexpected = texts.text("setup.error.unexpected");
         assert_eq!(unexpected.get("en"), Some("The setup failed unexpectedly."));
         let invalid = texts.format(

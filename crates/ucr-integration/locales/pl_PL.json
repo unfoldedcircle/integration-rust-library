@@ -1,0 +1,35 @@
+{
+  "setup": {
+    "devices": {
+      "address": {
+        "label": "Adres",
+        "note": "Pozostaw adres pusty, aby wyszukać urządzenia w sieci.",
+        "search": "Szukaj",
+        "title": "Tryb instalacji"
+      },
+      "choice": {
+        "label": "Urządzenie",
+        "title": "Wybierz swoje urządzenie"
+      },
+      "error": {
+        "none_found": "Nie znaleziono żadnego urządzenia.",
+        "not_in_list": "Tego wyboru nie ma na liście.",
+        "not_stored": "Nie udało się zapisać konfiguracji."
+      },
+      "menu": {
+        "action": "Akcja",
+        "add": "Dodaj nowe urządzenie",
+        "configure": "Skonfiguruj wybrane urządzenie",
+        "devices": "Skonfigurowane urządzenia",
+        "remove": "Usuń wybrane urządzenie",
+        "reset": "Zresetuj konfigurację i skonfiguruj ponownie",
+        "title": "Tryb konfiguracji"
+      }
+    },
+    "error": {
+      "invalid_value": "Wartość pola {field} jest nieprawidłowa.",
+      "missing_value": "Brak wartości pola {field}.",
+      "unexpected": "Konfiguracja nieoczekiwanie się nie powiodła."
+    }
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "setup": {
+    "devices": {
+      "address": {
+        "label": "Adresa",
+        "note": "Ak chcete vyhľadať zariadenia v sieti, nechajte adresu prázdnu.",
+        "search": "Hľadať",
+        "title": "Režim inštalácie"
+      },
+      "choice": {
+        "label": "Zariadenie",
+        "title": "Vyberte svoje zariadenie"
+      },
+      "error": {
+        "none_found": "Nenašlo sa žiadne zariadenie.",
+        "not_in_list": "Táto voľba nie je v zozname.",
+        "not_stored": "Nastavenie sa nepodarilo uložiť."
+      },
+      "menu": {
+        "action": "Akcia",
+        "add": "Pridať nové zariadenie",
+        "configure": "Nastaviť vybrané zariadenie",
+        "devices": "Nastavené zariadenia",
+        "remove": "Odstrániť vybrané zariadenie",
+        "reset": "Obnoviť nastavenie a nastaviť znova",
+        "title": "Režim nastavenia"
+      }
+    },
+    "error": {
+      "invalid_value": "Hodnota poľa {field} nie je platná.",
+      "missing_value": "Hodnota poľa {field} chýba.",
+      "unexpected": "Nastavenie neočakávane zlyhalo."
+    }
+  }
+}

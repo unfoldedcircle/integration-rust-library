@@ -87,7 +87,10 @@ _Changes in the next release_
   is added with a file; `Catalog::library` has the texts of the library itself, and `Catalog::over` lets a driver
   change single ones.
 - The messages the library adds to a setup (a missing or invalid value, a flow that failed unexpectedly) come from
-  its catalog, in English, German and French so far.
+  its catalog.
+- The catalog of the library has the 15 languages of the Remote and the web configurator: Danish, Dutch, English,
+  Finnish, French, German, Swiss German, Hungarian, Italian, Norwegian, Polish, Portuguese, Slovak, Spanish and
+  Swedish.
 - `ucr_integration::config`: `DeviceStore` keeps the list of configured devices (`DeviceConfig`) in a file, and
   `DeviceStore::changes` tells the running driver which devices were added, changed and removed, starting with the
   stored ones.

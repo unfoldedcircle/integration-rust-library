@@ -1,0 +1,35 @@
+{
+  "setup": {
+    "devices": {
+      "address": {
+        "label": "Adrässe",
+        "note": "Adrässe läär la, um nach Grät im Netzwerk z sueche.",
+        "search": "Sueche",
+        "title": "Setup-Modus"
+      },
+      "choice": {
+        "label": "Grät",
+        "title": "Wähl dis Grät us"
+      },
+      "error": {
+        "none_found": "Es isch kes Grät gfunde worde.",
+        "not_in_list": "Die Uswahl isch nid i dr Lischte.",
+        "not_stored": "D Konfiguration het nid chönne gspicheret wärde."
+      },
+      "menu": {
+        "action": "Aktion",
+        "add": "Nöis Grät hinzuefüege",
+        "configure": "Usgwählts Grät konfiguriere",
+        "devices": "Konfigurierti Grät",
+        "remove": "Usgwählts Grät entferne",
+        "reset": "Konfiguration zrüggsetze und nöi yrichte",
+        "title": "Konfigurationsmodus"
+      }
+    },
+    "error": {
+      "invalid_value": "Dr Wärt vo {field} isch ungültig.",
+      "missing_value": "Dr Wärt vo {field} fählt.",
+      "unexpected": "Ds Setup isch unerwartet fählgschlage."
+    }
+  }
+}

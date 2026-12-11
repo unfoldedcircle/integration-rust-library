@@ -1,0 +1,35 @@
+{
+  "setup": {
+    "devices": {
+      "address": {
+        "label": "Adres",
+        "note": "Laat het adres leeg om naar apparaten in het netwerk te zoeken.",
+        "search": "Zoeken",
+        "title": "Installatiemodus"
+      },
+      "choice": {
+        "label": "Apparaat",
+        "title": "Selecteer je apparaat"
+      },
+      "error": {
+        "none_found": "Er is geen apparaat gevonden.",
+        "not_in_list": "Deze keuze staat niet in de lijst.",
+        "not_stored": "De configuratie kon niet worden opgeslagen."
+      },
+      "menu": {
+        "action": "Actie",
+        "add": "Een nieuw apparaat toevoegen",
+        "configure": "Het geselecteerde apparaat configureren",
+        "devices": "Geconfigureerde apparaten",
+        "remove": "Het geselecteerde apparaat verwijderen",
+        "reset": "De configuratie opnieuw instellen en opnieuw beginnen",
+        "title": "Configuratiemodus"
+      }
+    },
+    "error": {
+      "invalid_value": "De waarde van {field} is niet geldig.",
+      "missing_value": "De waarde van {field} ontbreekt.",
+      "unexpected": "De installatie is onverwacht mislukt."
+    }
+  }
+}
