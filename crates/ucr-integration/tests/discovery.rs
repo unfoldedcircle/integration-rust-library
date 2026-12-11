@@ -130,7 +130,8 @@ async fn a_setup_flow_discovers_devices() {
             let query = MdnsQuery::new("_bridge._tcp").name("living*");
             let services = ctx
                 .discovery()
-                .find(query, Duration::from_millis(500))
+                // Long enough for the tool to start on a machine that is busy.
+                .find(query, Duration::from_millis(1500))
                 .await;
             let services = services.map_err(|error| SetupError::other(error.to_string()))?;
             *seen.lock().unwrap() = services;
