@@ -67,6 +67,10 @@ name = "devices"
 required-features = ["logging"]
 
 [[example]]
+name = "media_browse"
+required-features = ["logging"]
+
+[[example]]
 name = "setup"
 required-features = ["logging"]
 
