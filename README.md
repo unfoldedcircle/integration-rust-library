@@ -10,14 +10,15 @@ driver, sets it up, subscribes to its entities and sends them commands. The libr
 ⚠️ The library is under development and not ready for use yet. What exists so far:
 
 - `ucr-integration`: the WebSocket server, authentication, driver metadata and device state; entities with typed
-  commands and state updates (switch, button, and every other entity type in an untyped form); devices that group
+  commands and state updates (button, climate, cover, light, number, select, sensor, switch and voice assistant; every
+  other entity type in an untyped form); devices that group
   entities, with their connection state and a signal for when a Remote uses them; setup flows written as one
   asynchronous function, with typed pages; voice assistants with the audio of the Remote's microphone as a sequence of
   chunks; message tracing; settings from the environment variables of the Remote, a configuration store, mDNS
   advertisement, and log output with priorities for the systemd journal.
 - `ucr-integration-testing`: a simulated Remote for testing a driver without a device.
 
-The remaining typed entities and media browsing follow.
+Typed media players with media browsing, remotes and IR emitters follow.
 
 ## Example
 
