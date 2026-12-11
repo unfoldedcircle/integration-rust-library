@@ -165,6 +165,12 @@ impl LogHandle {
 /// no timestamp, since the journal records both. Otherwise a line has the time and the level,
 /// in colour if the output is a terminal.
 ///
+/// With the feature `journald`, records are sent to the journal over its socket instead of
+/// as lines, when the output of the process is the stream systemd connected to the journal
+/// and the journal can be reached. A record then keeps its fields, which `journalctl` can
+/// filter by (with the prefix `F_`), and a message of several lines stays one entry. The
+/// priorities are the same. Where the journal cannot be reached, the lines are written.
+///
 /// Call it once, at the start of `main`.
 ///
 /// # Panics
@@ -185,7 +191,15 @@ pub fn init() -> LogHandle {
 ///
 /// If the process has a log output already.
 pub fn init_with_level(level: Level) -> LogHandle {
-    let journal = std::env::var_os(JOURNAL_VARIABLE).is_some_and(|value| !value.is_empty());
+    let journal_stream = std::env::var(JOURNAL_VARIABLE).ok();
+    let journal_stream = journal_stream.filter(|stream| !stream.is_empty());
+    #[cfg(feature = "journald")]
+    if let Some(journal) = journal_stream.as_deref().and_then(journald::layer) {
+        let (filter, handle) = reload::Layer::new(level.filter());
+        Registry::default().with(filter).with(journal).init();
+        return LogHandle { filter: handle };
+    }
+    let journal = journal_stream.is_some();
     let colours = !journal && std::io::stdout().is_terminal();
     let (subscriber, handle) = subscriber(level, journal, colours, std::io::stdout);
     // Also takes the records of the `log` facade.
@@ -214,6 +228,62 @@ where
     };
     let subscriber = Registry::default().with(filter).with(lines);
     (subscriber, LogHandle { filter: handle })
+}
+
+/// Records sent to the journal over its socket.
+#[cfg(feature = "journald")]
+mod journald {
+    use tracing_journald::{Layer, Priority, PriorityMappings};
+
+    /// The output to the journal, if `stream`, the value of `JOURNAL_STREAM`, says that the
+    /// output of this process goes there, and the journal answers.
+    pub(super) fn layer(stream: &str) -> Option<Layer> {
+        if !is_output_of_process(stream) {
+            return None;
+        }
+        // An error means that the socket of the journal cannot be reached.
+        let layer = tracing_journald::layer().ok()?;
+        // The priorities of the lines with a prefix: info is not a notice.
+        Some(layer.with_priority_mappings(PriorityMappings {
+            error: Priority::Error,
+            warn: Priority::Warning,
+            info: Priority::Informational,
+            debug: Priority::Debug,
+            trace: Priority::Debug,
+        }))
+    }
+
+    /// The device and the inode of a stream, as systemd writes them: `8:12345`.
+    pub(super) fn device_and_inode(stream: &str) -> Option<(u64, u64)> {
+        let (device, inode) = stream.split_once(':')?;
+        Some((device.parse().ok()?, inode.parse().ok()?))
+    }
+
+    /// Whether the standard output or the standard error of the process is the stream.
+    /// systemd leaves the variable to the processes a service starts, whose output may go
+    /// elsewhere.
+    #[cfg(unix)]
+    fn is_output_of_process(stream: &str) -> bool {
+        use std::fs::File;
+        use std::os::fd::{AsFd, BorrowedFd};
+        use std::os::unix::fs::MetadataExt;
+
+        let Some(stream) = device_and_inode(stream) else {
+            return false;
+        };
+        let is_stream = |output: BorrowedFd<'_>| {
+            // A copy of the descriptor, closed again with the file.
+            let output = output.try_clone_to_owned().map(File::from);
+            let metadata = output.and_then(|output| output.metadata());
+            metadata.is_ok_and(|metadata| (metadata.dev(), metadata.ino()) == stream)
+        };
+        is_stream(std::io::stdout().as_fd()) || is_stream(std::io::stderr().as_fd())
+    }
+
+    #[cfg(not(unix))]
+    fn is_output_of_process(_stream: &str) -> bool {
+        false
+    }
 }
 
 /// Writes a line as systemd expects it on the output of a service: with the priority of the
@@ -411,5 +481,17 @@ mod tests {
             assert_eq!(error.kind(), SetupErrorKind::InvalidInput);
             assert!(error.to_string().contains("log_level"), "{error}");
         });
+    }
+
+    #[cfg(feature = "journald")]
+    #[test]
+    fn the_journal_is_only_used_for_the_stream_of_the_process() {
+        assert_eq!(journald::device_and_inode("8:12345"), Some((8, 12345)));
+        for value in ["", "8", "8:", ":5", "a:b", "8:12345:1", "-1:5"] {
+            assert_eq!(journald::device_and_inode(value), None, "{value}");
+        }
+        // A stream that is not an output of this process, and a value that names none.
+        assert!(journald::layer("0:0").is_none());
+        assert!(journald::layer("journal").is_none());
     }
 }

@@ -18,8 +18,8 @@ driver, sets it up, subscribes to its entities and sends them commands. The libr
   assistants with the audio of the Remote's microphone as a sequence of chunks; message tracing; texts in every language
   from catalogs of translations, one JSON document per language with ICU MessageFormat values; settings from the
   environment variables of the Remote, a configuration store, mDNS advertisement, and log output with priorities for the
-  systemd journal. Secure WebSocket (`wss`) with the optional feature `tls`. Discovery of devices with mDNS, through the
-  avahi daemon of the machine or in the process.
+  systemd journal, or structured records in it with the optional feature `journald`. Secure WebSocket (`wss`) with the
+  optional feature `tls`. Discovery of devices with mDNS, through the avahi daemon of the machine or in the process.
 - `ucr-integration-testing`: a simulated Remote for testing a driver without a device.
 
 ## Example
