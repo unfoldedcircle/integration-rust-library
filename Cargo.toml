@@ -5,7 +5,7 @@ members = ["crates/ucr-integration", "crates/ucr-integration-testing"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.92"
 authors = ["Markus Zehnder <markus.z@unfoldedcircle.com>"]
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/unfoldedcircle/integration-rust-library"
@@ -17,6 +17,7 @@ unsafe_code = "forbid"
 
 [workspace.dependencies]
 bytes = "1"
+formatjs_icu_messageformat = "0.3.4"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 mdns-sd = "0.22"
 prost = "0.14"

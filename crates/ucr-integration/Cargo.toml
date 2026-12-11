@@ -22,6 +22,7 @@ tls = ["dep:rustls", "dep:tokio-rustls"]
 
 [dependencies]
 bytes = { workspace = true }
+formatjs_icu_messageformat = { workspace = true }
 futures-util = { workspace = true }
 mdns-sd = { workspace = true, optional = true }
 prost = { workspace = true }

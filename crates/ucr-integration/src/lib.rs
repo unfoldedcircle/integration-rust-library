@@ -13,6 +13,7 @@ mod engine;
 pub mod entity;
 mod env;
 mod error;
+pub mod i18n;
 mod integration;
 #[cfg(feature = "logging")]
 pub mod logging;

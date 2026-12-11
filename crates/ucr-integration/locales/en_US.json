@@ -1,0 +1,9 @@
+{
+  "setup": {
+    "error": {
+      "invalid_value": "The value of {field} is not valid.",
+      "missing_value": "The value of {field} is missing.",
+      "unexpected": "The setup failed unexpectedly."
+    }
+  }
+}
