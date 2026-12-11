@@ -11,11 +11,12 @@ driver, sets it up, subscribes to its entities and sends them commands. The libr
 
 - `ucr-integration`: the WebSocket server, authentication, driver metadata and device state; entities with typed
   commands and state updates (switch, button, and every other entity type in an untyped form); devices that group
-  entities, with their connection state and a signal for when a Remote uses them; message tracing.
+  entities, with their connection state and a signal for when a Remote uses them; setup flows written as one
+  asynchronous function, with typed pages; message tracing.
 - `ucr-integration-testing`: a simulated Remote for testing a driver without a device.
 
-The remaining typed entities, setup flows, voice assistant audio streaming, the configuration store and mDNS
-advertisement follow.
+The remaining typed entities, voice assistant audio streaming, the configuration store, logging for the systemd journal
+and mDNS advertisement follow.
 
 ## Example
 
