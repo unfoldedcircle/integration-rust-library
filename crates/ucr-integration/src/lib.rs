@@ -7,6 +7,7 @@
 
 mod auth;
 mod engine;
+pub mod entity;
 mod error;
 mod integration;
 mod metadata;

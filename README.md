@@ -9,22 +9,45 @@ driver, sets it up, subscribes to its entities and sends them commands. The libr
 
 ⚠️ The library is under development and not ready for use yet. What exists so far:
 
-- `ucr-integration`: the WebSocket server, authentication, driver metadata, device state and message tracing.
+- `ucr-integration`: the WebSocket server, authentication, driver metadata and device state; entities with typed
+  commands and state updates (switch, button, and every other entity type in an untyped form); message tracing.
 - `ucr-integration-testing`: a simulated Remote for testing a driver without a device.
 
-Entities, setup flows, voice assistant audio streaming, the configuration store and mDNS advertisement follow.
+Devices, the remaining typed entities, setup flows, voice assistant audio streaming, the configuration store and mDNS
+advertisement follow.
 
 ## Example
 
 ```rust
+use ucr_integration::entity::{CommandError, EntityHandle, Switch, SwitchCommand, SwitchState};
 use ucr_integration::{DeviceState, DriverMetadata, Error, Integration};
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {
     let metadata = DriverMetadata::from_json(include_str!("../driver.json"))?;
     let integration = Integration::builder(metadata).bind().await?;
-
     let handle = integration.handle();
+
+    // An entity and the code that executes its commands.
+    let lamp = handle
+        .add_entity(
+            Switch::entity("switch.lamp", "Lamp"),
+            |lamp: EntityHandle<Switch>, command: SwitchCommand| async move {
+                let state = match command {
+                    SwitchCommand::On => SwitchState::On,
+                    SwitchCommand::Off => SwitchState::Off,
+                    _ => return Err(CommandError::NotImplemented("only on and off".into())),
+                };
+                // Send the command to the device here.
+                lamp.update(state).await.ok();
+                Ok(())
+            },
+        )
+        .await?;
+
+    // Report what the device says, whenever it says it. The library keeps the state and sends
+    // changes to the Remotes that use the entity.
+    lamp.update(SwitchState::Off).await?;
     handle.set_device_state(DeviceState::Connected).await?;
 
     integration

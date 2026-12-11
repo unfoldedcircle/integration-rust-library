@@ -18,6 +18,12 @@ _Changes in the next release_
   `get_driver_metadata` and `get_driver_version`.
 - The device state of the driver (`DeviceState`), sent to the Remotes when it changes and on request.
 - Message tracing on the log target `ucr_integration::msg` with secrets redacted (`MessageTracing`).
+- Entities (`ucr_integration::entity`): a driver adds, redefines and removes entities at any time with
+  `IntegrationHandle::add_entity` and `EntityHandle`. The library keeps their attributes, sends only changes to the
+  Remotes that subscribed, and sends a Remote what it missed during standby.
+- Entity commands arrive typed at a `CommandHandler`, in order per entity, with a deadline
+  (`IntegrationBuilder::command_timeout`); errors and panics of a handler become error responses (`CommandError`).
+- Entity kinds `Switch` and `Button`, and `Raw` for every other entity type.
 - `ucr-integration-testing`: `RemoteSimulator`, a simulated Remote for testing a driver without a device.
 
 ---
