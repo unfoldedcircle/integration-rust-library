@@ -48,9 +48,8 @@ With that out of the way, here's the process of creating a pull request and maki
 
     - Repeat clippy and test with:
       ```
-        --no-default-features --features rustls-platform-verifier
-        --features rustls-platform-verifier
         --no-default-features
+        --all-features
       ```
     - If clippy is missing, install it with: `rustup component add clippy`.
     - ℹ️ Keep clippy up to date (e.g. with `rustup update`), it's regularly improved with updates.

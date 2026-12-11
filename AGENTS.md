@@ -1,7 +1,7 @@
 # Repository Guidelines for Agents
 
 This document provides project-specific guidance for AI agents and human developers working on the Rust wrapper for the UC Integration API.
-AGENTS.md symlinks to CLAUDE.md; edit CLAUDE.md only.
+CLAUDE.md symlinks to AGENTS.md; edit AGENTS.md only.
 Also read [README.md](README.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Rules & Boundaries
