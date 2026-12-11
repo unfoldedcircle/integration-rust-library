@@ -4,11 +4,13 @@ mod button;
 mod climate;
 mod cover;
 mod handle;
+mod ir_emitter;
 mod light;
 mod media_player;
 mod number;
 mod params;
 mod raw;
+mod remote;
 mod select;
 mod sensor;
 mod switch;
@@ -28,6 +30,7 @@ pub use self::cover::{
 };
 pub use self::handle::{CommandHandler, EntityHandle};
 pub(crate) use self::handle::{add, add_media_player, add_voice_assistant};
+pub use self::ir_emitter::{IrEmitter, IrEmitterCommand, IrEmitterState, IrEmitterUpdate};
 pub use self::light::{Light, LightCommand, LightFeature, LightState, LightUpdate};
 pub use self::media_player::{
     MediaPlayer, MediaPlayerCommand, MediaPlayerDeviceClass, MediaPlayerFeature, MediaPlayerState,
@@ -38,6 +41,7 @@ pub use self::number::{
     NumberUpdate,
 };
 pub use self::raw::{Raw, RawCommand, RawUpdate};
+pub use self::remote::{Remote, RemoteCommand, RemoteFeature, RemoteState, RemoteUpdate};
 pub use self::select::{Select, SelectCommand, SelectState, SelectUpdate};
 pub use self::sensor::{Sensor, SensorDeviceClass, SensorState, SensorUpdate, SensorValue};
 pub use self::switch::{

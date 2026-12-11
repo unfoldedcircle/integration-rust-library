@@ -1,0 +1,385 @@
+//! The remote entity.
+
+use std::str::FromStr;
+use std::time::Duration;
+
+use serde_json::{Map, Value};
+use uc_api::intg::{IntgRemoteCommand, IntgRemoteFeature, IntgRemoteOptionField};
+
+use super::params::Params;
+use super::{CommandError, Entity, EntityKind, STATE, UNAVAILABLE, UNKNOWN, sealed};
+use crate::Text;
+
+/// A device that is controlled with named commands, like the buttons of its remote control:
+/// the commands of an IR device, or of a device whose functions do not fit a media player.
+///
+/// ```
+/// use ucr_integration::entity::{Remote, RemoteFeature, RemoteState};
+///
+/// let projector = Remote::entity("remote.projector", "Projector")
+///     .with_features([RemoteFeature::SendCmd, RemoteFeature::OnOff])
+///     .with_simple_commands(["LENS_MEMORY_1", "LENS_MEMORY_2", "ECO_MODE"])
+///     .with_attributes(RemoteState::Off);
+/// ```
+#[derive(Debug, Clone, Copy)]
+pub struct Remote;
+
+impl Remote {
+    /// Defines a remote entity with the feature [`RemoteFeature::SendCmd`].
+    ///
+    /// `id` identifies the entity in the driver and must not change, because the Remote stores
+    /// it for every entity the user configured.
+    pub fn entity(id: impl Into<String>, name: impl Into<Text>) -> Entity<Remote> {
+        Entity::<Remote>::new(uc_api::EntityType::Remote.as_ref(), id, name)
+            .with_features([RemoteFeature::SendCmd])
+    }
+}
+
+impl Entity<Remote> {
+    /// Sets the features of the entity, replacing the ones set before.
+    #[must_use]
+    pub fn with_features(mut self, features: impl IntoIterator<Item = RemoteFeature>) -> Self {
+        let name = |feature| {
+            let feature = match feature {
+                RemoteFeature::SendCmd => IntgRemoteFeature::SendCmd,
+                RemoteFeature::OnOff => IntgRemoteFeature::OnOff,
+                RemoteFeature::Toggle => IntgRemoteFeature::Toggle,
+            };
+            feature.as_ref().to_owned()
+        };
+        self.def.features = features.into_iter().map(name).collect();
+        self
+    }
+
+    /// Sets the names of the commands the device takes. The user can put them on buttons; the
+    /// handler receives them in [`RemoteCommand::Send`]. A name has up to 20 characters:
+    /// uppercase letters, digits and the characters `/_.:+#*°@%()?-`.
+    #[must_use]
+    pub fn with_simple_commands<S: Into<String>>(
+        self,
+        commands: impl IntoIterator<Item = S>,
+    ) -> Self {
+        let commands: Vec<String> = commands.into_iter().map(Into::into).collect();
+        self.option(IntgRemoteOptionField::SimpleCommands, commands)
+    }
+
+    /// Sets which commands the physical buttons of the Remote send, as the JSON array the
+    /// [entity documentation](https://github.com/unfoldedcircle/core-api/blob/main/doc/entities/entity_remote.md)
+    /// describes. The library does not check it.
+    #[must_use]
+    pub fn with_button_mapping(self, mapping: Value) -> Self {
+        self.option(IntgRemoteOptionField::ButtonMapping, mapping)
+    }
+
+    /// Sets the pages of on-screen buttons for the commands, as the JSON object the
+    /// [entity documentation](https://github.com/unfoldedcircle/core-api/blob/main/doc/entities/entity_remote.md)
+    /// describes. The library does not check it.
+    #[must_use]
+    pub fn with_user_interface(self, user_interface: Value) -> Self {
+        self.option(IntgRemoteOptionField::UserInterface, user_interface)
+    }
+
+    fn option(mut self, option: IntgRemoteOptionField, value: impl Into<Value>) -> Self {
+        self.def
+            .options
+            .insert(option.as_ref().to_owned(), value.into());
+        self
+    }
+}
+
+/// What a remote entity can do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum RemoteFeature {
+    /// It sends commands. Every remote entity has this feature.
+    SendCmd,
+    /// The device has commands to turn it on and off.
+    OnOff,
+    /// The device has a command that toggles its power.
+    Toggle,
+}
+
+/// The state of the device a remote entity controls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum RemoteState {
+    /// The device is on.
+    On,
+    /// The device is off.
+    Off,
+    /// The device cannot be reached. The Remote shows the entity as inactive.
+    Unavailable,
+    /// The state of the device is not known, as for most IR devices.
+    Unknown,
+}
+
+/// A change of the attributes of a remote entity. It has one attribute, its state, so a
+/// [`RemoteState`] can be used wherever an update is expected.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RemoteUpdate {
+    state: Option<RemoteState>,
+}
+
+impl RemoteUpdate {
+    /// An update that changes nothing yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets the state.
+    #[must_use]
+    pub fn state(mut self, state: RemoteState) -> Self {
+        self.state = Some(state);
+        self
+    }
+}
+
+impl From<RemoteState> for RemoteUpdate {
+    fn from(state: RemoteState) -> Self {
+        Self::new().state(state)
+    }
+}
+
+/// A command for a remote entity.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum RemoteCommand {
+    /// Turn the device on.
+    On,
+    /// Turn the device off.
+    Off,
+    /// Toggle the power of the device.
+    Toggle,
+    /// Send one command.
+    #[non_exhaustive]
+    Send {
+        /// The name of the command.
+        command: String,
+        /// How many times to send it; 1 for once.
+        repeat: u32,
+        /// The pause between the repetitions.
+        delay: Duration,
+        /// How long to hold the command before it is released, for a long press.
+        hold: Duration,
+    },
+    /// Send several commands, one after the other.
+    #[non_exhaustive]
+    SendSequence {
+        /// The names of the commands, in order.
+        sequence: Vec<String>,
+        /// How many times to send each command; 1 for once.
+        repeat: u32,
+        /// The pause between the commands.
+        delay: Duration,
+        /// How long to hold each command before it is released.
+        hold: Duration,
+    },
+}
+
+/// The largest repeat count, delay and hold time in milliseconds that are accepted.
+const MAX_REPEAT: i64 = 1000;
+const MAX_MILLIS: i64 = 60_000;
+
+impl sealed::Sealed for Remote {}
+
+impl EntityKind for Remote {
+    type Command = RemoteCommand;
+    type Update = RemoteUpdate;
+
+    fn parse_command(
+        cmd_id: &str,
+        params: Map<String, Value>,
+    ) -> Result<Self::Command, CommandError> {
+        let params = Params::new(params);
+        let millis = |name| -> Result<Duration, CommandError> {
+            let millis: Option<u64> = params.integer(name, 0..=MAX_MILLIS)?;
+            Ok(Duration::from_millis(millis.unwrap_or(0)))
+        };
+        let repeat = || {
+            params
+                .integer("repeat", 1..=MAX_REPEAT)
+                .map(|r| r.unwrap_or(1))
+        };
+        match IntgRemoteCommand::from_str(cmd_id) {
+            Ok(IntgRemoteCommand::On) => Ok(RemoteCommand::On),
+            Ok(IntgRemoteCommand::Off) => Ok(RemoteCommand::Off),
+            Ok(IntgRemoteCommand::Toggle) => Ok(RemoteCommand::Toggle),
+            Ok(IntgRemoteCommand::SendCmd) => Ok(RemoteCommand::Send {
+                command: params.required_text("command")?.to_owned(),
+                repeat: repeat()?,
+                delay: millis("delay")?,
+                hold: millis("hold")?,
+            }),
+            Ok(IntgRemoteCommand::SendCmdSequence) => {
+                let missing = || CommandError::BadRequest("missing parameter: sequence".into());
+                let sequence = params.texts("sequence")?.filter(|s| !s.is_empty());
+                Ok(RemoteCommand::SendSequence {
+                    sequence: sequence.ok_or_else(missing)?,
+                    repeat: repeat()?,
+                    delay: millis("delay")?,
+                    hold: millis("hold")?,
+                })
+            }
+            // `stop_send` is not a documented command of the entity.
+            Ok(IntgRemoteCommand::StopSend) | Err(_) => Err(CommandError::unknown_command(cmd_id)),
+        }
+    }
+
+    fn attributes(update: Self::Update) -> Map<String, Value> {
+        let mut attributes = Map::new();
+        if let Some(state) = update.state {
+            let state = match state {
+                RemoteState::On => "ON",
+                RemoteState::Off => "OFF",
+                RemoteState::Unavailable => UNAVAILABLE,
+                RemoteState::Unknown => UNKNOWN,
+            };
+            attributes.insert(STATE.to_owned(), state.into());
+        }
+        attributes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::entity::params::tests::map;
+
+    #[test]
+    fn definition() {
+        let entity = Remote::entity("remote-1", "Remote");
+        assert_eq!(
+            serde_json::to_value(&entity.def).unwrap(),
+            json!({
+                "entity_id": "remote-1",
+                "entity_type": "remote",
+                "name": { "en": "Remote" },
+                "features": ["send_cmd"]
+            })
+        );
+        let mapping = json!([{ "button": "HOME", "short_press": { "cmd_id": "HOME" } }]);
+        let pages = json!({ "pages": [{ "page_id": "main", "name": "Main", "items": [] }] });
+        let entity = Remote::entity("remote-1", "Remote")
+            .with_features([
+                RemoteFeature::SendCmd,
+                RemoteFeature::OnOff,
+                RemoteFeature::Toggle,
+            ])
+            .with_simple_commands(["HOME", "ECO_MODE"])
+            .with_button_mapping(mapping.clone())
+            .with_user_interface(pages.clone());
+        let def = serde_json::to_value(&entity.def).unwrap();
+        assert_eq!(def["features"], json!(["send_cmd", "on_off", "toggle"]));
+        assert_eq!(
+            def["options"],
+            json!({
+                "simple_commands": ["HOME", "ECO_MODE"],
+                "button_mapping": mapping,
+                "user_interface": pages
+            })
+        );
+    }
+
+    #[test]
+    fn updates() {
+        let attributes = |update: RemoteUpdate| Value::Object(Remote::attributes(update));
+        assert_eq!(attributes(RemoteUpdate::new()), json!({}));
+        for (state, name) in [
+            (RemoteState::On, "ON"),
+            (RemoteState::Off, "OFF"),
+            (RemoteState::Unavailable, "UNAVAILABLE"),
+            (RemoteState::Unknown, "UNKNOWN"),
+        ] {
+            assert_eq!(attributes(state.into()), json!({ "state": name }));
+        }
+    }
+
+    #[test]
+    fn commands() {
+        let parse = |cmd_id, params: Value| Remote::parse_command(cmd_id, map(params));
+        let none = Duration::ZERO;
+        assert_eq!(parse("on", json!({})), Ok(RemoteCommand::On));
+        assert_eq!(parse("off", json!({})), Ok(RemoteCommand::Off));
+        assert_eq!(parse("toggle", json!({})), Ok(RemoteCommand::Toggle));
+        assert_eq!(
+            parse("send_cmd", json!({ "command": "HOME" })),
+            Ok(RemoteCommand::Send {
+                command: "HOME".into(),
+                repeat: 1,
+                delay: none,
+                hold: none
+            })
+        );
+        assert_eq!(
+            parse(
+                "send_cmd",
+                json!({ "command": "VOLUME_UP", "repeat": 3, "delay": 100, "hold": 500 })
+            ),
+            Ok(RemoteCommand::Send {
+                command: "VOLUME_UP".into(),
+                repeat: 3,
+                delay: Duration::from_millis(100),
+                hold: Duration::from_millis(500)
+            })
+        );
+        assert_eq!(
+            parse(
+                "send_cmd_sequence",
+                json!({ "sequence": ["1", "2", "ENTER"], "delay": 200 })
+            ),
+            Ok(RemoteCommand::SendSequence {
+                sequence: vec!["1".into(), "2".into(), "ENTER".into()],
+                repeat: 1,
+                delay: Duration::from_millis(200),
+                hold: none
+            })
+        );
+        for (cmd_id, params, error) in [
+            ("send_cmd", json!({}), "missing parameter: command"),
+            (
+                "send_cmd",
+                json!({ "command": "HOME", "repeat": 0 }),
+                "invalid parameter: repeat",
+            ),
+            (
+                "send_cmd",
+                json!({ "command": "HOME", "delay": -1 }),
+                "invalid parameter: delay",
+            ),
+            (
+                "send_cmd",
+                json!({ "command": "HOME", "hold": "long" }),
+                "invalid parameter: hold",
+            ),
+            (
+                "send_cmd_sequence",
+                json!({}),
+                "missing parameter: sequence",
+            ),
+            (
+                "send_cmd_sequence",
+                json!({ "sequence": [] }),
+                "missing parameter: sequence",
+            ),
+            (
+                "send_cmd_sequence",
+                json!({ "sequence": "HOME" }),
+                "invalid parameter: sequence",
+            ),
+        ] {
+            assert_eq!(
+                parse(cmd_id, params),
+                Err(CommandError::BadRequest(error.into())),
+                "{cmd_id}"
+            );
+        }
+        for cmd_id in ["stop_send", "learn"] {
+            assert!(matches!(
+                parse(cmd_id, json!({})),
+                Err(CommandError::NotImplemented(_))
+            ));
+        }
+    }
+}

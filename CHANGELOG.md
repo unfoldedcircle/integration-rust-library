@@ -56,6 +56,8 @@ _Changes in the next release_
 - Media browsing and search (`ucr_integration::media`, `IntegrationHandle::add_media_player`): a `MediaBrowser`
   answers `browse_media` and `search_media`; the library applies the paging defaults, bounds the requests in number
   and time, and builds the responses with their pagination.
+- Entity kinds `Remote` and `IrEmitter`: commands arrive with their repeat count, delay, hold time, port and format,
+  with the defaults of the Integration API applied.
 - `ucr-integration-testing`: `RemoteSimulator`, a simulated Remote for testing a driver without a device.
   `RemoteSimulatorBuilder::api_version` sets the API version it reports.
   `voice_begin`, `voice_data` and `voice_end` send the binary frames of a voice command.

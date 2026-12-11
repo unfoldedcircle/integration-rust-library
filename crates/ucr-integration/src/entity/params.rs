@@ -61,6 +61,18 @@ impl Params {
         value.as_str().map(Some).ok_or_else(|| Self::invalid(name))
     }
 
+    /// A list of texts.
+    pub(crate) fn texts(&self, name: &str) -> Result<Option<Vec<String>>, CommandError> {
+        let Some(value) = self.get(name) else {
+            return Ok(None);
+        };
+        let texts = value.as_array().and_then(|items| {
+            let texts = items.iter().map(|item| item.as_str().map(str::to_owned));
+            texts.collect::<Option<Vec<String>>>()
+        });
+        texts.map(Some).ok_or_else(|| Self::invalid(name))
+    }
+
     pub(crate) fn flag(&self, name: &str) -> Result<Option<bool>, CommandError> {
         let Some(value) = self.get(name) else {
             return Ok(None);
@@ -148,6 +160,15 @@ pub(crate) mod tests {
         assert_eq!(p.text("n"), Err(invalid("n")));
         assert_eq!(p.required_text("t"), Ok("HDMI 2"));
         assert_eq!(p.required_text("absent"), Err(missing("absent")));
+
+        let lists = params(json!({ "l": ["1", "ENTER"], "mixed": ["1", 2], "t": "1" }));
+        assert_eq!(
+            lists.texts("l"),
+            Ok(Some(vec!["1".to_owned(), "ENTER".to_owned()]))
+        );
+        assert_eq!(lists.texts("absent"), Ok(None));
+        assert_eq!(lists.texts("mixed"), Err(invalid("mixed")));
+        assert_eq!(lists.texts("t"), Err(invalid("t")));
 
         assert_eq!(p.flag("f"), Ok(Some(false)));
         assert_eq!(p.flag("absent"), Ok(None));
