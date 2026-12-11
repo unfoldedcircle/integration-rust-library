@@ -10,7 +10,8 @@ use uc_api::intg::ws::{DriverRequest, R2Event, R2Request};
 use uc_api::ws::WsMessage;
 
 use crate::auth::token_matches;
-use crate::entity::CommandError;
+use crate::device::DeviceConnection;
+use crate::entity::{CommandError, STATE, UNAVAILABLE, UNKNOWN};
 use crate::protocol::entity::{self as wire, EntityDef, EntityState};
 use crate::protocol::{Incoming, ParseError, outgoing};
 use crate::{DeviceState, DriverMetadata, Error};
@@ -44,6 +45,11 @@ pub(crate) enum Input {
     SetDeviceState(DeviceState),
     /// The driver removed an entity.
     RemoveEntity { id: String },
+    /// The driver set the connection of a device.
+    SetConnection {
+        device: String,
+        connection: DeviceConnection,
+    },
     /// The driver reported attributes of an entity.
     UpdateEntity {
         id: String,
@@ -68,6 +74,8 @@ pub(crate) enum Effect {
     StartAuthTimer { conn: ConnId },
     /// Hand a command to the handler of an entity, and report [`Input::CommandFinished`].
     Dispatch(Dispatch),
+    /// Tell the driver whether a device is wanted.
+    Wanted { device: String, wanted: bool },
 }
 
 /// A command of a Remote for an entity that exists.
@@ -138,6 +146,8 @@ impl Subscriptions {
 struct Session {
     authenticated: bool,
     standby: bool,
+    /// Cleared by the `disconnect` event of the Remote, set by `connect`.
+    connected: bool,
     /// Malformed messages in a row.
     malformed: u8,
     last_request_id: u32,
@@ -157,6 +167,7 @@ impl Session {
         Self {
             authenticated: false,
             standby: false,
+            connected: true,
             malformed: 0,
             last_request_id: 0,
             pending: HashMap::new(),
@@ -170,6 +181,11 @@ impl Session {
     /// Whether events may be sent to the Remote.
     fn receives_events(&self) -> bool {
         self.authenticated && !self.standby
+    }
+
+    /// Whether the Remote uses the entities it subscribed to at the moment.
+    fn uses_entities(&self) -> bool {
+        self.authenticated && !self.standby && self.connected
     }
 
     /// Whether the Remote knows the entity type. A Remote that did not say what it knows is
@@ -196,20 +212,30 @@ struct EntityRecord {
     def: EntityDef,
     /// The latest value of every attribute the driver reported.
     attributes: Map<String, Value>,
+    /// The device the entity belongs to.
+    device: Option<String>,
 }
 
-impl EntityRecord {
-    fn state(&self) -> EntityState<'_> {
-        self.state_with(&self.attributes)
-    }
+/// A device of the driver.
+#[derive(Debug)]
+struct DeviceRecord {
+    connection: DeviceConnection,
+    entities: BTreeSet<String>,
+    /// Whether a Remote uses one of the entities, as the driver was told last.
+    wanted: bool,
+}
 
-    fn state_with<'a>(&'a self, attributes: &'a Map<String, Value>) -> EntityState<'a> {
-        EntityState {
-            entity_type: &self.def.entity_type,
-            entity_id: &self.def.entity_id,
-            attributes,
-        }
+/// The attributes of an entity as Remotes see them: unavailable if its device is.
+fn effective(
+    devices: &BTreeMap<String, DeviceRecord>,
+    record: &EntityRecord,
+) -> Map<String, Value> {
+    let device = record.device.as_ref().and_then(|d| devices.get(d));
+    let mut attributes = record.attributes.clone();
+    if device.is_some_and(|device| device.connection.hides_entities()) {
+        attributes.insert(STATE.to_owned(), UNAVAILABLE.into());
     }
+    attributes
 }
 
 /// The state of the driver.
@@ -217,9 +243,10 @@ pub(crate) struct Core {
     metadata: Arc<DriverMetadata>,
     token: Option<String>,
     device_state: DeviceState,
-    // Both ordered, so that effects come in a defined order.
+    // All ordered, so that effects come in a defined order.
     sessions: BTreeMap<ConnId, Session>,
     entities: BTreeMap<String, EntityRecord>,
+    devices: BTreeMap<String, DeviceRecord>,
 }
 
 impl Core {
@@ -230,28 +257,68 @@ impl Core {
             device_state: DeviceState::Disconnected,
             sessions: BTreeMap::new(),
             entities: BTreeMap::new(),
+            devices: BTreeMap::new(),
         }
     }
 
-    /// Adds an entity with its first attributes.
+    /// Adds a device. It is disconnected and has no entities.
+    pub(crate) fn add_device(&mut self, id: String) -> Result<(), Error> {
+        if self.devices.contains_key(&id) {
+            return Err(Error::DuplicateDevice(id));
+        }
+        let device = DeviceRecord {
+            connection: DeviceConnection::Disconnected,
+            entities: BTreeSet::new(),
+            wanted: false,
+        };
+        self.devices.insert(id, device);
+        Ok(())
+    }
+
+    /// Removes a device with its entities. Returns the ids of the entities.
+    pub(crate) fn remove_device(&mut self, id: &str) -> (Vec<String>, Vec<Effect>) {
+        let mut effects = Vec::new();
+        let Some(device) = self.devices.remove(id) else {
+            return (Vec::new(), effects);
+        };
+        for entity in &device.entities {
+            self.remove_entity(entity, &mut effects);
+        }
+        self.aggregate_device_state(&mut effects);
+        (device.entities.into_iter().collect(), effects)
+    }
+
+    /// Adds an entity with its first attributes, to a device or on its own.
     pub(crate) fn add_entity(
         &mut self,
         def: EntityDef,
         attributes: Map<String, Value>,
+        device: Option<String>,
     ) -> Result<Vec<Effect>, Error> {
         if self.entities.contains_key(&def.entity_id) {
             return Err(Error::DuplicateEntity(def.entity_id));
         }
         let id = def.entity_id.clone();
         let entity_type = def.entity_type.clone();
-        self.entities
-            .insert(id.clone(), EntityRecord { def, attributes });
+        if let Some(device) = &device {
+            let Some(device) = self.devices.get_mut(device) else {
+                return Err(Error::UnknownDevice(device.clone()));
+            };
+            device.entities.insert(id.clone());
+        }
+        let record = EntityRecord {
+            def,
+            attributes,
+            device,
+        };
+        self.entities.insert(id.clone(), record);
 
         let mut effects = Vec::new();
         self.announce(&id, &entity_type, &mut effects);
         // A Remote that subscribed to the id has the entity configured and no state for it.
-        let attributes = self.entities[&id].attributes.clone();
-        self.publish(&id, &attributes, &mut effects);
+        let attributes = effective(&self.devices, &self.entities[&id]);
+        self.send_change(&id, &attributes, &mut effects);
+        self.refresh_wanted(&mut effects);
         Ok(effects)
     }
 
@@ -325,24 +392,10 @@ impl Core {
                     });
                 }
             }
-            Input::SetDeviceState(state) => {
-                if state != self.device_state {
-                    self.device_state = state;
-                    for (&conn, session) in &self.sessions {
-                        if session.receives_events() {
-                            let message = outgoing::device_state(state);
-                            effects.push(Effect::Send { conn, message });
-                        }
-                    }
-                }
-            }
-            Input::RemoveEntity { id } => {
-                if let Some(record) = self.entities.remove(&id) {
-                    for session in self.sessions.values_mut() {
-                        session.missed_changes.remove(&id);
-                    }
-                    self.announce(&id, &record.def.entity_type, &mut effects);
-                }
+            Input::SetDeviceState(state) => self.set_device_state(state, &mut effects),
+            Input::RemoveEntity { id } => self.remove_entity(&id, &mut effects),
+            Input::SetConnection { device, connection } => {
+                self.set_connection(&device, connection, &mut effects);
             }
             Input::UpdateEntity { id, attributes } => {
                 let Some(record) = self.entities.get_mut(&id) else {
@@ -353,7 +406,8 @@ impl Core {
                     .filter(|(name, value)| record.attributes.get(name) != Some(value))
                     .collect();
                 record.attributes.extend(changed.clone());
-                self.publish(&id, &changed, &mut effects);
+                self.publish(&id, changed, &mut effects);
+                return effects;
             }
             Input::CommandFinished {
                 conn,
@@ -367,9 +421,95 @@ impl Core {
                     };
                     effects.push(Effect::Send { conn, message });
                 }
+                return effects;
             }
         }
+        // Everything but the two frequent inputs above can change whether a device is wanted.
+        self.refresh_wanted(&mut effects);
         effects
+    }
+
+    /// Sets the device state of the driver and tells the Remotes if it changed.
+    fn set_device_state(&mut self, state: DeviceState, effects: &mut Vec<Effect>) {
+        if state == self.device_state {
+            return;
+        }
+        self.device_state = state;
+        for (&conn, session) in &self.sessions {
+            if session.receives_events() {
+                let message = outgoing::device_state(state);
+                effects.push(Effect::Send { conn, message });
+            }
+        }
+    }
+
+    /// Sets the device state of the driver from the connections of its devices.
+    fn aggregate_device_state(&mut self, effects: &mut Vec<Effect>) {
+        let any = |connection| self.devices.values().any(|d| d.connection == connection);
+        let state = if any(DeviceConnection::Connected) {
+            DeviceState::Connected
+        } else if any(DeviceConnection::Connecting) {
+            DeviceState::Connecting
+        } else if any(DeviceConnection::Unreachable) {
+            DeviceState::Error
+        } else {
+            DeviceState::Disconnected
+        };
+        self.set_device_state(state, effects);
+    }
+
+    fn set_connection(
+        &mut self,
+        id: &str,
+        connection: DeviceConnection,
+        effects: &mut Vec<Effect>,
+    ) {
+        let Some(device) = self.devices.get_mut(id) else {
+            return;
+        };
+        let before = std::mem::replace(&mut device.connection, connection);
+        if before == connection {
+            return;
+        }
+        if before.hides_entities() != connection.hides_entities() {
+            // The entities become unavailable, or show their state again.
+            for entity in device.entities.clone() {
+                let attributes = effective(&self.devices, &self.entities[&entity]);
+                let state = attributes.get(STATE).cloned().unwrap_or(UNKNOWN.into());
+                let state = Map::from_iter([(STATE.to_owned(), state)]);
+                self.send_change(&entity, &state, effects);
+            }
+        }
+        self.aggregate_device_state(effects);
+    }
+
+    fn remove_entity(&mut self, id: &str, effects: &mut Vec<Effect>) {
+        let Some(record) = self.entities.remove(id) else {
+            return;
+        };
+        if let Some(device) = record.device.and_then(|d| self.devices.get_mut(&d)) {
+            device.entities.remove(id);
+        }
+        for session in self.sessions.values_mut() {
+            session.missed_changes.remove(id);
+        }
+        self.announce(id, &record.def.entity_type, effects);
+    }
+
+    /// Tells the driver for which devices it changed whether a Remote uses them.
+    fn refresh_wanted(&mut self, effects: &mut Vec<Effect>) {
+        for (id, device) in &mut self.devices {
+            let uses = |session: &Session| {
+                let mut entities = device.entities.iter();
+                session.uses_entities() && entities.any(|e| session.subscriptions.contains(e))
+            };
+            let wanted = self.sessions.values().any(uses);
+            if wanted != device.wanted {
+                device.wanted = wanted;
+                let device = id.clone();
+                effects.push(Effect::Wanted { device, wanted });
+            }
+        }
     }
 
     /// Tells the Remotes that an entity was added or redefined, or removed if it does not
@@ -394,15 +534,31 @@ impl Core {
         }
     }
 
-    /// Sends changed attributes of an entity to the Remotes that subscribed to it. For a Remote
-    /// in standby the entity is remembered instead.
-    fn publish(&mut self, id: &str, changed: &Map<String, Value>, effects: &mut Vec<Effect>) {
+    /// Sends attributes the driver changed to the Remotes that subscribed to the entity. While
+    /// the entity is unavailable, its state is kept and not sent.
+    fn publish(&mut self, id: &str, mut changed: Map<String, Value>, effects: &mut Vec<Effect>) {
+        let device = self.entities.get(id).and_then(|r| r.device.as_ref());
+        let device = device.and_then(|d| self.devices.get(d));
+        if device.is_some_and(|device| device.connection.hides_entities()) {
+            changed.remove(STATE);
+        }
+        self.send_change(id, &changed, effects);
+    }
+
+    /// Sends attributes of an entity to the Remotes that subscribed to it. For a Remote in
+    /// standby the entity is remembered instead.
+    fn send_change(&mut self, id: &str, changed: &Map<String, Value>, effects: &mut Vec<Effect>) {
         let Some(record) = self.entities.get(id) else {
             return;
         };
         if changed.is_empty() {
             return;
         }
+        let state = EntityState {
+            entity_type: &record.def.entity_type,
+            entity_id: id,
+            attributes: changed,
+        };
         for (&conn, session) in &mut self.sessions {
             if !session.authenticated || !session.subscriptions.contains(id) {
                 continue;
@@ -410,7 +566,7 @@ impl Core {
             if session.standby {
                 session.missed_changes.insert(id.to_owned());
             } else {
-                let message = outgoing::entity_change(&record.state_with(changed));
+                let message = outgoing::entity_change(&state);
                 effects.push(Effect::Send { conn, message });
             }
         }
@@ -526,7 +682,17 @@ impl Core {
                 let subscribed = self.entities.values();
                 let subscribed =
                     subscribed.filter(|r| session.subscriptions.contains(&r.def.entity_id));
-                let states: Vec<_> = subscribed.map(EntityRecord::state).collect();
+                let states: Vec<_> = subscribed
+                    .map(|record| (record, effective(&self.devices, record)))
+                    .collect();
+                let states: Vec<_> = states
+                    .iter()
+                    .map(|(record, attributes)| EntityState {
+                        entity_type: &record.def.entity_type,
+                        entity_id: &record.def.entity_id,
+                        attributes,
+                    })
+                    .collect();
                 // The response contains what the Remote missed.
                 session.missed_changes.clear();
                 send(outgoing::entity_states(id, &states));
@@ -613,7 +779,9 @@ impl Core {
         let mut send = |message| effects.push(Effect::Send { conn, message });
         match R2Event::from_str(msg) {
             Ok(R2Event::EnterStandby) => session.standby = true,
+            Ok(R2Event::Disconnect) => session.connected = false,
             Ok(R2Event::Connect) => {
+                session.connected = true;
                 if !session.standby {
                     send(outgoing::device_state(self.device_state));
                 }
@@ -632,7 +800,12 @@ impl Core {
                     if let Some(record) = self.entities.get(&id)
                         && session.subscriptions.contains(&id)
                     {
-                        send(outgoing::entity_change(&record.state()));
+                        let attributes = effective(&self.devices, record);
+                        send(outgoing::entity_change(&EntityState {
+                            entity_type: &record.def.entity_type,
+                            entity_id: &id,
+                            attributes: &attributes,
+                        }));
                     }
                 }
             }
@@ -728,6 +901,7 @@ mod tests {
                 }
                 Effect::Close { conn, code } => json!({ "close": conn, "code": code }),
                 Effect::StartAuthTimer { conn } => json!({ "auth_timer": conn }),
+                Effect::Wanted { device, wanted } => json!({ "device": device, "wanted": wanted }),
                 Effect::Dispatch(dispatch) => json!({
                     "dispatch": dispatch.entity_id,
                     "cmd_id": dispatch.cmd_id,
@@ -1052,7 +1226,8 @@ mod tests {
     }
 
     fn add<K: EntityKind>(core: &mut Core, entity: Entity<K>) -> Vec<Effect> {
-        core.add_entity(entity.def, entity.attributes).unwrap()
+        core.add_entity(entity.def, entity.attributes, None)
+            .unwrap()
     }
 
     fn update(core: &mut Core, id: &str, attributes: Value) -> Vec<Effect> {
@@ -1133,7 +1308,7 @@ mod tests {
 
         let duplicate = Button::entity("switch.desk", "Other");
         let error = core
-            .add_entity(duplicate.def, duplicate.attributes)
+            .add_entity(duplicate.def, duplicate.attributes, None)
             .unwrap_err();
         assert!(matches!(error, Error::DuplicateEntity(id) if id == "switch.desk"));
 
@@ -1555,5 +1730,349 @@ mod tests {
         // The Remote is gone: nothing to answer.
         core.handle(Input::Disconnected { conn: 1 });
         assert!(finished(&mut core, Ok(())).is_empty());
+    }
+
+    // ---- devices -------------------------------------------------------------------------
+
+    use DeviceConnection::{Connected, Connecting, Disconnected, Unreachable};
+
+    /// A core with the Remotes 1 and 2, the device `bridge` with the switches `a` (on) and `b`
+    /// (no state), and the switch `solo` (on) without a device. Remote 1 subscribed to all.
+    fn core_with_device() -> Core {
+        let mut core = core_with(&[1, 2]);
+        core.add_device("bridge".into()).unwrap();
+        let on = Switch::entity("a", "A").with_attributes(SwitchState::On);
+        add_to(&mut core, "bridge", on);
+        add_to(&mut core, "bridge", Switch::entity("b", "B"));
+        add(
+            &mut core,
+            Switch::entity("solo", "Solo").with_attributes(SwitchState::On),
+        );
+        let effects = core.handle(request(1, 50, "subscribe_events", None));
+        assert_eq!(
+            summary(&effects),
+            [
+                json!({ "to": 1, "msg": "result", "req_id": 50, "code": 200 }),
+                json!({ "device": "bridge", "wanted": true })
+            ]
+        );
+        core
+    }
+
+    fn add_to<K: EntityKind>(core: &mut Core, device: &str, entity: Entity<K>) -> Vec<Effect> {
+        let device = Some(device.to_owned());
+        core.add_entity(entity.def, entity.attributes, device)
+            .unwrap()
+    }
+
+    fn connection(core: &mut Core, device: &str, connection: DeviceConnection) -> Vec<Effect> {
+        let device = device.to_owned();
+        core.handle(Input::SetConnection { device, connection })
+    }
+
+    /// The states in the `entity_states` response for Remote 1, by entity id.
+    fn states(core: &mut Core) -> Value {
+        let effects = core.handle(request(1, 60, "get_entity_states", None));
+        let states = data(&effects[0]);
+        let states = states.as_array().unwrap().iter();
+        states
+            .map(|s| {
+                (
+                    s["entity_id"].as_str().unwrap().to_owned(),
+                    s["attributes"]["state"].clone(),
+                )
+            })
+            .collect()
+    }
+
+    /// The states of the `entity_change` events and the `device_state` events, in order.
+    fn state_events(effects: &[Effect]) -> Vec<Value> {
+        effects
+            .iter()
+            .map(|effect| match effect {
+                Effect::Send { conn, message } => {
+                    let data = message.msg_data.as_ref().unwrap();
+                    match message.msg.as_deref() {
+                        Some("entity_change") => {
+                            json!({ "to": conn, data["entity_id"].as_str().unwrap(): data["attributes"] })
+                        }
+                        Some("device_state") => json!({ "to": conn, "device_state": data["state"] }),
+                        other => panic!("unexpected message {other:?}"),
+                    }
+                }
+                other => panic!("unexpected effect {other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn device_ids_are_unique_and_entities_need_their_device() {
+        let mut core = core(None);
+        core.add_device("bridge".into()).unwrap();
+        let error = core.add_device("bridge".into()).unwrap_err();
+        assert!(matches!(error, Error::DuplicateDevice(id) if id == "bridge"));
+
+        let entity = Switch::entity("a", "A");
+        let error = core
+            .add_entity(entity.def, entity.attributes, Some("nothing".into()))
+            .unwrap_err();
+        assert!(matches!(error, Error::UnknownDevice(id) if id == "nothing"));
+        assert!(core.entities.is_empty());
+    }
+
+    #[test]
+    fn removing_a_device_removes_its_entities() {
+        let mut core = core_with_device();
+        report_types(&mut core, 1, &ALL_TYPES);
+
+        let (entities, effects) = core.remove_device("bridge");
+        assert_eq!(entities, ["a", "b"]);
+        assert_eq!(
+            summary(&effects),
+            [
+                json!({ "to": 1, "msg": "entity_removed" }),
+                json!({ "to": 1, "msg": "entity_removed" })
+            ]
+        );
+        assert_eq!(
+            ids(&core.handle(request(1, 4, "get_available_entities", None))),
+            ["solo"]
+        );
+        // Gone: a second removal, a connection, an entity for it.
+        assert!(core.remove_device("bridge").1.is_empty());
+        assert!(connection(&mut core, "bridge", Unreachable).is_empty());
+        let entity = Switch::entity("c", "C");
+        assert!(
+            core.add_entity(entity.def, entity.attributes, Some("bridge".into()))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn entities_of_a_device_that_cannot_be_used_are_unavailable() {
+        for hiding in [Connecting, Unreachable] {
+            let mut core = core_with_device();
+            let effects = connection(&mut core, "bridge", hiding);
+            let effects: Vec<_> = state_events(&effects).into_iter().take(2).collect();
+            assert_eq!(
+                effects,
+                [
+                    json!({ "to": 1, "a": { "state": "UNAVAILABLE" } }),
+                    json!({ "to": 1, "b": { "state": "UNAVAILABLE" } })
+                ]
+            );
+            assert_eq!(
+                states(&mut core),
+                json!({ "a": "UNAVAILABLE", "b": "UNAVAILABLE", "solo": "ON" })
+            );
+        }
+    }
+
+    #[test]
+    fn updates_of_an_unavailable_entity_are_kept() {
+        let mut core = core_with_device();
+        connection(&mut core, "bridge", Unreachable);
+
+        // The state is kept and not sent; other attributes are sent.
+        assert!(update(&mut core, "a", json!({ "state": "OFF" })).is_empty());
+        let effects = update(&mut core, "a", json!({ "state": "OFF", "power": 3 }));
+        assert_eq!(
+            changes(&effects),
+            [json!({ "to": 1, "id": "a", "attributes": { "power": 3 } })]
+        );
+        assert_eq!(states(&mut core)["a"], "UNAVAILABLE");
+
+        let effects = connection(&mut core, "bridge", Connected);
+        assert_eq!(
+            state_events(&effects),
+            [
+                json!({ "to": 1, "a": { "state": "OFF" } }),
+                json!({ "to": 1, "b": { "state": "UNKNOWN" } }),
+                json!({ "to": 1, "device_state": "CONNECTED" }),
+                json!({ "to": 2, "device_state": "CONNECTED" })
+            ]
+        );
+        // `b` never reported a state.
+        assert_eq!(
+            states(&mut core),
+            json!({ "a": "OFF", "b": null, "solo": "ON" })
+        );
+    }
+
+    #[test]
+    fn a_disconnected_device_keeps_the_state_of_its_entities() {
+        let mut core = core_with_device();
+        let effects = connection(&mut core, "bridge", Connected);
+        assert_eq!(state_events(&effects).len(), 2, "only the device state");
+        let effects = connection(&mut core, "bridge", Disconnected);
+        assert_eq!(
+            state_events(&effects),
+            [
+                json!({ "to": 1, "device_state": "DISCONNECTED" }),
+                json!({ "to": 2, "device_state": "DISCONNECTED" })
+            ]
+        );
+        // The same connection again changes nothing.
+        assert!(connection(&mut core, "bridge", Disconnected).is_empty());
+        assert_eq!(states(&mut core)["a"], "ON");
+
+        // From unavailable to disconnected the entities show their state again.
+        connection(&mut core, "bridge", Connecting);
+        let effects = connection(&mut core, "bridge", Disconnected);
+        assert_eq!(
+            state_events(&effects)[0],
+            json!({ "to": 1, "a": { "state": "ON" } })
+        );
+    }
+
+    #[test]
+    fn an_entity_added_to_an_unavailable_device_is_unavailable() {
+        let mut core = core_with_device();
+        connection(&mut core, "bridge", Unreachable);
+        let entity = Switch::entity("c", "C").with_attributes(SwitchState::On);
+        let effects = add_to(&mut core, "bridge", entity);
+        assert_eq!(
+            changes(&effects),
+            [json!({ "to": 1, "id": "c", "attributes": { "state": "UNAVAILABLE" } })]
+        );
+    }
+
+    #[test]
+    fn changes_missed_in_standby_respect_the_device() {
+        let mut core = core_with_device();
+        core.handle(event(1, "enter_standby"));
+        assert!(
+            state_events(&connection(&mut core, "bridge", Unreachable))
+                .iter()
+                .all(|e| e["to"] == 2)
+        );
+
+        let effects = core.handle(event(1, "exit_standby"));
+        let entity_changes: Vec<_> = effects
+            .iter()
+            .filter(|e| matches!(e, Effect::Send { message, .. } if message.msg.as_deref() == Some("entity_change")))
+            .map(data)
+            .collect();
+        assert_eq!(entity_changes.len(), 2);
+        assert_eq!(
+            entity_changes[0]["attributes"],
+            json!({ "state": "UNAVAILABLE" })
+        );
+    }
+
+    #[test]
+    fn the_device_state_follows_the_devices() {
+        let mut core = core_with(&[1]);
+        core.add_device("x".into()).unwrap();
+        core.add_device("y".into()).unwrap();
+        let mut set = |device: &str, connection| {
+            let effects = connection_of(&mut core, device, connection);
+            state_events(&effects)
+                .first()
+                .map(|e| e["device_state"].clone())
+        };
+
+        assert_eq!(set("x", Unreachable), Some(json!("ERROR")));
+        assert_eq!(set("y", Connecting), Some(json!("CONNECTING")));
+        assert_eq!(set("y", Connected), Some(json!("CONNECTED")));
+        // One connected device is enough.
+        assert_eq!(set("x", Connecting), None);
+        assert_eq!(set("x", Unreachable), None);
+        assert_eq!(set("y", Disconnected), Some(json!("ERROR")));
+        assert_eq!(set("x", Disconnected), Some(json!("DISCONNECTED")));
+
+        // A state the driver sets itself holds until a device changes.
+        let effects = core.handle(Input::SetDeviceState(DeviceState::Connected));
+        assert_eq!(
+            state_events(&effects),
+            [json!({ "to": 1, "device_state": "CONNECTED" })]
+        );
+        let effects = connection_of(&mut core, "x", Unreachable);
+        assert_eq!(
+            state_events(&effects),
+            [json!({ "to": 1, "device_state": "ERROR" })]
+        );
+
+        // Removing the last device that cannot be reached.
+        let (_, effects) = core.remove_device("x");
+        assert_eq!(
+            state_events(&effects),
+            [json!({ "to": 1, "device_state": "DISCONNECTED" })]
+        );
+    }
+
+    fn connection_of(core: &mut Core, device: &str, connection: DeviceConnection) -> Vec<Effect> {
+        self::connection(core, device, connection)
+    }
+
+    /// The `Wanted` effects among the effects.
+    fn wanted(effects: &[Effect]) -> Vec<Value> {
+        let wanted = effects
+            .iter()
+            .filter(|e| matches!(e, Effect::Wanted { .. }));
+        summary(
+            &wanted
+                .map(|e| match e {
+                    Effect::Wanted { device, wanted } => Effect::Wanted {
+                        device: device.clone(),
+                        wanted: *wanted,
+                    },
+                    _ => unreachable!(),
+                })
+                .collect::<Vec<_>>(),
+        )
+    }
+
+    #[test]
+    fn a_device_is_wanted_while_an_awake_remote_uses_one_of_its_entities() {
+        let mut core = core_with(&[1, 2]);
+        core.add_device("x".into()).unwrap();
+        core.add_device("y".into()).unwrap();
+        add_to(&mut core, "x", Switch::entity("x1", "X1"));
+        add_to(&mut core, "y", Switch::entity("y1", "Y1"));
+        let x = |wanted: bool| vec![json!({ "device": "x", "wanted": wanted })];
+        let ids = |ids: &[&str]| Some(json!({ "entity_ids": ids }));
+
+        // Only the device whose entity is subscribed.
+        let effects = core.handle(request(1, 1, "subscribe_events", ids(&["x1"])));
+        assert_eq!(wanted(&effects), x(true));
+        // A second Remote changes nothing, and the first may then leave.
+        assert!(wanted(&core.handle(request(2, 1, "subscribe_events", ids(&["x1"])))).is_empty());
+        assert!(wanted(&core.handle(event(1, "enter_standby"))).is_empty());
+        assert_eq!(
+            wanted(&core.handle(Input::Disconnected { conn: 2 })),
+            x(false)
+        );
+
+        assert_eq!(wanted(&core.handle(event(1, "exit_standby"))), x(true));
+        assert_eq!(wanted(&core.handle(event(1, "disconnect"))), x(false));
+        assert_eq!(wanted(&core.handle(event(1, "connect"))), x(true));
+        let effects = core.handle(request(1, 2, "unsubscribe_events", ids(&["x1"])));
+        assert_eq!(wanted(&effects), x(false));
+
+        // A subscription for an id that is added to a device later.
+        core.handle(request(1, 3, "subscribe_events", ids(&["x2"])));
+        assert_eq!(
+            wanted(&add_to(&mut core, "x", Switch::entity("x2", "X2"))),
+            x(true)
+        );
+        assert_eq!(wanted(&remove(&mut core, "x2")), x(false));
+
+        // The connection of the device does not matter.
+        core.handle(request(1, 4, "subscribe_events", ids(&["x1"])));
+        assert!(wanted(&connection(&mut core, "x", Unreachable)).is_empty());
+    }
+
+    #[test]
+    fn a_remote_that_did_not_authenticate_wants_nothing() {
+        let mut core = core(Some(TOKEN));
+        core.add_device("x".into()).unwrap();
+        add_to(&mut core, "x", Switch::entity("x1", "X1"));
+        core.handle(Input::Connected {
+            conn: 1,
+            header_auth: false,
+        });
+        let effects = core.handle(request(1, 1, "subscribe_events", None));
+        assert!(wanted(&effects).is_empty());
     }
 }

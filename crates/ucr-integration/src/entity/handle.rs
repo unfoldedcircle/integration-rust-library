@@ -7,10 +7,49 @@ use std::sync::Arc;
 
 use tokio::sync::{mpsc, oneshot};
 
+use super::worker::Lane;
 use super::{CommandError, Entity, EntityKind};
 use crate::Error;
 use crate::engine::Command;
 use crate::engine::core::Input;
+
+/// Adds an entity to the driver, with its handler in the given lane.
+pub(crate) async fn add<K: EntityKind>(
+    commands: &mpsc::Sender<Command>,
+    lane: &Lane,
+    device: Option<String>,
+    entity: Entity<K>,
+    handler: impl CommandHandler<K>,
+) -> Result<EntityHandle<K>, Error> {
+    if entity.id().is_empty() {
+        return Err(Error::InvalidEntity("the id is empty".into()));
+    }
+    let handle = EntityHandle::new(entity.id(), commands.clone());
+    // The handler first, so that the first command for the entity finds it.
+    let removed = lane.register(handle.clone(), handler).await?;
+
+    let (reply, result) = oneshot::channel();
+    let add = Command::AddEntity {
+        def: entity.def,
+        attributes: entity.attributes,
+        device,
+        jobs: lane.jobs(),
+        removed: removed.clone(),
+        reply,
+    };
+    let added = async {
+        commands.send(add).await.map_err(|_| Error::Stopped)?;
+        result.await.map_err(|_| Error::Stopped)?
+    };
+    match added.await {
+        Ok(()) => Ok(handle),
+        Err(error) => {
+            // The lane forgets the handler.
+            removed.cancel();
+            Err(error)
+        }
+    }
+}
 
 /// Executes the commands a Remote sends for an entity.
 ///
@@ -103,10 +142,6 @@ impl<K: EntityKind> EntityHandle<K> {
             commands,
             kind: PhantomData,
         }
-    }
-
-    pub(crate) fn commands(&self) -> &mpsc::Sender<Command> {
-        &self.commands
     }
 
     /// The id of the entity.

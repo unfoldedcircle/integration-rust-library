@@ -6,6 +6,7 @@
 //! commands.
 
 mod auth;
+mod device;
 mod engine;
 pub mod entity;
 mod error;
@@ -16,6 +17,7 @@ mod state;
 mod text;
 mod transport;
 
+pub use device::{DeviceConnection, DeviceHandle, Wanted};
 pub use error::Error;
 pub use integration::{Integration, IntegrationBuilder, IntegrationHandle};
 pub use metadata::{Developer, DriverMetadata};

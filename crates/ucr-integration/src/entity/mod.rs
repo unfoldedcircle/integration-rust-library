@@ -11,6 +11,7 @@ use std::marker::PhantomData;
 use serde_json::{Map, Value};
 
 pub use self::button::{Button, ButtonCommand, ButtonState, ButtonUpdate};
+pub(crate) use self::handle::add;
 pub use self::handle::{CommandHandler, EntityHandle};
 pub use self::raw::{Raw, RawCommand, RawUpdate};
 pub use self::switch::{
