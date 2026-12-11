@@ -163,7 +163,7 @@ Remote ◀──result── Core ◀─Input::CommandFinished── engine queu
 `add_entity` creates a bounded job queue (32) and, once the engine accepted the entity, spawns
 the worker that owns the handler and an `EntityHandle`. The engine keeps the queue's sender next
 to the links; removing the entity or stopping the engine drops it and the worker ends after the
-command it is running. A full queue is answered with 503 by the engine at once. The worker
+command it is running, answering the ones that still wait with 404. A full queue is answered with 503 by the engine at once. The worker
 parses the command (`K`'s parser), runs the handler inside `catch_unwind` and a timeout, and
 reports the result through the engine's input queue.
 
@@ -190,11 +190,9 @@ Failure Mode Analysis (message dispatch and ordering, standby and reconnect, tas
   `CommandHandler`. Not detectable by the library.
 - [The Remote disconnects while a command runs] → the handler finishes; the result is dropped
   because the session is gone.
-- [An entity is removed while its command waits] → the worker ends after the running command;
-  waiting commands are never answered by the worker, so the engine answers them with 404 when it
-  drops the queue. Implemented by draining the queue in the engine is not possible (the worker
-  owns the receiver), so the worker answers every job it still receives with 404 once the
-  entity's handle reports it removed.
+- [An entity is removed while its commands wait] → the engine drops the job queue's sender. The
+  worker finishes the command it is running, answers the ones still in the queue with 404 and
+  ends. They are answered after the running command, so at the latest after the deadline.
 - [A Remote subscribes to thousands of ids that never exist] → the set is bounded by the message
   size limit per request and lives only as long as the session.
 - [Updates arrive faster than a Remote reads] → events queue in the connection's outbound queue;
