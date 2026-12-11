@@ -94,7 +94,8 @@ _Changes in the next release_
 - `ucr_integration::setup`: `DeviceSetupFlow` is the standard setup flow of a driver with several devices. The
   driver implements `DeviceSetup` (`discover`, `pair`, optionally `reconfigure`); the flow provides the menu to add,
   change, remove and reset devices, the address page, the choice among found devices (`Candidate`) and the check for
-  devices that are configured already, in English, German and French.
+  devices that are configured already. Its texts come from the catalog of the library, and
+  `DeviceSetupFlow::with_texts` changes single ones.
 - `SetupContext::aborted` resolves when the setup is aborted, for a flow that waits on something other than a
   question.
 - `ucr-integration-testing`: `RemoteSimulator`, a simulated Remote for testing a driver without a device.

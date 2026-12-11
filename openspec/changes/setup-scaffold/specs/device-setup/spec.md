@@ -85,3 +85,16 @@ SHALL NOT change the list afterwards.
 #### Scenario: Abort during pairing
 - **WHEN** the user aborts while the driver pairs a device
 - **THEN** the device is not stored
+
+### Requirement: The pages of the standard flow are translated
+Every text of the pages and errors of the standard flow SHALL come from the catalog of
+translations of the library, in every language the catalog has. A driver SHALL be able to
+replace single texts by their keys.
+
+#### Scenario: A German Remote
+- **WHEN** the menu is shown
+- **THEN** its title, labels and actions have German entries
+
+#### Scenario: A driver words the address note for its devices
+- **WHEN** a driver gives its own text for the key of the address note
+- **THEN** the address page shows the driver's text, and the texts of the library elsewhere

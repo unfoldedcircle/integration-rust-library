@@ -14,6 +14,7 @@ use tokio::sync::Notify;
 use ucr_integration::config::{
     ConfigStore, DeviceChange, DeviceChanges, DeviceConfig, DeviceStore,
 };
+use ucr_integration::i18n::Catalog;
 use ucr_integration::setup::{
     Candidate, DeviceSetup, DeviceSetupFlow, Field, Form, SetupContext, SetupError,
 };
@@ -155,7 +156,10 @@ async fn setup_with(stored: &[Tv]) -> Setup {
         assert_eq!(changes.next().await, Some(DeviceChange::Added(tv.clone())));
     }
     let tvs = TvSetup::default();
-    let flow = DeviceSetupFlow::new(tvs.clone(), devices.clone());
+    // The driver words one text of the pages for its devices.
+    let own = r#"{ "setup": { "devices": { "address": { "note": "Leave empty to search for TVs." } } } }"#;
+    let own = Catalog::builder().language("en_US", own).build().unwrap();
+    let flow = DeviceSetupFlow::new(tvs.clone(), devices.clone()).with_texts(&own);
     let driver = Driver::start_with(|builder| builder.setup(flow)).await;
     Setup {
         driver,
@@ -415,4 +419,45 @@ async fn an_aborted_setup_ends_the_search_and_the_pairing_and_stores_nothing() {
         ["discover slow", "discover 10.0.0.3", "pair 3"]
     );
     assert!(setup.devices.is_empty());
+}
+
+#[tokio::test]
+async fn the_pages_come_in_the_languages_of_the_catalog() {
+    let setup = setup_with(&[tv("1")]).await;
+    let mut remote = setup.remote().await;
+
+    start(&mut remote, true).await;
+    let menu = setup_event(&mut remote).await;
+    let menu = &menu["require_user_action"]["input"];
+    assert_eq!(
+        menu["title"],
+        json!({
+            "en": "Configuration mode", "en_US": "Configuration mode",
+            "de_DE": "Konfigurationsmodus", "fr_FR": "Mode de configuration"
+        })
+    );
+    let actions = &menu["settings"][1];
+    assert_eq!(actions["label"]["de_DE"], "Aktion");
+    let configure = &actions["field"]["dropdown"]["items"][0]["label"];
+    assert_eq!(configure["fr_FR"], "Configurer l'appareil sélectionné");
+    answer(&mut remote, json!({ "choice": "1", "action": "add" })).await;
+
+    // The text of the driver in its language, the text of the library in the others.
+    let address = setup_event(&mut remote).await;
+    let note = &address["require_user_action"]["input"]["settings"][0]["field"]["label"]["value"];
+    assert_eq!(note["en"], "Leave empty to search for TVs.");
+    assert_eq!(note["en_US"], "Leave empty to search for TVs.");
+    assert_eq!(
+        note["de_DE"],
+        "Adresse leer lassen, um Geräte im Netzwerk zu suchen."
+    );
+
+    // An error of the flow.
+    answer(&mut remote, json!({ "address": "10.0.0.77" })).await;
+    let stop = setup_event(&mut remote).await;
+    assert_eq!(stop["error"], "NOT_FOUND");
+    assert_eq!(
+        stop["error_message"]["de_DE"],
+        "Es wurde kein Gerät gefunden."
+    );
 }

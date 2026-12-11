@@ -1,0 +1,21 @@
+{
+  "confirm": {
+    "footer": "Die Taste ist auf der Rückseite.",
+    "message": "Taste am Gerät drücken, dann fortfahren.",
+    "title": "Fast fertig"
+  },
+  "error": {
+    "no_address": "Es wurde keine Adresse eingegeben."
+  },
+  "first_page": {
+    "address": "IP-Adresse",
+    "title": "Mit dem Gerät verbinden"
+  },
+  "pairing": {
+    "note": "Hinweis",
+    "note_text": "Die PIN dieses Beispiels ist {pin}.",
+    "pin": "PIN",
+    "title": "Koppeln",
+    "wrong_pin": "Das ist nicht die PIN des Geräts."
+  }
+}
