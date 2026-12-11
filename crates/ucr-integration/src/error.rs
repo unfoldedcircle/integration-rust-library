@@ -27,6 +27,12 @@ pub enum Error {
     /// The definition of an entity cannot be used. The text names the problem.
     #[error("invalid entity: {0}")]
     InvalidEntity(String),
+    /// A device with this id exists already.
+    #[error("a device with the id `{0}` exists already")]
+    DuplicateDevice(String),
+    /// There is no device with this id; it was removed.
+    #[error("there is no device with the id `{0}`")]
+    UnknownDevice(String),
     /// The integration is not running anymore, so the call had no effect.
     #[error("the integration has stopped")]
     Stopped,
@@ -61,6 +67,14 @@ mod tests {
         assert_eq!(
             Error::InvalidEntity("no id".into()).to_string(),
             "invalid entity: no id"
+        );
+        assert_eq!(
+            Error::DuplicateDevice("bridge-1".into()).to_string(),
+            "a device with the id `bridge-1` exists already"
+        );
+        assert_eq!(
+            Error::UnknownDevice("bridge-1".into()).to_string(),
+            "there is no device with the id `bridge-1`"
         );
         assert_eq!(Error::Stopped.to_string(), "the integration has stopped");
     }

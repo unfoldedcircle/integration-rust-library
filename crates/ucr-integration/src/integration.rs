@@ -7,14 +7,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::net::TcpListener;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::{CancellationToken, DropGuard};
 
+use crate::device::DeviceHandle;
 use crate::engine::core::{Core, Input};
 use crate::engine::{self, COMMAND_QUEUE, Command};
-use crate::entity::worker::{self, JOB_QUEUE};
-use crate::entity::{CommandHandler, Entity, EntityHandle, EntityKind};
+use crate::entity::worker::Lane;
+use crate::entity::{self, CommandHandler, Entity, EntityHandle, EntityKind};
 use crate::transport::{self, Config};
 use crate::{DeviceState, DriverMetadata, Error, MessageTracing};
 
@@ -346,24 +347,40 @@ impl IntegrationHandle {
         entity: Entity<K>,
         handler: impl CommandHandler<K>,
     ) -> Result<EntityHandle<K>, Error> {
-        if entity.id().is_empty() {
-            return Err(Error::InvalidEntity("the id is empty".into()));
-        }
-        let handle = EntityHandle::new(entity.id(), self.commands.clone());
-        let (jobs, jobs_rx) = mpsc::channel(JOB_QUEUE);
+        // An entity without a device has a lane of its own: its commands wait for no other.
+        let lane = Lane::spawn(self.commands.clone(), self.command_timeout);
+        entity::add(&self.commands, &lane, None, entity, handler).await
+    }
+
+    /// Adds a device to the driver. Entities are then added to the returned [`DeviceHandle`].
+    ///
+    /// Use a device when several entities depend on one connection: the library then shows all
+    /// of them as unavailable while the device cannot be reached, and tells the driver when a
+    /// Remote uses the device. See [`DeviceHandle`].
+    ///
+    /// # Errors
+    ///
+    /// [`Error::DuplicateDevice`] if a device with the same id exists, [`Error::Stopped`] if
+    /// the driver is not running anymore.
+    pub async fn add_device(&self, id: impl Into<String>) -> Result<DeviceHandle, Error> {
+        let id = id.into();
+        let (wanted, wanted_rx) = watch::channel(false);
         let (reply, result) = oneshot::channel();
-        let add = Command::AddEntity {
-            def: entity.def,
-            attributes: entity.attributes,
-            jobs,
+        let add = Command::AddDevice {
+            id: id.clone(),
+            wanted,
             reply,
         };
         self.commands.send(add).await.map_err(|_| Error::Stopped)?;
         result.await.map_err(|_| Error::Stopped)??;
 
-        let deadline = self.command_timeout;
-        tokio::spawn(worker::run(handle.clone(), handler, jobs_rx, deadline));
-        Ok(handle)
+        let lane = Lane::spawn(self.commands.clone(), self.command_timeout);
+        Ok(DeviceHandle::new(
+            &id,
+            self.commands.clone(),
+            lane,
+            wanted_rx,
+        ))
     }
 }
 

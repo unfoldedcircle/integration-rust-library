@@ -24,6 +24,10 @@ _Changes in the next release_
 - Entity commands arrive typed at a `CommandHandler`, in order per entity, with a deadline
   (`IntegrationBuilder::command_timeout`); errors and panics of a handler become error responses (`CommandError`).
 - Entity kinds `Switch` and `Button`, and `Raw` for every other entity type.
+- Devices (`IntegrationHandle::add_device`, `DeviceHandle`, `DeviceConnection`): entities can belong to a device.
+  While a device is connecting or unreachable its entities are shown as unavailable and their attributes are kept,
+  the device state of the driver follows its devices, and commands of a device run in order.
+- `DeviceHandle::wanted` tells a driver whether a Remote that is awake uses a device, so that it can connect on demand.
 - `ucr-integration-testing`: `RemoteSimulator`, a simulated Remote for testing a driver without a device.
 
 ---

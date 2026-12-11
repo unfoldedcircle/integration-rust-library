@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use serde_json::{Map, Value};
 use tokio::sync::mpsc::error::TrySendError;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
@@ -37,11 +37,25 @@ pub(crate) enum Command {
         header_auth: bool,
         link: Link,
     },
-    /// The driver adds an entity. `jobs` is the queue of the worker that executes its commands.
+    /// The driver adds an entity, to a device or on its own. `jobs` is the queue of the lane
+    /// that executes its commands; `removed` tells the lane when the entity is removed.
     AddEntity {
         def: EntityDef,
         attributes: Map<String, Value>,
+        device: Option<String>,
         jobs: mpsc::Sender<Job>,
+        removed: CancellationToken,
+        reply: oneshot::Sender<Result<(), Error>>,
+    },
+    /// The driver adds a device. `wanted` receives whether a Remote uses it.
+    AddDevice {
+        id: String,
+        wanted: watch::Sender<bool>,
+        reply: oneshot::Sender<Result<(), Error>>,
+    },
+    /// The driver removes a device with its entities.
+    RemoveDevice {
+        id: String,
         reply: oneshot::Sender<Result<(), Error>>,
     },
     /// The driver replaces the definition of an entity.
@@ -92,22 +106,36 @@ impl Links {
     }
 }
 
-/// The job queues of the workers that execute the commands of the entities, by entity id.
+/// The engine's side of the lane that executes the commands of an entity.
+struct EntityLink {
+    jobs: mpsc::Sender<Job>,
+    /// Tells the lane that the entity was removed.
+    removed: CancellationToken,
+}
+
+/// The lanes of the entities, by entity id.
 #[derive(Default)]
-struct Workers(HashMap<String, mpsc::Sender<Job>>);
+struct Workers(HashMap<String, EntityLink>);
 
 impl Workers {
-    /// Hands a command to the worker of its entity. Returns the error to answer the command
-    /// with if the worker cannot take it.
+    fn remove(&mut self, entity_id: &str) {
+        if let Some(link) = self.0.remove(entity_id) {
+            link.removed.cancel();
+        }
+    }
+
+    /// Hands a command to the lane of its entity. Returns the error to answer the command
+    /// with if the lane cannot take it.
     fn dispatch(&self, dispatch: Dispatch) -> Result<(), (ConnId, u32, CommandError)> {
         let (conn, req_id) = (dispatch.conn, dispatch.req_id);
         let not_found = || CommandError::NotFound(format!("entity {}", dispatch.entity_id));
-        let Some(jobs) = self.0.get(&dispatch.entity_id) else {
+        let Some(link) = self.0.get(&dispatch.entity_id) else {
             return Err((conn, req_id, not_found()));
         };
-        let error = match jobs.try_send(Job {
+        let error = match link.jobs.try_send(Job {
             conn,
             req_id,
+            entity_id: dispatch.entity_id.clone(),
             cmd_id: dispatch.cmd_id.clone(),
             params: dispatch.params.clone(),
         }) {
@@ -133,6 +161,8 @@ pub(crate) async fn run(
 ) {
     let mut links = Links::default();
     let mut workers = Workers::default();
+    // Where the driver reads whether a device is wanted, by device id.
+    let mut wanted: HashMap<String, watch::Sender<bool>> = HashMap::new();
     loop {
         let command = tokio::select! {
             () = shutdown.cancelled() => break,
@@ -154,15 +184,37 @@ pub(crate) async fn run(
             Command::AddEntity {
                 def,
                 attributes,
+                device,
                 jobs,
+                removed,
                 reply,
             } => {
                 let id = def.entity_id.clone();
-                let (result, effects) = split(core.add_entity(def, attributes));
+                let (result, effects) = split(core.add_entity(def, attributes, device));
                 if result.is_ok() {
-                    workers.0.insert(id, jobs);
+                    workers.0.insert(id, EntityLink { jobs, removed });
                 }
                 let _ = reply.send(result);
+                effects
+            }
+            Command::AddDevice {
+                id,
+                wanted: sender,
+                reply,
+            } => {
+                let result = core.add_device(id.clone());
+                if result.is_ok() {
+                    wanted.insert(id, sender);
+                }
+                let _ = reply.send(result);
+                Vec::new()
+            }
+            Command::RemoveDevice { id, reply } => {
+                let (entities, effects) = core.remove_device(&id);
+                entities.iter().for_each(|entity| workers.remove(entity));
+                // Closes the channel: whoever waits for the device to be wanted is told.
+                wanted.remove(&id);
+                let _ = reply.send(Ok(()));
                 effects
             }
             Command::RedefineEntity { def, reply } => {
@@ -171,8 +223,7 @@ pub(crate) async fn run(
                 effects
             }
             Command::RemoveEntity { id, reply } => {
-                // Closes the queue of the worker, which ends it.
-                workers.0.remove(&id);
+                workers.remove(&id);
                 let effects = core.handle(Input::RemoveEntity { id });
                 let _ = reply.send(Ok(()));
                 effects
@@ -202,6 +253,14 @@ pub(crate) async fn run(
                             let _ = sender.send(timeout).await;
                         }
                     });
+                }
+                Effect::Wanted {
+                    device,
+                    wanted: value,
+                } => {
+                    if let Some(sender) = wanted.get(&device) {
+                        sender.send_replace(value);
+                    }
                 }
                 Effect::Dispatch(dispatch) => {
                     if let Err((conn, req_id, error)) = workers.dispatch(dispatch) {
@@ -289,18 +348,24 @@ mod tests {
     fn a_command_goes_to_the_worker_of_its_entity() {
         let (jobs, mut jobs_rx) = mpsc::channel(1);
         let mut workers = Workers::default();
-        workers.0.insert("switch-1".to_owned(), jobs);
+        workers.0.insert("switch-1".to_owned(), entity_link(jobs));
 
         assert!(workers.dispatch(dispatch("switch-1", 5)).is_ok());
         let job = jobs_rx.try_recv().unwrap();
-        assert_eq!((job.conn, job.req_id, job.cmd_id.as_str()), (3, 5, "on"));
+        assert_eq!((job.conn, job.req_id), (3, 5));
+        assert_eq!(
+            (job.entity_id.as_str(), job.cmd_id.as_str()),
+            ("switch-1", "on")
+        );
     }
 
     #[test]
     fn a_command_that_cannot_wait_is_answered_with_an_error() {
         let (jobs, jobs_rx) = mpsc::channel(1);
         let mut workers = Workers::default();
-        workers.0.insert("switch-1".to_owned(), jobs);
+        let link = entity_link(jobs);
+        let removed = link.removed.clone();
+        workers.0.insert("switch-1".to_owned(), link);
 
         assert!(workers.dispatch(dispatch("switch-1", 1)).is_ok());
         assert_eq!(
@@ -322,5 +387,18 @@ mod tests {
             workers.dispatch(dispatch("other", 4)),
             Err((3, 4, not_found("other")))
         );
+
+        // Removing the entity tells its lane.
+        assert!(!removed.is_cancelled());
+        workers.remove("switch-1");
+        assert!(removed.is_cancelled());
+        assert!(workers.0.is_empty());
+    }
+
+    fn entity_link(jobs: mpsc::Sender<Job>) -> EntityLink {
+        EntityLink {
+            jobs,
+            removed: CancellationToken::new(),
+        }
     }
 }

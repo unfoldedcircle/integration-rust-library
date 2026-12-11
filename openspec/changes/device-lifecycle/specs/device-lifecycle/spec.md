@@ -1,0 +1,95 @@
+# Spec Delta
+
+## Purpose
+
+Lets a driver describe the devices behind its entities, so that the library derives from a
+device's connection what Remotes see of its entities and of the driver, and tells the driver when
+a device is needed.
+
+## ADDED Requirements
+
+### Requirement: Entities can belong to a device
+A driver SHALL be able to add a device with an id that is unique among its devices, add
+entities to it at any time, and remove it. Removing a device SHALL remove all its entities.
+Adding a device whose id is in use SHALL fail with an error that names the id.
+
+#### Scenario: Removing a device
+- **WHEN** the driver removes a device with two entities
+- **THEN** neither entity is listed as available anymore
+
+#### Scenario: A device id that is in use
+- **WHEN** the driver adds a second device with the id `bridge-1`
+- **THEN** adding fails with an error that names `bridge-1`
+
+### Requirement: Entities of a device that cannot be used are unavailable
+While the connection of a device is connecting or unreachable, the driver SHALL report the
+state `UNAVAILABLE` for each of its entities, in `entity_change` events and in `entity_states`.
+It SHALL keep the attributes the driver reports meanwhile.
+
+#### Scenario: A device becomes unreachable
+- **WHEN** the driver sets a device to unreachable and a Remote subscribed to one of its entities
+- **THEN** the Remote receives `entity_change` with state `UNAVAILABLE` for that entity
+
+#### Scenario: Entity states of an unreachable device
+- **WHEN** a Remote requests the entity states while a device is unreachable
+- **THEN** its subscribed entities are reported with state `UNAVAILABLE`
+
+### Requirement: Entities show their state again when the device is back
+When the connection of a device changes from connecting or unreachable to connected or
+disconnected, the driver SHALL send `entity_change` for each of its entities with the kept
+state, or `UNKNOWN` if the entity has none. A device that is disconnected SHALL NOT make its
+entities unavailable.
+
+#### Scenario: The device reconnects
+- **WHEN** an entity was `ON`, its device became unreachable, the driver reported `OFF` meanwhile and then sets the device to connected
+- **THEN** a subscribed Remote receives `entity_change` with state `OFF`
+
+#### Scenario: A device disconnected on purpose
+- **WHEN** the driver sets a connected device to disconnected
+- **THEN** no `entity_change` is sent for its entities
+
+### Requirement: The driver's device state follows its devices
+Whenever the connection of a device changes or a device is removed, the driver SHALL set its
+device state from all devices: connected if at least one is connected, otherwise connecting if at
+least one is connecting, otherwise error if at least one is unreachable, otherwise disconnected.
+A device state the driver sets itself SHALL apply until the next such change.
+
+#### Scenario: One of two devices is unreachable
+- **WHEN** one device is connected and the driver sets the other to unreachable
+- **THEN** the device state stays `CONNECTED`
+
+#### Scenario: The only device is unreachable
+- **WHEN** the driver sets its only device to unreachable
+- **THEN** Remotes receive `device_state` with state `ERROR`
+
+### Requirement: A device knows whether it is wanted
+For each device the driver SHALL provide a signal that is true exactly while at least one
+Remote is authenticated, not in standby, has not sent `disconnect` since its last `connect`, and
+is subscribed to at least one entity of the device. The driver code SHALL be able to read the
+signal and to wait for it to change.
+
+#### Scenario: A Remote subscribes
+- **WHEN** a Remote subscribes to an entity of a device
+- **THEN** the signal of that device becomes true and the signal of other devices stays false
+
+#### Scenario: The Remote goes to standby
+- **WHEN** the only Remote that uses a device sends `enter_standby`
+- **THEN** the signal of the device becomes false, and true again on `exit_standby`
+
+#### Scenario: The Remote disconnects
+- **WHEN** the only Remote that uses a device closes its connection or sends `disconnect`
+- **THEN** the signal of the device becomes false
+
+### Requirement: Commands of a device run in order
+The driver SHALL call the command handlers of the entities of one device for one command at
+a time, in the order the commands arrived, and SHALL keep at most 32 commands waiting per
+device. Commands of different devices, and of entities without a device, SHALL be handled
+concurrently.
+
+#### Scenario: Commands for two entities of one device
+- **WHEN** a Remote sends a command for one entity of a device and then a command for another entity of the same device
+- **THEN** the handler of the first command finishes before the handler of the second is called
+
+#### Scenario: Two devices
+- **WHEN** a handler of one device is still running and a command for an entity of another device arrives
+- **THEN** the second command is handled without waiting for the first
