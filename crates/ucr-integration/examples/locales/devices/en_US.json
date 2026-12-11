@@ -1,0 +1,6 @@
+{
+  "pairing": {
+    "message": "Press the button on {name} to pair it.",
+    "title": "Pairing"
+  }
+}

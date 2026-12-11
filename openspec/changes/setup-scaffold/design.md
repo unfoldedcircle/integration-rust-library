@@ -129,8 +129,11 @@ settings).
 When adding in a reconfiguration, candidates whose id is configured are left out; if that
 leaves none and something was found, the error is already configured.
 
-The texts are fixed, in English, German and French as in the existing drivers. A driver that
-needs other pages writes its own flow; the store works without the scaffold.
+The flow has no text in its code. Its texts are the keys below `setup.devices` of the
+catalog of the library (`crates/ucr-integration/locales/`), in every language the catalog
+has; `DeviceSetupFlow::with_texts` lays a catalog of the driver over it to change single
+texts. A driver that needs other pages writes its own flow; the store works without the
+scaffold.
 
 ### Abort
 
@@ -154,8 +157,8 @@ dropped at once, and it checks it again before it changes the store.
 
 - [A first setup empties the list, as the existing flows do] → A Remote starts a first setup
   only for a driver it has not set up.
-- [Fixed texts and pages] → The parts are public (`DeviceStore`, `SetupContext`), so another
-  flow is little code.
+- [Fixed pages] → The texts can be changed by key; for other pages the parts are public
+  (`DeviceStore`, `SetupContext`), so another flow is little code.
 - [Associated constants instead of methods for the two switches] → They are facts of the
   driver, known at compile time.
 

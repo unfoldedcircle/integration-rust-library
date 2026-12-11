@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 use ucr_integration::config::{DeviceChange, DeviceConfig, DeviceStore};
 use ucr_integration::entity::{CommandError, EntityHandle, Switch, SwitchCommand, SwitchState};
+use ucr_integration::i18n::{Args, Catalog};
 use ucr_integration::setup::{
     Candidate, Confirmation, DeviceSetup, DeviceSetupFlow, SetupContext, SetupError,
 };
@@ -44,8 +45,12 @@ fn lamp(name: &str, address: &str) -> Lamp {
     }
 }
 
-/// How a lamp is found and paired. Everything else of the setup is the standard flow.
-struct LampSetup;
+/// How a lamp is found and paired. Everything else of the setup is the standard flow, whose
+/// pages the library has in its own languages.
+struct LampSetup {
+    /// The texts of the pairing page, from `examples/locales/devices`.
+    texts: Catalog,
+}
 
 impl DeviceSetup for LampSetup {
     type Device = Lamp;
@@ -72,9 +77,10 @@ impl DeviceSetup for LampSetup {
     }
 
     async fn pair(&self, ctx: &mut SetupContext, found: Lamp) -> Result<Lamp, SetupError> {
-        let message = format!("Press the button on {} to pair it.", found.name);
-        ctx.confirm(Confirmation::new("Pairing").message(message))
-            .await?;
+        let name = Args::new().with("name", found.name.as_str());
+        let page = Confirmation::new(self.texts.text("pairing.title"))
+            .message(self.texts.format("pairing.message", &name));
+        ctx.confirm(page).await?;
         Ok(found)
     }
 }
@@ -152,8 +158,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         env!("CARGO_PKG_VERSION"),
     )?;
     let lamps = DeviceStore::<Lamp>::open("lamps.json").await?;
+    // One document per language, here as part of the binary. `Catalog::from_dir` reads
+    // them from a directory instead, where a new language is a new file.
+    let texts = Catalog::builder()
+        .language("en_US", include_str!("locales/devices/en_US.json"))
+        .language("de_DE", include_str!("locales/devices/de_DE.json"))
+        .build()?;
     let integration = Integration::builder(metadata)
-        .setup(DeviceSetupFlow::new(LampSetup, lamps.clone()))
+        .setup(DeviceSetupFlow::new(LampSetup { texts }, lamps.clone()))
         .bind()
         .await?;
     info!("listening on {}", integration.local_addr());

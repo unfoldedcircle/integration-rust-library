@@ -22,7 +22,8 @@ running driver about a new device.
 - `ucr_integration::setup`: `DeviceSetup`, the part a driver writes (`discover`, `pair`,
   optionally `reconfigure`), and `DeviceSetupFlow`, the setup flow made from it, with the
   menu, the address page, the choice among found devices and the check for devices that are
-  configured already. Its texts are in English, German and French.
+  configured already. Its texts come from the catalog of translations of the library
+  (change `translation-catalogs`), and a driver can change single ones.
 - `SetupContext::aborted`: resolves when the setup was aborted, for a flow that waits on
   something other than a question (issue #22). The scaffold uses it, and stores nothing for
   a setup that was aborted.

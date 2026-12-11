@@ -1,0 +1,35 @@
+{
+  "setup": {
+    "devices": {
+      "address": {
+        "label": "Adresse",
+        "note": "Adresse leer lassen, um Geräte im Netzwerk zu suchen.",
+        "search": "Suche",
+        "title": "Einrichtungsmodus"
+      },
+      "choice": {
+        "label": "Gerät",
+        "title": "Gerät auswählen"
+      },
+      "error": {
+        "none_found": "Es wurde kein Gerät gefunden.",
+        "not_in_list": "Diese Auswahl ist nicht in der Liste.",
+        "not_stored": "Die Konfiguration konnte nicht gespeichert werden."
+      },
+      "menu": {
+        "action": "Aktion",
+        "add": "Neues Gerät hinzufügen",
+        "configure": "Ausgewähltes Gerät konfigurieren",
+        "devices": "Konfigurierte Geräte",
+        "remove": "Ausgewähltes Gerät entfernen",
+        "reset": "Konfiguration zurücksetzen und neu einrichten",
+        "title": "Konfigurationsmodus"
+      }
+    },
+    "error": {
+      "invalid_value": "Der Wert von {field} ist ungültig.",
+      "missing_value": "Der Wert von {field} fehlt.",
+      "unexpected": "Die Einrichtung ist unerwartet fehlgeschlagen."
+    }
+  }
+}

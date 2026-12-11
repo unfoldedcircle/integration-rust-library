@@ -5,12 +5,24 @@
 //! integration with the URL `ws://<address of this computer>:9090` and start its setup.
 
 use tracing::info;
+use ucr_integration::i18n::{Args, Catalog, CatalogError};
 use ucr_integration::logging::Level;
 use ucr_integration::setup::{Confirmation, Field, Form, SetupContext, SetupError};
-use ucr_integration::{DriverMetadata, Error, Integration, MessageTracing, Text};
+use ucr_integration::{DriverMetadata, Integration, MessageTracing};
+
+/// The texts of the example in all its languages, from `examples/locales/setup`: one
+/// document per language. Here they are part of the binary. A driver that ships its
+/// documents next to its binary reads them with `Catalog::from_dir`, and gets a new
+/// language with a new file.
+fn texts() -> Result<Catalog, CatalogError> {
+    Catalog::builder()
+        .language("en_US", include_str!("locales/setup/en_US.json"))
+        .language("de_DE", include_str!("locales/setup/de_DE.json"))
+        .build()
+}
 
 /// The setup, from the values of the first page to its result.
-async fn setup(mut ctx: SetupContext) -> Result<(), SetupError> {
+async fn setup(mut ctx: SetupContext, texts: Catalog) -> Result<(), SetupError> {
     let address = ctx.values().text("address")?.to_owned();
     info!(
         reconfigure = ctx.reconfigure(),
@@ -18,28 +30,30 @@ async fn setup(mut ctx: SetupContext) -> Result<(), SetupError> {
         "setup for {address}"
     );
     if address.is_empty() {
-        return Err(SetupError::not_found("No address was entered."));
+        return Err(SetupError::not_found(texts.text("error.no_address")));
     }
 
     // A question the user can get wrong: ask until the answer is right.
-    let pairing = Form::new(Text::en("Pairing").with("de", "Koppeln"))
-        .field(Field::label(
-            "info",
-            "Note",
-            "The PIN of this example is 1234.",
-        ))
-        .field(Field::number("pin", "PIN", 0).min(0).max(9999));
+    // A text with a parameter.
+    let note = texts.format("pairing.note_text", &Args::new().with("pin", 1234));
+    let pairing = Form::new(texts.text("pairing.title"))
+        .field(Field::label("info", texts.text("pairing.note"), note))
+        .field(
+            Field::number("pin", texts.text("pairing.pin"), 0)
+                .min(0)
+                .max(9999),
+        );
     let mut input = ctx.ask(pairing.clone()).await?;
     while input.parse::<u16>("pin")? != 1234 {
         input = ctx
-            .ask_again(pairing.clone(), "This is not the PIN of the device.")
+            .ask_again(pairing.clone(), texts.text("pairing.wrong_pin"))
             .await?;
     }
 
     ctx.confirm(
-        Confirmation::new("Almost done")
-            .message("Press the button on the device, then continue.")
-            .footer("The button is on the back."),
+        Confirmation::new(texts.text("confirm.title"))
+            .message(texts.text("confirm.message"))
+            .footer(texts.text("confirm.footer")),
     )
     .await?;
 
@@ -49,20 +63,22 @@ async fn setup(mut ctx: SetupContext) -> Result<(), SetupError> {
 }
 
 #[tokio::main]
-async fn main() -> Result<(), Error> {
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The debug level shows the traced messages.
     ucr_integration::logging::init_with_level(Level::Debug);
 
     // The first page of the setup is part of the metadata: the Remote shows it before it
     // starts the flow.
-    let first_page = Form::new("Connect to the device")
-        .field(Field::text("address", "IP address").pattern(r"^[0-9a-zA-Z.:-]*$"));
+    let texts = texts()?;
+    let address = Field::text("address", texts.text("first_page.address"));
+    let first_page =
+        Form::new(texts.text("first_page.title")).field(address.pattern(r"^[0-9a-zA-Z.:-]*$"));
     let metadata =
         DriverMetadata::new("setup-example", "Setup example", env!("CARGO_PKG_VERSION"))?
             .with_setup_form(first_page);
 
     let integration = Integration::builder(metadata)
-        .setup(setup)
+        .setup(move |ctx| setup(ctx, texts.clone()))
         // Traced messages show the conversation; the values the user enters are replaced.
         .message_tracing(MessageTracing::All)
         .bind()
@@ -70,5 +86,6 @@ async fn main() -> Result<(), Error> {
     info!("listening on {}", integration.local_addr());
 
     // Until Ctrl-C or SIGTERM.
-    integration.run_until_shutdown().await
+    integration.run_until_shutdown().await?;
+    Ok(())
 }

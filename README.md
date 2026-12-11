@@ -15,7 +15,8 @@ driver, sets it up, subscribes to its entities and sends them commands. The libr
   checked options; other entity types in an untyped form); devices that group entities, with their connection state, a
   signal for when a Remote uses them and a supervisor that keeps them connected meanwhile; setup flows written as one
   asynchronous function, with typed pages, and a standard flow for drivers with a stored list of devices; voice
-  assistants with the audio of the Remote's microphone as a sequence of chunks; message tracing; settings from the
+  assistants with the audio of the Remote's microphone as a sequence of chunks; message tracing; texts in every language
+  from catalogs of translations, one JSON document per language with ICU MessageFormat values; settings from the
   environment variables of the Remote, a configuration store, mDNS advertisement, and log output with priorities for the
   systemd journal. Secure WebSocket (`wss`) with the optional feature `tls`. Discovery of devices with mDNS, through the
   avahi daemon of the machine or in the process.
