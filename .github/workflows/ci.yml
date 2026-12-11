@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to a branch replaces its running checks.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # The toolchain the library is built and tested with.
+  TOOLCHAIN_VERSION: "1.89.0"
+  # `rust-version` of Cargo.toml.
+  MSRV_VERSION: "1.88.0"
+
+jobs:
+  fmt:
+    name: fmt
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install "$TOOLCHAIN_VERSION" --profile minimal --component rustfmt
+          rustup default "$TOOLCHAIN_VERSION"
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+  test:
+    name: clippy, test (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: default features
+            flags: ""
+          - name: no features
+            flags: "--no-default-features"
+          - name: all features
+            flags: "--all-features"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install "$TOOLCHAIN_VERSION" --profile minimal --component clippy
+          rustup default "$TOOLCHAIN_VERSION"
+
+      - name: Run clippy
+        run: cargo clippy --all-targets ${{ matrix.flags }} -- -D warnings
+
+      - name: Run tests
+        run: cargo test ${{ matrix.flags }}
+
+  checks:
+    name: msrv, docs, aarch64
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchains
+        run: |
+          rustup toolchain install "$MSRV_VERSION" --profile minimal
+          rustup toolchain install "$TOOLCHAIN_VERSION" --profile minimal --target aarch64-unknown-linux-gnu
+          rustup default "$TOOLCHAIN_VERSION"
+
+      # The libraries only: dev-dependencies may need a newer compiler.
+      - name: Build with the minimum supported Rust version
+        run: |
+          cargo +"$MSRV_VERSION" check --lib
+          cargo +"$MSRV_VERSION" check --lib --no-default-features
+          cargo +"$MSRV_VERSION" check --lib --all-features
+
+      - name: Build the documentation
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: |
+          cargo doc --no-deps --all-features
+          cargo doc --no-deps --no-default-features
+
+      # A build check only, for the architecture of the Remote.
+      - name: Build for aarch64 Linux
+        run: cargo check --lib --all-features --target aarch64-unknown-linux-gnu
+
+  openspec:
+    name: openspec
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      # The version is pinned, see openspec/README.md.
+      - name: Validate the open changes and the living specs
+        run: |
+          npx --yes @fission-ai/openspec@2.3.0 validate --changes --strict --no-interactive
+          npx --yes @fission-ai/openspec@2.3.0 validate --specs --strict --no-interactive

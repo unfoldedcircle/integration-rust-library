@@ -1,0 +1,89 @@
+schema: spec-driven-with-adr
+
+# Project context — injected into every artifact so authors (human or agent) share it.
+context: |
+  integration-rust-library is the Rust SDK for writing integration drivers for the Unfolded
+  Circle Remote Two and Remote 3. A driver is a WebSocket server that speaks the Integration API
+  (https://github.com/unfoldedcircle/core-api/tree/main/integration-api); the Remote is the
+  client. Crates: `ucr-integration` (the library a driver depends on) and
+  `ucr-integration-testing` (a Remote simulator for driver tests). License MIT OR Apache-2.0.
+
+  Users are driver developers and their coding agents, so the public API is the product: it must
+  be typed, hard to misuse, documented with compiled examples, and stable. A change that breaks
+  the public API says so (**BREAKING**) and gets a `CHANGELOG.md` entry under `### Changed`.
+
+  Drivers run on the Remote (aarch64 Linux, battery powered, memory shared with the Remote's
+  own services and the UI, logging to the systemd journal) and on servers. The library must not busy-poll, must
+  bound every queue and buffer, and must not panic or drop a connection because of what a Remote
+  or a driver callback does.
+
+  Stack: Rust edition 2024, minimum supported Rust version 1.88 (`rust-version` in Cargo.toml),
+  Tokio, tokio-tungstenite for the WebSocket server, the `uc_api` model crate
+  (https://github.com/unfoldedcircle/api-model-rs) for the wire types, `tracing` for logging.
+  Actix is not used. The sibling library ucr-ws-client
+  (https://github.com/unfoldedcircle/ucr-ws-client) is what drivers use for WebSocket connections
+  to their devices; shared dependencies (tokio, tokio-tungstenite, rustls) stay on versions
+  compatible with it.
+
+  New crates and dependencies are ask-first: name each with its license in the proposal; only
+  licenses compatible with MIT OR Apache-2.0 are accepted.
+
+  Verification, identical to what CI runs: `cargo fmt --all -- --check`;
+  `cargo clippy --all-targets -- -D warnings` and `cargo test`, each also with
+  `--no-default-features` and `--all-features`; `cargo +1.88.0 check --lib`;
+  `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features`. Behaviour is verified with
+  unit tests and with end-to-end tests that drive a real server through the Remote simulator of
+  `ucr-integration-testing`; nothing may depend on a physical Remote to be tested.
+
+  Never log secrets (auth tokens, passwords, PINs, values of setup fields, credentials in URLs);
+  message tracing redacts them.
+
+  Where things live: durable architecture decisions in docs/adr/ (immutable — supersede, never
+  edit); guides in docs/; behaviour in openspec/. `CHANGELOG.md` gets an entry for every
+  user-visible change, in the same commit; commit messages as in CONTRIBUTING.md.
+
+# Per-artifact rules — appended to the matching artifact's instructions.
+rules:
+  proposal:
+    - Name the Integration API messages and the API version the change depends on, and what
+      happens with a Remote that reports an older version.
+    - Name every new dependency with its license and the feature flag it sits behind, if any.
+  design:
+    - Open with a Current State Analysis (CSA) measured against a named commit — concrete
+      counts and `file:line` references for what exists today, not estimates.
+    - If the change touches a risky surface (the WebSocket transport, authentication, message
+      dispatch and ordering, task lifecycle and shutdown, standby and reconnect, voice audio
+      streaming, files written to the config directory), include a Failure Mode Analysis under
+      Risks / Trade-offs, one line per mode in `[Risk] → Mitigation` form.
+    - Show the public API the change adds or alters as Rust signatures with a short usage
+      example, and say whether it is a breaking change.
+    - State every bound the change introduces (queue sizes, timeouts, message sizes) and what
+      happens when it is exceeded.
+    - Under Migration Plan, state the verification target (unit tests, end-to-end tests with
+      the Remote simulator, the core simulator, or a Remote) and the feature flags it is built
+      with.
+  specs:
+    - Requirements describe behaviour a driver developer or a Remote can observe (public API
+      results, messages on the wire, timings, log output); no file paths or internal names.
+    - For an internal refactor with no observable behaviour, scenarios may assert a
+      developer-observable outcome. Keep them terse.
+    - Add new behaviour as its own ADDED requirement instead of lengthening a MODIFIED one, so it
+      is checked against the 500-character limit the `specs` instruction of the schema describes.
+  tasks:
+    - Order phases by dependency and make them file-disjoint where possible, so independent
+      phases can run as parallel git-worktree agents. Call out cross-phase dependencies
+      explicitly.
+    - Every phase that adds or changes Rust code lists its unit tests; a bug fix lists a test
+      that fails without the fix.
+    - Include the rustdoc for new public items and the `CHANGELOG.md` entry as explicit
+      checkboxes.
+
+operations:
+  apply:
+    guidance:
+      - Run the verification lines of the project context before marking a task done; report
+        failures verbatim rather than summarizing them.
+  archive:
+    guidance:
+      - Archive only after the implementing pull request has merged to `main`, and name the
+        pull request in the archive summary.
