@@ -17,6 +17,7 @@
 
 use std::fmt;
 use std::io::IsTerminal;
+use std::str::FromStr;
 
 use tracing::level_filters::LevelFilter;
 use tracing::{Event, Subscriber};
@@ -26,6 +27,9 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{Layer, Registry, reload};
+
+use crate::Text;
+use crate::setup::{DropdownField, Field};
 
 /// The environment variable with the log level.
 const LEVEL_VARIABLE: &str = "UC_LOG_LEVEL";
@@ -59,15 +63,42 @@ impl Level {
         }
     }
 
-    /// The level with the given name, in any case.
-    fn named(name: &str) -> Option<Self> {
+    /// The name of the level, as in the environment variable `UC_LOG_LEVEL`.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Trace => "trace",
+            Self::Debug => "debug",
+            Self::Info => "info",
+            Self::Warn => "warn",
+            Self::Error => "error",
+        }
+    }
+}
+
+impl fmt::Display for Level {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+/// A text that is not the name of a [`Level`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("not a log level")]
+pub struct UnknownLevel;
+
+/// Reads the name of a level, in any case: `trace`, `debug`, `info`, `warn` (or `warning`)
+/// and `error`.
+impl FromStr for Level {
+    type Err = UnknownLevel;
+
+    fn from_str(name: &str) -> Result<Self, UnknownLevel> {
         match name.to_ascii_lowercase().as_str() {
-            "trace" => Some(Self::Trace),
-            "debug" => Some(Self::Debug),
-            "info" => Some(Self::Info),
-            "warn" | "warning" => Some(Self::Warn),
-            "error" => Some(Self::Error),
-            _ => None,
+            "trace" => Ok(Self::Trace),
+            "debug" => Ok(Self::Debug),
+            "info" => Ok(Self::Info),
+            "warn" | "warning" => Ok(Self::Warn),
+            "error" => Ok(Self::Error),
+            _ => Err(UnknownLevel),
         }
     }
 }
@@ -96,6 +127,34 @@ impl LogHandle {
             .find(|level| level.filter() == filter)
             .unwrap_or(Level::Error)
     }
+
+    /// A field for a setup page that lets the user choose the log level, with the current
+    /// level selected. The value of the field is the name of the level:
+    ///
+    /// ```
+    /// # use ucr_integration::logging::LogHandle;
+    /// # use ucr_integration::setup::{Form, SetupContext, SetupError};
+    /// # async fn flow(mut ctx: SetupContext, log: LogHandle) -> Result<(), SetupError> {
+    /// let form = Form::new("Settings").field(log.level_field("log_level", "Log level"));
+    /// let input = ctx.ask(form).await?;
+    /// log.set_level(input.parse("log_level")?);
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// The level is that of the running driver. To have it after a restart, store it with
+    /// the configuration of the driver and start with [`init_with_level`].
+    pub fn level_field(&self, id: impl Into<String>, label: impl Into<Text>) -> DropdownField {
+        let levels = [
+            Level::Error,
+            Level::Warn,
+            Level::Info,
+            Level::Debug,
+            Level::Trace,
+        ];
+        let items = levels.map(|level| (level.name(), level.name()));
+        Field::dropdown(id, label, items).selected(self.level().name())
+    }
 }
 
 /// Sets up the log output of the process, with the level of the environment variable
@@ -115,8 +174,7 @@ pub fn init() -> LogHandle {
     let level = std::env::var(LEVEL_VARIABLE).ok();
     init_with_level(
         level
-            .as_deref()
-            .and_then(Level::named)
+            .and_then(|level| level.parse().ok())
             .unwrap_or(Level::Info),
     )
 }
@@ -302,12 +360,56 @@ mod tests {
 
     #[test]
     fn level_names() {
-        assert_eq!(Level::named("trace"), Some(Level::Trace));
-        assert_eq!(Level::named("DEBUG"), Some(Level::Debug));
-        assert_eq!(Level::named("Info"), Some(Level::Info));
-        assert_eq!(Level::named("warn"), Some(Level::Warn));
-        assert_eq!(Level::named("warning"), Some(Level::Warn));
-        assert_eq!(Level::named("error"), Some(Level::Error));
-        assert_eq!(Level::named("verbose"), None);
+        let named = |name: &str| name.parse::<Level>();
+        assert_eq!(named("trace"), Ok(Level::Trace));
+        assert_eq!(named("DEBUG"), Ok(Level::Debug));
+        assert_eq!(named("Info"), Ok(Level::Info));
+        assert_eq!(named("warn"), Ok(Level::Warn));
+        assert_eq!(named("warning"), Ok(Level::Warn));
+        assert_eq!(named("error"), Ok(Level::Error));
+        assert_eq!(named("verbose"), Err(UnknownLevel));
+        // A name that is written is read as the same level.
+        for level in [
+            Level::Trace,
+            Level::Debug,
+            Level::Info,
+            Level::Warn,
+            Level::Error,
+        ] {
+            assert_eq!(named(&level.to_string()), Ok(level));
+        }
+    }
+
+    #[test]
+    fn a_setup_page_can_offer_the_level() {
+        use std::collections::HashMap;
+
+        use crate::setup::{Form, InputValues, SetupErrorKind};
+
+        capture(Level::Info, true, |log| {
+            let form = Form::new("Settings").field(log.level_field("log_level", "Log level"));
+            let page = serde_json::to_value(form.to_wire()).unwrap();
+            let field = &page["settings"][0];
+            assert_eq!(field["id"], "log_level");
+            let dropdown = &field["field"]["dropdown"];
+            assert_eq!(dropdown["value"], "info");
+            let ids: Vec<_> = dropdown["items"].as_array().unwrap().iter().collect();
+            let ids: Vec<_> = ids
+                .iter()
+                .map(|item| item["id"].as_str().unwrap())
+                .collect();
+            assert_eq!(ids, ["error", "warn", "info", "debug", "trace"]);
+
+            // The answer of the user.
+            let answer = |value: &str| {
+                let values = HashMap::from([("log_level".to_owned(), value.to_owned())]);
+                InputValues::new(values)
+            };
+            log.set_level(answer("debug").parse("log_level").unwrap());
+            assert_eq!(log.level(), Level::Debug);
+            let error = answer("loud").parse::<Level>("log_level").unwrap_err();
+            assert_eq!(error.kind(), SetupErrorKind::InvalidInput);
+            assert!(error.to_string().contains("log_level"), "{error}");
+        });
     }
 }

@@ -8,10 +8,12 @@
 mod auth;
 pub mod config;
 mod device;
+pub mod discovery;
 mod engine;
 pub mod entity;
 mod env;
 mod error;
+pub mod i18n;
 mod integration;
 #[cfg(feature = "logging")]
 pub mod logging;
@@ -22,6 +24,7 @@ mod metadata;
 mod protocol;
 pub mod setup;
 mod state;
+pub mod supervisor;
 mod text;
 #[cfg(feature = "tls")]
 mod tls;

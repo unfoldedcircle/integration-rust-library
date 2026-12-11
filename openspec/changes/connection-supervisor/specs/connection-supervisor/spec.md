@@ -1,0 +1,83 @@
+# Spec Delta
+
+## Purpose
+
+Keeps a device of a driver connected while a Remote uses it, so that a driver only writes how
+to connect and what to do while connected.
+
+## ADDED Requirements
+
+### Requirement: The device is connected while it is wanted
+A supervisor SHALL call the connect function of the driver when the device becomes wanted.
+When the device is not wanted anymore, it SHALL tell the function to close the connection,
+and SHALL end the function if it has not returned within the grace time. It SHALL do the same
+and stop when the device is removed or the driver stops.
+
+#### Scenario: A Remote subscribes
+- **WHEN** a Remote subscribes to an entity of a supervised device
+- **THEN** the connect function is called
+
+#### Scenario: The Remote goes to standby
+- **WHEN** the only Remote that uses the connected device sends `enter_standby`
+- **THEN** the connect function is told to close the connection, and after it returned the device is disconnected and its entities keep their state
+
+#### Scenario: A function that does not return
+- **WHEN** the function is told to close the connection and does not return within the grace time
+- **THEN** it is ended
+
+### Requirement: The connection of the device is reported
+The supervisor SHALL set the device to connected when the connect function reports that the
+connection is up, and to unreachable when an attempt fails or when it waits before the next
+attempt. It SHALL NOT set the device to connecting.
+
+#### Scenario: A reconnect at a wake
+- **WHEN** a Remote wakes up and the connect function reports the connection as up
+- **THEN** the Remote receives no `entity_change` with state `UNAVAILABLE`
+
+#### Scenario: The device does not answer
+- **WHEN** the connect function fails
+- **THEN** the entities of the device are unavailable until an attempt succeeds
+
+### Requirement: A lost connection is tried again with a growing delay
+While the device is wanted, the supervisor SHALL call the connect function again after it
+returned. The first attempt, and the attempt after a connection that was up for the stable
+time, SHALL be made at once. Each further attempt SHALL wait: the initial delay, then twice
+the delay before, up to the maximum delay, each shortened by a random part of up to a fifth.
+A connect function that panics SHALL count as a failed attempt.
+
+#### Scenario: The device is off
+- **WHEN** the connect function fails three times
+- **THEN** the second attempt came after about the initial delay and the third after about twice that
+
+#### Scenario: The device closes a connection that was up for long
+- **WHEN** a connection was up for the stable time and the connect function returns
+- **THEN** the next attempt is made at once and the entities do not become unavailable if it succeeds
+
+### Requirement: A wake or a request of the driver tries again at once
+When a Remote starts to use the device, or the driver asks for it, while the supervisor waits
+for the next attempt, it SHALL make the attempt at once and start the delays over.
+
+#### Scenario: A Remote wakes up while the supervisor waits
+- **WHEN** the supervisor waits 30 seconds for the next attempt and a Remote wakes up
+- **THEN** the attempt is made at once
+
+### Requirement: Refused credentials end the attempts
+When the connect function reports that the device refused the credentials, the supervisor
+SHALL set the device to unreachable and SHALL make no further attempt until a Remote starts
+to use the device or the driver asks for an attempt.
+
+#### Scenario: A wrong password
+- **WHEN** the connect function reports refused credentials
+- **THEN** it is not called again while nothing else happens
+
+#### Scenario: The driver has new credentials
+- **WHEN** the attempts ended for refused credentials and the driver asks for an attempt
+- **THEN** the connect function is called
+
+### Requirement: The connect function learns about wakes
+While the connect function runs, it SHALL be able to wait for the moment a Remote starts to
+use the device, so that it can read the state of the device again.
+
+#### Scenario: A second Remote wakes up
+- **WHEN** the device is connected and a second Remote starts to use it
+- **THEN** the connect function is told

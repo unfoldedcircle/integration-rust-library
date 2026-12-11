@@ -4,6 +4,7 @@
 //! through a [`SetupContext`] and returns when the driver is set up. Register it with
 //! [`IntegrationBuilder::setup`](crate::IntegrationBuilder::setup).
 
+mod devices;
 mod error;
 mod form;
 mod values;
@@ -20,12 +21,15 @@ use tokio::time::{Instant, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
 use tracing::error;
 
+pub use self::devices::{Candidate, DeviceSetup, DeviceSetupFlow};
 pub use self::error::{SetupError, SetupErrorKind};
 pub use self::form::{Confirmation, DropdownField, Field, Form, NumberField, TextField};
 pub use self::values::InputValues;
 use crate::Text;
+use crate::discovery::Discovery;
 use crate::engine::Command;
 use crate::engine::core::Input;
+use crate::i18n::Catalog;
 
 /// How often the Remote is shown that a flow is still working.
 const PROGRESS_INTERVAL: Duration = Duration::from_secs(10);
@@ -124,11 +128,47 @@ pub struct SetupContext {
     setup: u64,
     request: SetupRequest,
     engine: mpsc::Sender<Command>,
+    discovery: Discovery,
     /// The answers of the user. Closed when the setup is aborted.
     replies: mpsc::Receiver<UserData>,
+    /// Cancelled when the setup is aborted.
+    aborted: CancellationToken,
 }
 
 impl SetupContext {
+    /// Discovery, to find the devices of the driver in the local network and offer them to
+    /// the user. See [`discovery`](crate::discovery).
+    pub fn discovery(&self) -> Discovery {
+        self.discovery.clone()
+    }
+
+    /// Waits until the setup is aborted: by the user, by the Remote, or because the Remote
+    /// disconnected.
+    ///
+    /// The questions of the context fail when the setup is aborted. This is for a flow that
+    /// waits on something else, such as a search or the pairing of a device, and should end
+    /// that at once and store nothing:
+    ///
+    /// ```
+    /// # use ucr_integration::setup::{SetupContext, SetupError};
+    /// # async fn pair() -> Result<(), SetupError> { Ok(()) }
+    /// # async fn flow(ctx: SetupContext) -> Result<(), SetupError> {
+    /// tokio::select! {
+    ///     () = ctx.aborted() => return Err(SetupError::aborted()),
+    ///     paired = pair() => paired?,
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn aborted(&self) {
+        self.aborted.cancelled().await;
+    }
+
+    /// The signal of [`aborted`](Self::aborted), to hold next to the context.
+    pub(crate) fn abort_token(&self) -> CancellationToken {
+        self.aborted.clone()
+    }
+
     /// Whether the driver is set up already and the user wants to change its configuration.
     pub fn reconfigure(&self) -> bool {
         self.request.reconfigure
@@ -240,6 +280,7 @@ pub(crate) fn spawn(
     setup: u64,
     request: SetupRequest,
     engine: mpsc::Sender<Command>,
+    discovery: Discovery,
 ) -> FlowLink {
     // The core accepts an answer only while a page is shown, so one place is enough.
     let (replies, replies_rx) = mpsc::channel(1);
@@ -248,7 +289,9 @@ pub(crate) fn spawn(
         setup,
         request,
         engine: engine.clone(),
+        discovery,
         replies: replies_rx,
+        aborted: aborted.clone(),
     };
     tokio::spawn(run(flow.clone(), ctx, engine, aborted.clone()));
     FlowLink {
@@ -284,7 +327,9 @@ async fn run(
                 Ok(result) => result,
                 Err(_) => {
                     error!("the setup flow panicked");
-                    Err(SetupError::other("the setup flow failed unexpectedly"))
+                    Err(SetupError::other(
+                        Catalog::library().text("setup.error.unexpected"),
+                    ))
                 }
             },
             () = &mut grace => break Err(SetupError::aborted()),
@@ -343,7 +388,13 @@ mod tests {
                 values: InputValues::new(HashMap::from([("first".to_owned(), "1".to_owned())])),
                 language: Some("de".to_owned()),
             };
-            let link = spawn(&erase(flow), 3, request, engine_tx);
+            let link = spawn(
+                &erase(flow),
+                3,
+                request,
+                engine_tx,
+                Discovery::new(Vec::new()),
+            );
             Self { link, engine }
         }
 

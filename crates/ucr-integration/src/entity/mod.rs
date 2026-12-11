@@ -16,6 +16,7 @@ mod sensor;
 mod switch;
 pub mod ui;
 mod voice_assistant;
+mod webview;
 pub(crate) mod worker;
 
 use std::marker::PhantomData;
@@ -50,6 +51,10 @@ pub use self::switch::{
 };
 pub use self::voice_assistant::{
     VoiceAssistant, VoiceAssistantFeature, VoiceAssistantState, VoiceAssistantUpdate,
+};
+pub use self::webview::{
+    Webview, WebviewAuth, WebviewButtonAction, WebviewCookie, WebviewFunction, WebviewKey,
+    WebviewState, WebviewUpdate, WebviewUserAgent,
 };
 use crate::Text;
 use crate::protocol::entity::EntityDef;

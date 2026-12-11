@@ -16,9 +16,9 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   # The toolchain the library is built and tested with.
-  TOOLCHAIN_VERSION: "1.89.0"
+  TOOLCHAIN_VERSION: "1.93.0"
   # `rust-version` of Cargo.toml.
-  MSRV_VERSION: "1.88.0"
+  MSRV_VERSION: "1.92.0"
 
 jobs:
   fmt:

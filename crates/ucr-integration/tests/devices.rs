@@ -293,3 +293,47 @@ async fn commands_of_a_device_run_in_order_and_devices_run_independently() {
         ["end a1 wait", "start a2 go", "end a2 go"]
     );
 }
+
+#[tokio::test]
+async fn a_device_is_woken_each_time_a_remote_starts_to_use_it() {
+    let driver = Driver::start().await;
+    let bridge = driver.handle.add_device("bridge-1").await.unwrap();
+    add_switch(&bridge, "a", SwitchState::On).await;
+    let mut wanted = bridge.wanted();
+    let woken = async |wanted: &mut Wanted| {
+        let woken = tokio::time::timeout(SOON, wanted.woken()).await;
+        woken.expect("a wake in time").unwrap();
+    };
+    let asleep = async |wanted: &mut Wanted| {
+        let woken = tokio::time::timeout(SILENCE, wanted.woken()).await;
+        assert!(woken.is_err(), "an unexpected wake");
+    };
+
+    let mut first = RemoteSimulator::connect(driver.addr).await.unwrap();
+    asleep(&mut wanted).await;
+    subscribe(&mut first, &["a"]).await;
+    woken(&mut wanted).await;
+    asleep(&mut wanted).await;
+
+    // A second Remote, while the device is wanted already.
+    let mut second = RemoteSimulator::connect(driver.addr).await.unwrap();
+    subscribe(&mut second, &["a"]).await;
+    woken(&mut wanted).await;
+
+    // Standby and back before the driver looked: the value did not change, the wake is
+    // not lost.
+    second.send_event("enter_standby", None).await.unwrap();
+    first.send_event("enter_standby", None).await.unwrap();
+    first.send_event("exit_standby", None).await.unwrap();
+    let response = first.request("get_entity_states", None).await.unwrap();
+    assert_eq!(response["code"], 200);
+    assert!(wanted.get());
+    woken(&mut wanted).await;
+    asleep(&mut wanted).await;
+
+    // A value made later does not see the wakes before it.
+    asleep(&mut bridge.wanted()).await;
+
+    bridge.remove().await.unwrap();
+    assert!(matches!(wanted.woken().await, Err(Error::Stopped)));
+}

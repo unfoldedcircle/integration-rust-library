@@ -1,0 +1,15 @@
+#!/bin/sh
+# Stands in for avahi-browse in tests/discovery.rs: reports two services of the type it is
+# asked for, then keeps running as the tool does. Its process id is written where the test
+# that asked for the type finds it.
+type="$4"
+if [ "$1 $2 $3" != "--parsable --resolve --no-db-lookup" ] || [ -z "$type" ]; then
+    echo "unexpected arguments: $*" >&2
+    exit 2
+fi
+echo $$ > "${TMPDIR:-/tmp}/ucr-avahi-browse-fixture.$PPID.$type.pid"
+printf '%s\n' "+;eth0;IPv4;Living\\032room;$type;local"
+printf '%s\n' "=;eth0;IPv4;Living\\032room;$type;local;bridge.local;192.168.1.20;443;\"modelid=BSB002\" \"bridgeid=001788fffe\""
+printf '%s\n' "=;eth0;IPv6;Living\\032room;$type;local;bridge.local;fe80::217:88ff:fe00:1;443;\"modelid=BSB002\" \"bridgeid=001788fffe\""
+printf '%s\n' "=;eth0;IPv4;Lamp;$type;local;lamp.local;192.168.1.30;80;\"modelid=LCT015\""
+exec sleep 600

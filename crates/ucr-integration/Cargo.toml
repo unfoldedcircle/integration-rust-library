@@ -22,6 +22,7 @@ tls = ["dep:rustls", "dep:tokio-rustls"]
 
 [dependencies]
 bytes = { workspace = true }
+formatjs_icu_messageformat = { workspace = true }
 futures-util = { workspace = true }
 mdns-sd = { workspace = true, optional = true }
 prost = { workspace = true }
@@ -29,7 +30,7 @@ rustls = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true, features = ["macros", "net", "rt", "signal", "sync", "time"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt", "signal", "sync", "time"] }
 tokio-rustls = { workspace = true, optional = true }
 tokio-tungstenite = { workspace = true, features = ["handshake"] }
 tokio-util = { workspace = true }
@@ -56,6 +57,18 @@ required-features = ["logging"]
 
 [[example]]
 name = "device"
+required-features = ["logging"]
+
+[[example]]
+name = "supervisor"
+required-features = ["logging"]
+
+[[example]]
+name = "devices"
+required-features = ["logging"]
+
+[[example]]
+name = "media_browse"
 required-features = ["logging"]
 
 [[example]]

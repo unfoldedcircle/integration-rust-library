@@ -67,8 +67,51 @@ _Changes in the next release_
   address next to plain WebSocket, `listen_tls_only` serves it alone. `TlsConfig` takes the certificate and key as
   PEM or a `rustls::ServerConfig`; the driver installs the rustls `CryptoProvider`. The mDNS advertisement names the
   secure listener with `wss_port` or `wss`.
+- Device discovery (`ucr_integration::discovery`, `IntegrationHandle::discovery`, `SetupContext::discovery`): a
+  driver looks for mDNS services with an `MdnsQuery` (service type, patterns for name and properties) once with
+  `Discovery::find` or continuously with `Discovery::browse`. Who discovers is an `MdnsProvider`: `AvahiBrowse` uses
+  the avahi daemon of the machine through the `avahi-browse` tool and is tried first, `InProcessMdns` (feature
+  `mdns`) is used where that does not work, and `IntegrationBuilder::mdns_discovery` sets another one.
+- `ucr_integration::supervisor`: a `Supervisor` keeps a device connected while a Remote uses it. The driver writes
+  one function per connection, which gets a `Link`; the supervisor reports the connection of the device, tries again
+  with a growing delay while the device cannot be reached, at once when a Remote wakes up or with
+  `SupervisorHandle::retry`, and stops trying after refused credentials (`ConnectError::Unauthorized`). It does not
+  report `Connecting`, so the entities do not turn unavailable for a moment each time a Remote wakes up.
+- `Wanted::woken` tells each time a Remote starts to use a device, also while the device is wanted already.
+- The position of a media player that plays is counted on by the library when it sends attributes it kept, in
+  `entity_states` and after standby, so a Remote that wakes up shows the right position. `media_position` and
+  `media_position_updated_at` are always sent together.
+- `ucr_integration::i18n`: a `Catalog` gives texts in every language from one JSON document per language
+  (`en_US.json`, `de_DE.json`), the form translation services exchange. Values are ICU MessageFormat, with `{name}`
+  parameters (`Args`) and plurals by the rules of each language. `Catalog::from_dir` reads a directory, so a language
+  is added with a file; `Catalog::library` has the texts of the library itself, and `Catalog::over` lets a driver
+  change single ones.
+- The messages the library adds to a setup (a missing or invalid value, a flow that failed unexpectedly) come from
+  its catalog, in English, German and French so far.
+- `ucr_integration::config`: `DeviceStore` keeps the list of configured devices (`DeviceConfig`) in a file, and
+  `DeviceStore::changes` tells the running driver which devices were added, changed and removed, starting with the
+  stored ones.
+- `ucr_integration::setup`: `DeviceSetupFlow` is the standard setup flow of a driver with several devices. The
+  driver implements `DeviceSetup` (`discover`, `pair`, optionally `reconfigure`); the flow provides the menu to add,
+  change, remove and reset devices, the address page, the choice among found devices (`Candidate`) and the check for
+  devices that are configured already. Its texts come from the catalog of the library, and
+  `DeviceSetupFlow::with_texts` changes single ones.
+- `SetupContext::aborted` resolves when the setup is aborted, for a flow that waits on something other than a
+  question.
+- `LogHandle::level_field` is a dropdown for a setup page with the log levels; `logging::Level` is written as and
+  read from its name, so the answer converts with `InputValues::parse`.
+- Entity kind `Webview` with typed options: the page, credentials (`WebviewAuth`), a certificate exception, cookies
+  (`WebviewCookie`), zoom, background colour, user agent (`WebviewUserAgent`), navigation controls, reload interval,
+  device state API and button actions (`WebviewButtonAction`, `WebviewFunction`, `WebviewKey`). The library checks
+  the options when the entity is added or redefined and reports what a Remote would refuse as `Error::InvalidEntity`.
+  The credentials and cookie values of a web view are replaced in traced messages.
 - `ucr-integration-testing`: `RemoteSimulator`, a simulated Remote for testing a driver without a device.
   `RemoteSimulatorBuilder::api_version` sets the API version it reports.
   `voice_begin`, `voice_data` and `voice_end` send the binary frames of a voice command.
+
+### Changed
+
+- The minimum supported Rust version is 1.92 (was 1.88), which the message formatter of the new translation
+  catalogs needs.
 
 ---

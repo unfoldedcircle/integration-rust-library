@@ -96,7 +96,7 @@ pub struct DeviceHandle {
     commands: mpsc::Sender<Command>,
     /// Executes the commands of the entities of the device, one at a time.
     lane: Lane,
-    wanted: watch::Receiver<bool>,
+    wanted: watch::Receiver<Use>,
 }
 
 impl DeviceHandle {
@@ -104,7 +104,7 @@ impl DeviceHandle {
         id: &str,
         commands: mpsc::Sender<Command>,
         lane: Lane,
-        wanted: watch::Receiver<bool>,
+        wanted: watch::Receiver<Use>,
     ) -> Self {
         Self {
             id: id.into(),
@@ -190,8 +190,15 @@ impl DeviceHandle {
     /// the driver to disconnect, and is subscribed to at least one entity of the device. A
     /// driver that connects to its device only while it is wanted saves the battery of the
     /// device and of the Remote.
+    ///
+    /// [`Wanted::woken`] tells each time a Remote starts to use the device, which is the
+    /// moment to connect to it again or to read its state again.
     pub fn wanted(&self) -> Wanted {
-        Wanted(self.wanted.clone())
+        let seen = *self.wanted.borrow();
+        Wanted {
+            device: self.wanted.clone(),
+            seen,
+        }
     }
 
     /// Removes the device and all its entities from the driver. Removing a device that was
@@ -220,24 +227,53 @@ impl fmt::Debug for DeviceHandle {
     }
 }
 
+/// How a device is used, as the engine tells the driver.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Use {
+    /// Whether a Remote uses the device at the moment.
+    pub(crate) wanted: bool,
+    /// How often a Remote started to use the device.
+    pub(crate) wakes: u64,
+}
+
 /// Whether a Remote uses a device at the moment. Returned by [`DeviceHandle::wanted`].
 #[derive(Debug, Clone)]
-pub struct Wanted(watch::Receiver<bool>);
+pub struct Wanted {
+    device: watch::Receiver<Use>,
+    /// What the owner of this value saw last.
+    seen: Use,
+}
 
 impl Wanted {
-    /// Whether the device is wanted now.
-    pub fn get(&self) -> bool {
-        *self.0.borrow()
+    /// The channel and what was seen of it.
+    pub(crate) fn into_parts(self) -> (watch::Receiver<Use>, Use) {
+        (self.device, self.seen)
     }
 
-    /// Waits until the value changes and returns the new value.
+    /// Takes everything that happened so far as seen.
+    pub(crate) fn catch_up(&mut self) {
+        self.seen = *self.device.borrow();
+    }
+
+    /// Whether the device is wanted now.
+    pub fn get(&self) -> bool {
+        self.device.borrow().wanted
+    }
+
+    /// Waits until the value changes and returns the new value. The first call waits for a
+    /// change since [`DeviceHandle::wanted`] was called.
+    ///
+    /// A value that changes and changes back before anyone looked is no change. To learn
+    /// that a Remote came back, wait for [`woken`](Self::woken).
     ///
     /// # Errors
     ///
     /// [`Error::Stopped`] if the device was removed or the driver is not running anymore.
     pub async fn changed(&mut self) -> Result<bool, Error> {
-        self.0.changed().await.map_err(|_| Error::Stopped)?;
-        Ok(*self.0.borrow_and_update())
+        let seen = self.seen.wanted;
+        let changed = self.device.wait_for(|device| device.wanted != seen).await;
+        self.seen.wanted = changed.map_err(|_| Error::Stopped)?.wanted;
+        Ok(self.seen.wanted)
     }
 
     /// Waits until the device is wanted, or not wanted. Returns at once if it is so already.
@@ -246,7 +282,25 @@ impl Wanted {
     ///
     /// [`Error::Stopped`] if the device was removed or the driver is not running anymore.
     pub async fn wait_for(&mut self, wanted: bool) -> Result<(), Error> {
-        let reached = self.0.wait_for(|value| *value == wanted).await;
-        reached.map(|_| ()).map_err(|_| Error::Stopped)
+        let reached = self.device.wait_for(|device| device.wanted == wanted).await;
+        self.seen.wanted = reached.map_err(|_| Error::Stopped)?.wanted;
+        Ok(())
+    }
+
+    /// Waits until a Remote starts to use the device: it woke up from standby, connected, or
+    /// subscribed to the first entity of the device. Returns at once if that happened since
+    /// the last call, or since [`DeviceHandle::wanted`] was called.
+    ///
+    /// Other than a change of the value, this is not lost when the device is already wanted
+    /// by another Remote, or when a Remote leaves and comes back before the driver looked.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Stopped`] if the device was removed or the driver is not running anymore.
+    pub async fn woken(&mut self) -> Result<(), Error> {
+        let seen = self.seen.wakes;
+        let woken = self.device.wait_for(|device| device.wakes != seen).await;
+        self.seen.wakes = woken.map_err(|_| Error::Stopped)?.wakes;
+        Ok(())
     }
 }

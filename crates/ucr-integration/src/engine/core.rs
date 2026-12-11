@@ -8,6 +8,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use serde::Deserialize;
 use serde_json::{Map, Value};
+use tokio::time::Instant;
 use tracing::{debug, info};
 use uc_api::intg::ws::{DriverRequest, R2Event, R2Request};
 use uc_api::intg::{
@@ -17,6 +18,7 @@ use uc_api::intg::{
 use uc_api::model::intg::{IntegrationSetupError, RequireUserAction};
 use uc_api::ws::WsMessage;
 
+use super::position::{self, Now};
 use crate::auth::token_matches;
 use crate::device::DeviceConnection;
 use crate::entity::{CommandError, STATE, UNAVAILABLE, UNKNOWN};
@@ -122,6 +124,8 @@ pub(crate) enum Effect {
     Dispatch(Dispatch),
     /// Tell the driver whether a device is wanted.
     Wanted { device: String, wanted: bool },
+    /// Tell the driver that a Remote started to use a device.
+    Woken { device: String },
     /// Start the setup flow for a setup.
     StartSetup { setup: u64, request: SetupRequest },
     /// Give the setup flow the answer of the user.
@@ -252,6 +256,8 @@ struct Session {
     /// Entities that were added, redefined or removed while the Remote was in standby, with
     /// their type.
     missed_definitions: BTreeMap<String, String>,
+    /// The devices the Remote uses, as of the last look.
+    using: BTreeSet<String>,
 }
 
 impl Session {
@@ -267,6 +273,7 @@ impl Session {
             subscriptions: Subscriptions::default(),
             missed_changes: BTreeSet::new(),
             missed_definitions: BTreeMap::new(),
+            using: BTreeSet::new(),
         }
     }
 
@@ -310,6 +317,8 @@ struct EntityRecord {
     voice: bool,
     /// Whether the entity is a media player with a media browser.
     browser: bool,
+    /// When the position in the media of a media player was right.
+    position_at: Option<Instant>,
 }
 
 /// A device of the driver.
@@ -331,6 +340,19 @@ fn effective(
     if device.is_some_and(|device| device.connection.hides_entities()) {
         attributes.insert(STATE.to_owned(), UNAVAILABLE.into());
     }
+    attributes
+}
+
+/// The attributes of an entity as Remotes see them now, for attributes that are sent some
+/// time after the driver reported them.
+fn current(
+    devices: &BTreeMap<String, DeviceRecord>,
+    record: &EntityRecord,
+    now: Now,
+) -> Map<String, Value> {
+    let mut attributes = effective(devices, record);
+    let entity_type = &record.def.entity_type;
+    position::count_on(entity_type, &mut attributes, record.position_at, now);
     attributes
 }
 
@@ -367,6 +389,8 @@ pub(crate) struct Core {
     /// The voice sessions that are running, by their id in the library.
     voice: BTreeMap<u64, VoiceState>,
     last_voice_id: u64,
+    /// The time, as far as the core knows it.
+    now: Now,
 }
 
 impl Core {
@@ -383,6 +407,7 @@ impl Core {
             devices: BTreeMap::new(),
             voice: BTreeMap::new(),
             last_voice_id: 0,
+            now: Now::read(),
         }
     }
 
@@ -390,6 +415,11 @@ impl Core {
     pub(crate) fn with_setup_flow(mut self) -> Self {
         self.has_setup_flow = true;
         self
+    }
+
+    /// Tells the core the time. It reads no clock itself.
+    pub(crate) fn set_now(&mut self, now: Now) {
+        self.now = now;
     }
 
     /// Adds a device. It is disconnected and has no entities.
@@ -415,6 +445,9 @@ impl Core {
         for entity in &device.entities {
             self.remove_entity(entity, &mut effects);
         }
+        for session in self.sessions.values_mut() {
+            session.using.remove(id);
+        }
         self.aggregate_device_state(&mut effects);
         (device.entities.into_iter().collect(), effects)
     }
@@ -439,12 +472,14 @@ impl Core {
             };
             device.entities.insert(id.clone());
         }
+        let position_at = position::reported(&entity_type, &attributes).then_some(self.now.instant);
         let record = EntityRecord {
             def,
             attributes,
             device,
             voice,
             browser: false,
+            position_at,
         };
         self.entities.insert(id.clone(), record);
 
@@ -551,11 +586,16 @@ impl Core {
                 let Some(record) = self.entities.get_mut(&id) else {
                     return effects;
                 };
-                let changed: Map<String, Value> = attributes
+                let mut changed: Map<String, Value> = attributes
                     .into_iter()
                     .filter(|(name, value)| record.attributes.get(name) != Some(value))
                     .collect();
                 record.attributes.extend(changed.clone());
+                let entity_type = &record.def.entity_type;
+                if position::reported(entity_type, &changed) {
+                    record.position_at = Some(self.now.instant);
+                }
+                position::keep_pair(entity_type, &mut changed, &record.attributes);
                 self.publish(&id, changed, &mut effects);
                 return effects;
             }
@@ -1060,18 +1100,31 @@ impl Core {
         self.announce(id, &record.def.entity_type, effects);
     }
 
-    /// Tells the driver for which devices it changed whether a Remote uses them.
+    /// Tells the driver for which devices it changed whether a Remote uses them, and which
+    /// devices a Remote started to use.
     fn refresh_wanted(&mut self, effects: &mut Vec<Effect>) {
         for (id, device) in &mut self.devices {
-            let uses = |session: &Session| {
+            let mut wanted = false;
+            let mut woken = false;
+            for session in self.sessions.values_mut() {
                 let mut entities = device.entities.iter();
-                session.uses_entities() && entities.any(|e| session.subscriptions.contains(e))
-            };
-            let wanted = self.sessions.values().any(uses);
+                let uses =
+                    session.uses_entities() && entities.any(|e| session.subscriptions.contains(e));
+                if !uses {
+                    session.using.remove(id);
+                } else if session.using.insert(id.clone()) {
+                    woken = true;
+                }
+                wanted |= uses;
+            }
             if wanted != device.wanted {
                 device.wanted = wanted;
                 let device = id.clone();
                 effects.push(Effect::Wanted { device, wanted });
+            }
+            if woken {
+                let device = id.clone();
+                effects.push(Effect::Woken { device });
             }
         }
     }
@@ -1251,7 +1304,7 @@ impl Core {
                 let subscribed =
                     subscribed.filter(|r| session.subscriptions.contains(&r.def.entity_id));
                 let states: Vec<_> = subscribed
-                    .map(|record| (record, effective(&self.devices, record)))
+                    .map(|record| (record, current(&self.devices, record, self.now)))
                     .collect();
                 let states: Vec<_> = states
                     .iter()
@@ -1409,7 +1462,7 @@ impl Core {
                     if let Some(record) = self.entities.get(&id)
                         && session.subscriptions.contains(&id)
                     {
-                        let attributes = effective(&self.devices, record);
+                        let attributes = current(&self.devices, record, self.now);
                         send(outgoing::entity_change(&EntityState {
                             entity_type: &record.def.entity_type,
                             entity_id: &id,
@@ -1511,6 +1564,7 @@ mod tests {
                 Effect::Close { conn, code } => json!({ "close": conn, "code": code }),
                 Effect::StartAuthTimer { conn } => json!({ "auth_timer": conn }),
                 Effect::Wanted { device, wanted } => json!({ "device": device, "wanted": wanted }),
+                Effect::Woken { device } => json!({ "woken": device }),
                 Effect::StartSetup { setup, request } => json!({
                     "start_setup": setup,
                     "reconfigure": request.reconfigure,
@@ -2382,6 +2436,91 @@ mod tests {
         assert!(finished(&mut core, Ok(())).is_empty());
     }
 
+    // ---- media position ------------------------------------------------------------------
+
+    #[test]
+    fn a_kept_position_is_counted_on_while_the_media_plays() {
+        use crate::entity::MediaPlayer;
+
+        let mut core = core_with(&[1]);
+        let start = Now::read();
+        let at = |seconds: u64| Now {
+            instant: start.instant + Duration::from_secs(seconds),
+            ..start
+        };
+        core.set_now(at(0));
+        add(&mut core, MediaPlayer::entity("player", "Player"));
+        subscribe(&mut core, 1, &["player"]);
+        // The position in the first message that has one.
+        let position = |effects: &[Effect]| {
+            let sent = effects.iter().filter(|e| matches!(e, Effect::Send { .. }));
+            let mut positions = sent.map(data).map(|data| {
+                let state = data.as_array().map_or(&data, |states| &states[0]);
+                state["attributes"]["media_position"].clone()
+            });
+            positions.find(|position| !position.is_null()).unwrap()
+        };
+        let states = |core: &mut Core| core.handle(request(1, 60, "get_entity_states", None));
+
+        let playing = json!({ "state": "PLAYING", "media_position": 100, "media_duration": 300 });
+        assert_eq!(position(&update(&mut core, "player", playing.clone())), 100);
+        core.set_now(at(60));
+        assert_eq!(position(&states(&mut core)), 160);
+        // What the driver reported is kept: nothing adds up.
+        assert_eq!(position(&states(&mut core)), 160);
+
+        // An update without a new position does not start the count again.
+        let mut louder = playing.clone();
+        louder["volume"] = json!(30);
+        let effects = update(&mut core, "player", louder);
+        assert_eq!(data(&effects[0])["attributes"], json!({ "volume": 30 }));
+        core.set_now(at(90));
+        assert_eq!(position(&states(&mut core)), 190);
+
+        // The changes a Remote missed in standby, and the end of the media.
+        core.handle(event(1, "enter_standby"));
+        update(&mut core, "player", json!({ "media_position": 200 }));
+        core.set_now(at(150));
+        assert_eq!(position(&core.handle(event(1, "exit_standby"))), 260);
+        core.set_now(at(1000));
+        assert_eq!(position(&states(&mut core)), 300);
+
+        // Paused media stays where it is, and runs from where it is played again.
+        update(
+            &mut core,
+            "player",
+            json!({ "state": "PAUSED", "media_position": 50 }),
+        );
+        core.set_now(at(2000));
+        assert_eq!(position(&states(&mut core)), 50);
+        update(&mut core, "player", json!({ "state": "PLAYING" }));
+        core.set_now(at(2010));
+        assert_eq!(position(&states(&mut core)), 60);
+    }
+
+    #[test]
+    fn the_position_and_its_time_are_sent_together() {
+        use crate::entity::MediaPlayer;
+
+        let mut core = core_with(&[1]);
+        add(&mut core, MediaPlayer::entity("player", "Player"));
+        subscribe(&mut core, 1, &["player"]);
+        let first = json!({ "media_position": 0, "media_position_updated_at": "10:00" });
+        let effects = update(&mut core, "player", first.clone());
+        assert_eq!(data(&effects[0])["attributes"], first);
+
+        // The same position at a later time.
+        let again = json!({ "media_position": 0, "media_position_updated_at": "10:05" });
+        let effects = update(&mut core, "player", again.clone());
+        assert_eq!(data(&effects[0])["attributes"], again);
+        // Another position at the same time.
+        let effects = update(&mut core, "player", json!({ "media_position": 7 }));
+        assert_eq!(
+            data(&effects[0])["attributes"],
+            json!({ "media_position": 7, "media_position_updated_at": "10:05" })
+        );
+    }
+
     // ---- devices -------------------------------------------------------------------------
 
     use DeviceConnection::{Connected, Connecting, Disconnected, Unreachable};
@@ -2403,7 +2542,8 @@ mod tests {
             summary(&effects),
             [
                 json!({ "to": 1, "msg": "result", "req_id": 50, "code": 200 }),
-                json!({ "device": "bridge", "wanted": true })
+                json!({ "device": "bridge", "wanted": true }),
+                json!({ "woken": "bridge" })
             ]
         );
         core
@@ -2711,6 +2851,50 @@ mod tests {
         // The connection of the device does not matter.
         core.handle(request(1, 4, "subscribe_events", ids(&["x1"])));
         assert!(wanted(&connection(&mut core, "x", Unreachable)).is_empty());
+    }
+
+    #[test]
+    fn a_device_is_woken_each_time_a_remote_starts_to_use_it() {
+        let mut core = core_with(&[1, 2]);
+        core.add_device("x".into()).unwrap();
+        core.add_device("y".into()).unwrap();
+        add_to(&mut core, "x", Switch::entity("x1", "X1"));
+        add_to(&mut core, "x", Switch::entity("x2", "X2"));
+        add_to(&mut core, "y", Switch::entity("y1", "Y1"));
+        let ids = |ids: &[&str]| Some(json!({ "entity_ids": ids }));
+        let woken = |effects: Vec<Effect>| {
+            let woken = effects.into_iter().filter_map(|e| match e {
+                Effect::Woken { device } => Some(device),
+                _ => None,
+            });
+            woken.collect::<Vec<_>>()
+        };
+
+        assert_eq!(
+            woken(core.handle(request(1, 1, "subscribe_events", ids(&["x1"])))),
+            ["x"]
+        );
+        // A further entity of the device is no wake, a second Remote is one.
+        assert!(woken(core.handle(request(1, 2, "subscribe_events", ids(&["x2"])))).is_empty());
+        assert_eq!(
+            woken(core.handle(request(2, 1, "subscribe_events", ids(&["x1"])))),
+            ["x"]
+        );
+
+        // Standby and back, while the other Remote keeps the device wanted.
+        assert!(woken(core.handle(event(1, "enter_standby"))).is_empty());
+        assert_eq!(woken(core.handle(event(1, "exit_standby"))), ["x"]);
+        assert!(woken(core.handle(event(1, "exit_standby"))).is_empty());
+        assert!(woken(core.handle(event(1, "disconnect"))).is_empty());
+        assert_eq!(woken(core.handle(event(1, "connect"))), ["x"]);
+
+        // A device that is removed and added again starts over.
+        core.remove_device("x");
+        core.add_device("x".into()).unwrap();
+        assert_eq!(
+            woken(add_to(&mut core, "x", Switch::entity("x1", "X1"))),
+            ["x"]
+        );
     }
 
     #[test]

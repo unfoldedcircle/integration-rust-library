@@ -11,7 +11,8 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::{CancellationToken, DropGuard};
 
-use crate::device::DeviceHandle;
+use crate::device::{DeviceHandle, Use};
+use crate::discovery::{Discovery, MdnsProvider};
 use crate::engine::core::{Core, Input};
 use crate::engine::{self, COMMAND_QUEUE, Command};
 use crate::entity::worker::Lane;
@@ -56,6 +57,7 @@ pub struct Integration {
     tls_local_addr: Option<SocketAddr>,
     config: Arc<Config>,
     command_timeout: Duration,
+    discovery: Discovery,
     commands: mpsc::Sender<Command>,
     /// The engine runs from `bind` on, so that handles work before the driver serves Remotes.
     engine: JoinHandle<()>,
@@ -87,6 +89,7 @@ impl Integration {
             tls_only: false,
             tracing: None,
             mdns: None,
+            discovery: None,
             setup: None,
             command_timeout: Duration::from_secs(10),
             config: Config {
@@ -105,6 +108,7 @@ impl Integration {
         IntegrationHandle {
             commands: self.commands.clone(),
             command_timeout: self.command_timeout,
+            discovery: self.discovery.clone(),
         }
     }
 
@@ -231,6 +235,8 @@ pub struct IntegrationBuilder {
     tls_only: bool,
     tracing: Option<MessageTracing>,
     mdns: Option<bool>,
+    // `None`: the providers of the library.
+    discovery: Option<Arc<dyn MdnsProvider>>,
     setup: Option<ErasedFlow>,
     command_timeout: Duration,
     config: Config,
@@ -333,6 +339,15 @@ impl IntegrationBuilder {
     #[must_use]
     pub fn mdns(mut self, advertise: bool) -> Self {
         self.mdns = Some(advertise);
+        self
+    }
+
+    /// Sets what does mDNS discovery for the driver, see [`discovery`](crate::discovery).
+    /// The default is the avahi daemon of the machine through `avahi-browse` and, where that
+    /// does not work, mDNS in the process (feature `mdns`).
+    #[must_use]
+    pub fn mdns_discovery(mut self, provider: impl MdnsProvider) -> Self {
+        self.discovery = Some(Arc::new(provider));
         self
     }
 
@@ -444,11 +459,16 @@ impl IntegrationBuilder {
             core = core.with_setup_flow();
         }
         let stop = CancellationToken::new();
+        let discovery = match self.discovery {
+            Some(provider) => Discovery::new(vec![provider]),
+            None => Discovery::standard(),
+        };
         let engine = tokio::spawn(engine::run(
             core,
             commands_rx,
             commands.downgrade(),
             self.setup,
+            discovery.clone(),
             self.command_timeout,
             stop.clone(),
         ));
@@ -474,6 +494,7 @@ impl IntegrationBuilder {
             tls_local_addr,
             config: Arc::new(self.config),
             command_timeout: self.command_timeout,
+            discovery,
             commands,
             engine,
             _stop_on_drop: stop.clone().drop_guard(),
@@ -536,9 +557,16 @@ impl fmt::Debug for IntegrationBuilder {
 pub struct IntegrationHandle {
     commands: mpsc::Sender<Command>,
     command_timeout: Duration,
+    discovery: Discovery,
 }
 
 impl IntegrationHandle {
+    /// Discovery, to find the devices of the driver in the local network. See
+    /// [`discovery`](crate::discovery).
+    pub fn discovery(&self) -> Discovery {
+        self.discovery.clone()
+    }
+
     /// Tells the Remotes whether the driver can reach its devices.
     ///
     /// The state is `Disconnected` until it is set. A change is sent to every connected Remote
@@ -670,7 +698,7 @@ impl IntegrationHandle {
     /// the driver is not running anymore.
     pub async fn add_device(&self, id: impl Into<String>) -> Result<DeviceHandle, Error> {
         let id = id.into();
-        let (wanted, wanted_rx) = watch::channel(false);
+        let (wanted, wanted_rx) = watch::channel(Use::default());
         let (reply, result) = oneshot::channel();
         let add = Command::AddDevice {
             id: id.clone(),

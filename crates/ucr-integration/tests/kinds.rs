@@ -14,6 +14,7 @@ use ucr_integration::entity::{
     NoCommands, Sensor, SensorDeviceClass, SensorState, SensorUpdate,
 };
 use ucr_integration::entity::{Remote, RemoteCommand};
+use ucr_integration::entity::{Webview, WebviewAuth, WebviewState};
 use ucr_integration_testing::RemoteSimulator;
 
 fn command(entity_id: &str, cmd_id: &str, params: Value) -> Option<Value> {
@@ -161,5 +162,73 @@ async fn a_remote_entity_proposes_buttons_and_pages_that_were_checked() {
             "command": { "cmd_id": "MENU" },
             "location": { "x": 3, "y": 0 }
         }])
+    );
+}
+
+#[tokio::test]
+async fn a_web_view_is_defined_checked_and_redefined() {
+    let driver = Driver::start().await;
+    let dashboard = |token: &str| {
+        Webview::entity("dashboard", "Dashboard", "https://hub.local/energy")
+            .with_auth(WebviewAuth::bearer(token))
+            .with_zoom(70)
+    };
+
+    // A page a Remote would ignore without a word.
+    let insecure = Webview::entity("dashboard", "Dashboard", "https://admin:pw@hub.local/");
+    let error = driver.handle.add_entity(insecure, NoCommands).await;
+    let Err(Error::InvalidEntity(problem)) = error else {
+        panic!("the URL has a user name");
+    };
+    assert!(problem.starts_with("options.url: "), "{problem}");
+
+    let entity = driver
+        .handle
+        .add_entity(dashboard("first-token"), NoCommands)
+        .await
+        .unwrap();
+    let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+    let available = remote
+        .request("get_available_entities", None)
+        .await
+        .unwrap();
+    let definition = &available["msg_data"]["available_entities"][0];
+    assert_eq!(definition["entity_type"], "webview");
+    assert_eq!(
+        definition["options"],
+        json!({
+            "url": "https://hub.local/energy",
+            "auth": { "type": "bearer", "token": "first-token" },
+            "zoom": 70
+        })
+    );
+
+    // The token was renewed: the Remote gets the new definition. It is only told once the
+    // driver knows which entity types it supports; the simulator answers that request while
+    // it waits for the response of another one.
+    for _ in 0..3 {
+        remote.request("get_driver_version", None).await.unwrap();
+    }
+    entity.redefine(dashboard("second-token")).await.unwrap();
+    let event = remote.expect_event("entity_available").await.unwrap();
+    assert_eq!(
+        event["msg_data"]["options"]["auth"]["token"],
+        "second-token"
+    );
+    let error = entity
+        .redefine(dashboard("second-token").with_zoom(10))
+        .await;
+    assert!(
+        matches!(error, Err(Error::InvalidEntity(problem)) if problem.starts_with("options.zoom"))
+    );
+
+    // The web server of the page is down.
+    let ids = json!({ "entity_ids": ["dashboard"] });
+    remote.request("subscribe_events", Some(ids)).await.unwrap();
+    entity.update(WebviewState::Unavailable).await.unwrap();
+    let change = remote.expect_event("entity_change").await.unwrap();
+    assert_eq!(
+        change["msg_data"]["attributes"],
+        json!({ "state": "UNAVAILABLE" })
     );
 }

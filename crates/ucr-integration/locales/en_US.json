@@ -1,0 +1,35 @@
+{
+  "setup": {
+    "devices": {
+      "address": {
+        "label": "Address",
+        "note": "Leave the address empty to search for devices in the network.",
+        "search": "Search",
+        "title": "Setup mode"
+      },
+      "choice": {
+        "label": "Device",
+        "title": "Select your device"
+      },
+      "error": {
+        "none_found": "No device was found.",
+        "not_in_list": "This choice is not in the list.",
+        "not_stored": "The configuration could not be stored."
+      },
+      "menu": {
+        "action": "Action",
+        "add": "Add a new device",
+        "configure": "Configure the selected device",
+        "devices": "Configured devices",
+        "remove": "Remove the selected device",
+        "reset": "Reset the configuration and set up again",
+        "title": "Configuration mode"
+      }
+    },
+    "error": {
+      "invalid_value": "The value of {field} is not valid.",
+      "missing_value": "The value of {field} is missing.",
+      "unexpected": "The setup failed unexpectedly."
+    }
+  }
+}

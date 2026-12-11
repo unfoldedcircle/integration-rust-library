@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stands in for avahi-browse on a machine whose avahi daemon cannot be reached.
+echo "Failed to create client object: Daemon not running" >&2
+exit 1

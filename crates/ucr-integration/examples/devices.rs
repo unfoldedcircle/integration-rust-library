@@ -1,0 +1,183 @@
+//! A driver with several devices: the standard setup flow finds, pairs and stores them, and
+//! the running driver follows the stored list. The devices are imaginary lamps: two are
+//! "found in the network", any other is reached by entering an address.
+//!
+//! Run it with `cargo run --example devices`, register it in the Remote as an external
+//! integration with the URL `ws://<address of this computer>:9090` and start its setup.
+//! Start the setup again to add, remove or reset lamps. The list is kept in `lamps.json`.
+
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+use tracing::{info, warn};
+use ucr_integration::config::{DeviceChange, DeviceConfig, DeviceStore};
+use ucr_integration::entity::{CommandError, EntityHandle, Switch, SwitchCommand, SwitchState};
+use ucr_integration::i18n::{Args, Catalog};
+use ucr_integration::setup::{
+    Candidate, Confirmation, DeviceSetup, DeviceSetupFlow, SetupContext, SetupError,
+};
+use ucr_integration::supervisor::{ConnectError, Link, Supervisor};
+use ucr_integration::{DeviceHandle, DriverMetadata, Error, Integration, IntegrationHandle};
+
+/// A lamp as the driver stores it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Lamp {
+    id: String,
+    name: String,
+    address: String,
+}
+
+impl DeviceConfig for Lamp {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn name(&self) -> &str {
+        &self.name
+    }
+}
+
+fn lamp(name: &str, address: &str) -> Lamp {
+    Lamp {
+        id: format!("lamp-{}", address.replace('.', "-")),
+        name: name.to_owned(),
+        address: address.to_owned(),
+    }
+}
+
+/// How a lamp is found and paired. Everything else of the setup is the standard flow, whose
+/// pages the library has in its own languages.
+struct LampSetup {
+    /// The texts of the pairing page, from `examples/locales/devices`.
+    texts: Catalog,
+}
+
+impl DeviceSetup for LampSetup {
+    type Device = Lamp;
+    type Found = Lamp;
+
+    async fn discover(
+        &self,
+        _ctx: &SetupContext,
+        address: Option<&str>,
+    ) -> Result<Vec<Candidate<Lamp>>, SetupError> {
+        // A real driver searches with `_ctx.discovery()`, or asks the device at the address.
+        let found = match address {
+            Some(address) => vec![lamp("Lamp", address)],
+            None => vec![
+                lamp("Desk lamp", "192.168.1.21"),
+                lamp("Floor lamp", "192.168.1.22"),
+            ],
+        };
+        let candidate = |lamp: Lamp| {
+            let label = format!("{} ({})", lamp.name, lamp.address);
+            Candidate::new(lamp.id.clone(), label, lamp)
+        };
+        Ok(found.into_iter().map(candidate).collect())
+    }
+
+    async fn pair(&self, ctx: &mut SetupContext, found: Lamp) -> Result<Lamp, SetupError> {
+        let name = Args::new().with("name", found.name.as_str());
+        let page = Confirmation::new(self.texts.text("pairing.title"))
+            .message(self.texts.format("pairing.message", &name));
+        ctx.confirm(page).await?;
+        Ok(found)
+    }
+}
+
+/// Switches a lamp. The imaginary lamp does what it is told.
+async fn switch(lamp: EntityHandle<Switch>, command: SwitchCommand) -> Result<(), CommandError> {
+    let state = match command {
+        SwitchCommand::On => SwitchState::On,
+        SwitchCommand::Off => SwitchState::Off,
+        _ => return Err(CommandError::NotImplemented("only on and off".into())),
+    };
+    lamp.update(state).await.ok();
+    Ok(())
+}
+
+/// One connection to a lamp: it stays until no Remote uses the lamp anymore.
+async fn connection(link: Link, lamp: Lamp) -> Result<(), ConnectError> {
+    info!(address = lamp.address, "connected to {}", lamp.name);
+    link.connected().await;
+    link.released().await;
+    info!("disconnected from {}", lamp.name);
+    Ok(())
+}
+
+/// Adds a configured lamp to the running driver: a device with one entity, kept connected
+/// while a Remote uses it.
+async fn add(handle: &IntegrationHandle, lamp: Lamp) -> Result<DeviceHandle, Error> {
+    let device = handle.add_device(lamp.id.clone()).await?;
+    let entity = Switch::entity(format!("switch.{}", lamp.id), lamp.name.clone())
+        .with_attributes(SwitchState::Off);
+    let handler = switch as fn(EntityHandle<Switch>, SwitchCommand) -> _;
+    device.add_entity(entity, handler).await?;
+    Supervisor::new(&device).run(move |link| connection(link, lamp.clone()));
+    Ok(device)
+}
+
+/// Keeps the devices of the running driver the same as the stored lamps.
+async fn follow(handle: IntegrationHandle, lamps: DeviceStore<Lamp>) -> Result<(), Error> {
+    let mut devices: HashMap<String, DeviceHandle> = HashMap::new();
+    let mut changes = lamps.changes();
+    // First the lamps that are stored, then what a setup changes.
+    while let Some(change) = changes.next().await {
+        match change {
+            DeviceChange::Added(lamp) => {
+                info!("adding {}", lamp.name);
+                devices.insert(lamp.id.clone(), add(&handle, lamp).await?);
+            }
+            DeviceChange::Updated(lamp) => {
+                // New values: start over with them.
+                if let Some(device) = devices.remove(&lamp.id) {
+                    device.remove().await?;
+                }
+                devices.insert(lamp.id.clone(), add(&handle, lamp).await?);
+            }
+            DeviceChange::Removed(lamp) => {
+                info!("removing {}", lamp.name);
+                if let Some(device) = devices.remove(&lamp.id) {
+                    device.remove().await?;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // The level is info, or what the environment variable `UC_LOG_LEVEL` says.
+    ucr_integration::logging::init();
+
+    let metadata = DriverMetadata::new(
+        "devices-example",
+        "Devices example",
+        env!("CARGO_PKG_VERSION"),
+    )?;
+    let lamps = DeviceStore::<Lamp>::open("lamps.json").await?;
+    // One document per language, here as part of the binary. `Catalog::from_dir` reads
+    // them from a directory instead, where a new language is a new file.
+    let texts = Catalog::builder()
+        .language("en_US", include_str!("locales/devices/en_US.json"))
+        .language("de_DE", include_str!("locales/devices/de_DE.json"))
+        .build()?;
+    let integration = Integration::builder(metadata)
+        .setup(DeviceSetupFlow::new(LampSetup { texts }, lamps.clone()))
+        .bind()
+        .await?;
+    info!("listening on {}", integration.local_addr());
+
+    let handle = integration.handle();
+    tokio::spawn(async move {
+        if let Err(error) = follow(handle, lamps).await {
+            warn!(%error, "not following the configured lamps anymore");
+        }
+    });
+
+    // Until Ctrl-C or SIGTERM.
+    integration.run_until_shutdown().await?;
+    Ok(())
+}
