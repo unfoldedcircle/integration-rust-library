@@ -33,3 +33,4 @@ what is currently in force. See [docs/workflow.md](../workflow.md) and
 | [0004](0004-logging-with-tracing-messages-on-their-own-target.md) | Logging with `tracing`; message contents only on their own, redacted target | Accepted |
 | [0005](0005-one-entity-registry-the-library-owns-entity-state.md) | One entity registry; the library owns entity state and its delivery | Accepted |
 | [0006](0006-a-setup-flow-is-one-asynchronous-function.md) | A setup flow is one asynchronous function | Accepted |
+| [0007](0007-tls-with-rustls-the-driver-installs-the-crypto-provider.md) | TLS with `rustls`; the driver installs the crypto provider | Accepted |
