@@ -1,0 +1,35 @@
+{
+  "setup": {
+    "devices": {
+      "address": {
+        "label": "Cím",
+        "note": "Hagyd üresen a címet, ha a hálózaton szeretnél eszközöket keresni.",
+        "search": "Keresés",
+        "title": "Beállítási mód"
+      },
+      "choice": {
+        "label": "Eszköz",
+        "title": "Válaszd ki az eszközödet"
+      },
+      "error": {
+        "none_found": "Nem található eszköz.",
+        "not_in_list": "Ez a választás nem szerepel a listában.",
+        "not_stored": "A konfigurációt nem sikerült elmenteni."
+      },
+      "menu": {
+        "action": "Művelet",
+        "add": "Új eszköz hozzáadása",
+        "configure": "A kiválasztott eszköz konfigurálása",
+        "devices": "Konfigurált eszközök",
+        "remove": "A kiválasztott eszköz eltávolítása",
+        "reset": "Konfiguráció visszaállítása és újbóli beállítás",
+        "title": "Konfigurációs mód"
+      }
+    },
+    "error": {
+      "invalid_value": "A(z) {field} értéke érvénytelen.",
+      "missing_value": "A(z) {field} értéke hiányzik.",
+      "unexpected": "A beállítás váratlanul meghiúsult."
+    }
+  }
+}

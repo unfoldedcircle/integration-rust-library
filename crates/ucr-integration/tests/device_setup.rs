@@ -429,13 +429,18 @@ async fn the_pages_come_in_the_languages_of_the_catalog() {
     start(&mut remote, true).await;
     let menu = setup_event(&mut remote).await;
     let menu = &menu["require_user_action"]["input"];
-    assert_eq!(
-        menu["title"],
-        json!({
-            "en": "Configuration mode", "en_US": "Configuration mode",
-            "de_DE": "Konfigurationsmodus", "fr_FR": "Mode de configuration"
-        })
-    );
+    // An entry for each of the 15 languages of the library, and the English one.
+    let title = menu["title"].as_object().unwrap();
+    assert_eq!(title.len(), 16, "{title:?}");
+    for (language, text) in [
+        ("en", "Configuration mode"),
+        ("en_US", "Configuration mode"),
+        ("de_DE", "Konfigurationsmodus"),
+        ("fr_FR", "Mode de configuration"),
+        ("pl_PL", "Tryb konfiguracji"),
+    ] {
+        assert_eq!(title[language], text);
+    }
     let actions = &menu["settings"][1];
     assert_eq!(actions["label"]["de_DE"], "Aktion");
     let configure = &actions["field"]["dropdown"]["items"][0]["label"];

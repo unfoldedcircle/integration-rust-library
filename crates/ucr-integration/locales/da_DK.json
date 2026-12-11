@@ -1,0 +1,35 @@
+{
+  "setup": {
+    "devices": {
+      "address": {
+        "label": "Adresse",
+        "note": "Lad adressen være tom for at søge efter enheder i netværket.",
+        "search": "Søg",
+        "title": "Opsætningstilstand"
+      },
+      "choice": {
+        "label": "Enhed",
+        "title": "Vælg din enhed"
+      },
+      "error": {
+        "none_found": "Der blev ikke fundet nogen enhed.",
+        "not_in_list": "Dette valg er ikke på listen.",
+        "not_stored": "Konfigurationen kunne ikke gemmes."
+      },
+      "menu": {
+        "action": "Handling",
+        "add": "Tilføj en ny enhed",
+        "configure": "Konfigurer den valgte enhed",
+        "devices": "Konfigurerede enheder",
+        "remove": "Fjern den valgte enhed",
+        "reset": "Nulstil konfigurationen, og opsæt igen",
+        "title": "Konfigurationstilstand"
+      }
+    },
+    "error": {
+      "invalid_value": "Værdien af {field} er ikke gyldig.",
+      "missing_value": "Værdien af {field} mangler.",
+      "unexpected": "Opsætningen mislykkedes uventet."
+    }
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "setup": {
+    "devices": {
+      "address": {
+        "label": "Dirección",
+        "note": "Deja la dirección vacía para buscar dispositivos en la red.",
+        "search": "Buscar",
+        "title": "Modo de instalación"
+      },
+      "choice": {
+        "label": "Dispositivo",
+        "title": "Selecciona tu dispositivo"
+      },
+      "error": {
+        "none_found": "No se ha encontrado ningún dispositivo.",
+        "not_in_list": "Esta opción no está en la lista.",
+        "not_stored": "No se ha podido guardar la configuración."
+      },
+      "menu": {
+        "action": "Acción",
+        "add": "Añadir un dispositivo nuevo",
+        "configure": "Configurar el dispositivo seleccionado",
+        "devices": "Dispositivos configurados",
+        "remove": "Quitar el dispositivo seleccionado",
+        "reset": "Restablecer la configuración y volver a configurar",
+        "title": "Modo de configuración"
+      }
+    },
+    "error": {
+      "invalid_value": "El valor de {field} no es válido.",
+      "missing_value": "Falta el valor de {field}.",
+      "unexpected": "La configuración ha fallado de forma inesperada."
+    }
+  }
+}

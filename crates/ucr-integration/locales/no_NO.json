@@ -1,0 +1,35 @@
+{
+  "setup": {
+    "devices": {
+      "address": {
+        "label": "Adresse",
+        "note": "La adressen stå tom for å søke etter enheter i nettverket.",
+        "search": "Søk",
+        "title": "Oppsettmodus"
+      },
+      "choice": {
+        "label": "Enhet",
+        "title": "Velg enheten din"
+      },
+      "error": {
+        "none_found": "Ingen enhet ble funnet.",
+        "not_in_list": "Dette valget er ikke i listen.",
+        "not_stored": "Konfigurasjonen kunne ikke lagres."
+      },
+      "menu": {
+        "action": "Handling",
+        "add": "Legg til en ny enhet",
+        "configure": "Konfigurer den valgte enheten",
+        "devices": "Konfigurerte enheter",
+        "remove": "Fjern den valgte enheten",
+        "reset": "Tilbakestill konfigurasjonen og sett opp på nytt",
+        "title": "Konfigurasjonsmodus"
+      }
+    },
+    "error": {
+      "invalid_value": "Verdien for {field} er ikke gyldig.",
+      "missing_value": "Verdien for {field} mangler.",
+      "unexpected": "Oppsettet mislyktes uventet."
+    }
+  }
+}

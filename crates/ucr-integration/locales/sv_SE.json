@@ -1,0 +1,35 @@
+{
+  "setup": {
+    "devices": {
+      "address": {
+        "label": "Adress",
+        "note": "Lämna adressen tom för att söka efter enheter i nätverket.",
+        "search": "Sök",
+        "title": "Installationsläge"
+      },
+      "choice": {
+        "label": "Enhet",
+        "title": "Välj din enhet"
+      },
+      "error": {
+        "none_found": "Ingen enhet hittades.",
+        "not_in_list": "Det här valet finns inte i listan.",
+        "not_stored": "Konfigurationen kunde inte sparas."
+      },
+      "menu": {
+        "action": "Åtgärd",
+        "add": "Lägg till en ny enhet",
+        "configure": "Konfigurera den valda enheten",
+        "devices": "Konfigurerade enheter",
+        "remove": "Ta bort den valda enheten",
+        "reset": "Återställ konfigurationen och konfigurera igen",
+        "title": "Konfigurationsläge"
+      }
+    },
+    "error": {
+      "invalid_value": "Värdet för {field} är inte giltigt.",
+      "missing_value": "Värdet för {field} saknas.",
+      "unexpected": "Installationen misslyckades oväntat."
+    }
+  }
+}
