@@ -55,8 +55,8 @@ configurable.
 
 ### Requirement: Commands of an entity run in order, entities run independently
 The driver SHALL call the handler of an entity for one command at a time, in the order the
-commands arrived. Commands of different entities SHALL be handled concurrently. While a
-handler runs, the driver SHALL keep answering other requests.
+commands arrived. Commands of different entities that do not belong to the same device SHALL be
+handled concurrently. While a handler runs, the driver SHALL keep answering other requests.
 
 #### Scenario: Two commands for one entity
 - **WHEN** a Remote sends two commands for the same entity in quick succession
