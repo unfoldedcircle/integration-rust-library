@@ -8,6 +8,7 @@
 mod auth;
 pub mod config;
 mod device;
+pub mod discovery;
 mod engine;
 pub mod entity;
 mod env;

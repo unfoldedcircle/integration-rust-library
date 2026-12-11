@@ -16,7 +16,8 @@ driver, sets it up, subscribes to its entities and sends them commands. The libr
   them; setup flows written as one asynchronous function, with typed pages; voice assistants with the audio of the
   Remote's microphone as a sequence of chunks; message tracing; settings from the environment variables of the Remote,
   a configuration store, mDNS advertisement, and log output with priorities for the systemd journal. Secure WebSocket
-  (`wss`) with the optional feature `tls`.
+  (`wss`) with the optional feature `tls`. Discovery of devices with mDNS, through the avahi daemon of the machine or
+  in the process.
 - `ucr-integration-testing`: a simulated Remote for testing a driver without a device.
 
 The web view entity has no typed kind and uses the untyped form.

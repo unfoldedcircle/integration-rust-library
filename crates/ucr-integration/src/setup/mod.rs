@@ -24,6 +24,7 @@ pub use self::error::{SetupError, SetupErrorKind};
 pub use self::form::{Confirmation, DropdownField, Field, Form, NumberField, TextField};
 pub use self::values::InputValues;
 use crate::Text;
+use crate::discovery::Discovery;
 use crate::engine::Command;
 use crate::engine::core::Input;
 
@@ -124,11 +125,18 @@ pub struct SetupContext {
     setup: u64,
     request: SetupRequest,
     engine: mpsc::Sender<Command>,
+    discovery: Discovery,
     /// The answers of the user. Closed when the setup is aborted.
     replies: mpsc::Receiver<UserData>,
 }
 
 impl SetupContext {
+    /// Discovery, to find the devices of the driver in the local network and offer them to
+    /// the user. See [`discovery`](crate::discovery).
+    pub fn discovery(&self) -> Discovery {
+        self.discovery.clone()
+    }
+
     /// Whether the driver is set up already and the user wants to change its configuration.
     pub fn reconfigure(&self) -> bool {
         self.request.reconfigure
@@ -240,6 +248,7 @@ pub(crate) fn spawn(
     setup: u64,
     request: SetupRequest,
     engine: mpsc::Sender<Command>,
+    discovery: Discovery,
 ) -> FlowLink {
     // The core accepts an answer only while a page is shown, so one place is enough.
     let (replies, replies_rx) = mpsc::channel(1);
@@ -248,6 +257,7 @@ pub(crate) fn spawn(
         setup,
         request,
         engine: engine.clone(),
+        discovery,
         replies: replies_rx,
     };
     tokio::spawn(run(flow.clone(), ctx, engine, aborted.clone()));
@@ -343,7 +353,13 @@ mod tests {
                 values: InputValues::new(HashMap::from([("first".to_owned(), "1".to_owned())])),
                 language: Some("de".to_owned()),
             };
-            let link = spawn(&erase(flow), 3, request, engine_tx);
+            let link = spawn(
+                &erase(flow),
+                3,
+                request,
+                engine_tx,
+                Discovery::new(Vec::new()),
+            );
             Self { link, engine }
         }
 

@@ -67,6 +67,11 @@ _Changes in the next release_
   address next to plain WebSocket, `listen_tls_only` serves it alone. `TlsConfig` takes the certificate and key as
   PEM or a `rustls::ServerConfig`; the driver installs the rustls `CryptoProvider`. The mDNS advertisement names the
   secure listener with `wss_port` or `wss`.
+- Device discovery (`ucr_integration::discovery`, `IntegrationHandle::discovery`, `SetupContext::discovery`): a
+  driver looks for mDNS services with an `MdnsQuery` (service type, patterns for name and properties) once with
+  `Discovery::find` or continuously with `Discovery::browse`. Who discovers is an `MdnsProvider`: `AvahiBrowse` uses
+  the avahi daemon of the machine through the `avahi-browse` tool and is tried first, `InProcessMdns` (feature
+  `mdns`) is used where that does not work, and `IntegrationBuilder::mdns_discovery` sets another one.
 - `ucr-integration-testing`: `RemoteSimulator`, a simulated Remote for testing a driver without a device.
   `RemoteSimulatorBuilder::api_version` sets the API version it reports.
   `voice_begin`, `voice_data` and `voice_end` send the binary frames of a voice command.
