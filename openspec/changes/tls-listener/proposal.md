@@ -39,7 +39,9 @@ None.
   version that does not read them connects to the plain listener as before.
 - New dependencies behind the feature `tls`: `tokio-rustls` 0.26 (MIT OR Apache-2.0) and
   `rustls` 0.23 (Apache-2.0 OR ISC OR MIT), both without a crypto provider: the driver installs
-  the one it wants, as with ucr-ws-client, and both libraries share it.
+  the one it wants, as with ucr-ws-client, and both libraries share it. They bring
+  `rustls-webpki` (ISC), `rustls-pki-types`, `zeroize` (MIT OR Apache-2.0) and `subtle`
+  (BSD-3-Clause).
 - New development dependencies, used by the tests only: `rcgen` 0.14 (MIT OR Apache-2.0) to
   issue a test certificate, and the `aws_lc_rs` provider of `rustls` (`aws-lc-rs`: ISC AND
   (Apache-2.0 OR ISC)). ucr-ws-client tests with the same two.

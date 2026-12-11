@@ -58,6 +58,10 @@ _Changes in the next release_
   and time, and builds the responses with their pagination.
 - Entity kinds `Remote` and `IrEmitter`: commands arrive with their repeat count, delay, hold time, port and format,
   with the defaults of the Integration API applied.
+- Secure WebSocket (feature `tls`, not a default feature): `IntegrationBuilder::listen_tls` serves `wss` on a second
+  address next to plain WebSocket, `listen_tls_only` serves it alone. `TlsConfig` takes the certificate and key as
+  PEM or a `rustls::ServerConfig`; the driver installs the rustls `CryptoProvider`. The mDNS advertisement names the
+  secure listener with `wss_port` or `wss`.
 - `ucr-integration-testing`: `RemoteSimulator`, a simulated Remote for testing a driver without a device.
   `RemoteSimulatorBuilder::api_version` sets the API version it reports.
   `voice_begin`, `voice_data` and `voice_end` send the binary frames of a voice command.

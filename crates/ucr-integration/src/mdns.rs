@@ -18,9 +18,26 @@ pub(crate) struct Advertisement {
     fullname: String,
 }
 
+/// Whether the driver serves secure WebSocket.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+// Without the feature `tls` a driver never does.
+#[cfg_attr(not(feature = "tls"), allow(dead_code))]
+pub(crate) enum Secure {
+    /// It does not.
+    No,
+    /// On this port, next to plain WebSocket on the advertised port.
+    Port(u16),
+    /// On the advertised port, and no plain WebSocket.
+    Only,
+}
+
 /// The TXT record of the service, as the Integration API documents it.
-fn txt_record(metadata: &DriverMetadata, token: bool) -> Vec<(&'static str, String)> {
-    vec![
+fn txt_record(
+    metadata: &DriverMetadata,
+    secure: Secure,
+    token: bool,
+) -> Vec<(&'static str, String)> {
+    let mut record = vec![
         ("name", metadata.name().any().unwrap_or_default().to_owned()),
         (
             "developer",
@@ -29,7 +46,13 @@ fn txt_record(metadata: &DriverMetadata, token: bool) -> Vec<(&'static str, Stri
         ("ver", metadata.version().to_owned()),
         ("ver_api", INTEGRATION_API_VERSION.to_owned()),
         ("pwd", token.to_string()),
-    ]
+    ];
+    match secure {
+        Secure::No => {}
+        Secure::Port(port) => record.push(("wss_port", port.to_string())),
+        Secure::Only => record.push(("wss", true.to_string())),
+    }
+    record
 }
 
 /// The host name of the service: the given one, or one made from the driver id.
@@ -54,13 +77,14 @@ fn host_name(driver_id: &str, configured: Option<&str>) -> String {
 pub(crate) fn publish(
     metadata: &DriverMetadata,
     port: u16,
+    secure: Secure,
     token: bool,
     hostname: Option<&str>,
 ) -> Option<Advertisement> {
     let register = || {
         let daemon = ServiceDaemon::new()?;
         let host = host_name(metadata.driver_id(), hostname);
-        let txt = txt_record(metadata, token);
+        let txt = txt_record(metadata, secure, token);
         let txt: Vec<(&str, &str)> = txt
             .iter()
             .map(|(key, value)| (*key, value.as_str()))
@@ -124,7 +148,7 @@ mod tests {
         .unwrap()
         .with_developer(Developer::named("Foobar Inc"));
         assert_eq!(
-            txt_record(&metadata, true),
+            txt_record(&metadata, Secure::No, true),
             [
                 ("name", "My driver".to_owned()),
                 ("developer", "Foobar Inc".to_owned()),
@@ -135,9 +159,24 @@ mod tests {
         );
 
         let metadata = DriverMetadata::new("my-driver", "My driver", "1.2.3").unwrap();
-        let record = txt_record(&metadata, false);
+        let record = txt_record(&metadata, Secure::No, false);
         assert_eq!(record[1], ("developer", String::new()));
         assert_eq!(record[4], ("pwd", "false".to_owned()));
+    }
+
+    #[test]
+    fn the_txt_record_names_the_secure_listener() {
+        let metadata = DriverMetadata::new("my-driver", "My driver", "1.2.3").unwrap();
+        let plain = txt_record(&metadata, Secure::No, false);
+        assert!(plain.iter().all(|(key, _)| !key.starts_with("wss")));
+
+        let both = txt_record(&metadata, Secure::Port(9443), false);
+        assert_eq!(both.len(), plain.len() + 1);
+        assert_eq!(both[5], ("wss_port", "9443".to_owned()));
+
+        let only = txt_record(&metadata, Secure::Only, false);
+        assert_eq!(only.len(), plain.len() + 1);
+        assert_eq!(only[5], ("wss", "true".to_owned()));
     }
 
     #[test]

@@ -23,6 +23,8 @@ mod protocol;
 pub mod setup;
 mod state;
 mod text;
+#[cfg(feature = "tls")]
+mod tls;
 mod transport;
 pub mod voice;
 
@@ -32,6 +34,8 @@ pub use integration::{Integration, IntegrationBuilder, IntegrationHandle};
 pub use metadata::{Developer, DriverMetadata};
 pub use state::{DeviceState, MessageTracing};
 pub use text::Text;
+#[cfg(feature = "tls")]
+pub use tls::TlsConfig;
 
 /// The version of the Integration API the library implements.
 pub const INTEGRATION_API_VERSION: &str = "0.20.0";

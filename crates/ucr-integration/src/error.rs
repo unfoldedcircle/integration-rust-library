@@ -41,6 +41,11 @@ pub enum Error {
     /// There is no device with this id; it was removed.
     #[error("there is no device with the id `{0}`")]
     UnknownDevice(String),
+    /// The certificate or the private key for secure WebSocket cannot be used. The text names
+    /// the problem.
+    #[cfg(feature = "tls")]
+    #[error("invalid TLS configuration: {0}")]
+    Tls(String),
     /// The integration is not running anymore, so the call had no effect.
     #[error("the integration has stopped")]
     Stopped,
