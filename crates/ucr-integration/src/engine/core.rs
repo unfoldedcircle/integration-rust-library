@@ -3,11 +3,17 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::str::FromStr;
 use std::sync::Arc;
+use std::time::Duration;
 
+use bytes::Bytes;
+use serde::Deserialize;
 use serde_json::{Map, Value};
 use tracing::{debug, info};
 use uc_api::intg::ws::{DriverRequest, R2Event, R2Request};
-use uc_api::intg::{IntegrationSetup, SetupDriver};
+use uc_api::intg::{
+    AssistantError, AssistantErrorCode, AssistantEvent, AssistantSpeechResponse,
+    AssistantSttResponse, AssistantTextResponse, IntegrationSetup, SetupDriver,
+};
 use uc_api::model::intg::{IntegrationSetupError, RequireUserAction};
 use uc_api::ws::WsMessage;
 
@@ -15,8 +21,10 @@ use crate::auth::token_matches;
 use crate::device::DeviceConnection;
 use crate::entity::{CommandError, STATE, UNAVAILABLE, UNKNOWN};
 use crate::protocol::entity::{self as wire, EntityDef, EntityState};
+use crate::protocol::voice::{Announced, VoiceFrame, VoiceStart};
 use crate::protocol::{Incoming, ParseError, outgoing};
 use crate::setup::{InputValues, Page, SetupError, SetupErrorKind, SetupRequest, UserData};
+use crate::voice::{AudioConfig, VoiceError, VoiceErrorKind, VoiceReport};
 use crate::{DeviceState, DriverMetadata, Error, Text};
 
 /// Identifies a connection for as long as the driver runs.
@@ -30,6 +38,10 @@ const MAX_MALFORMED: u8 = 10;
 const AUTH: &str = "auth";
 /// A Remote that lists this entity type understands `entity_available` and `entity_removed`.
 const ENTITY_EVENTS_MARKER: &str = "webview";
+/// The command that starts a voice session.
+const VOICE_START: &str = "voice_start";
+/// How long a voice session may take if the Remote does not say.
+const VOICE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Something that happened.
 #[derive(Debug)]
@@ -77,6 +89,17 @@ pub(crate) enum Input {
         setup: u64,
         result: Result<(), SetupError>,
     },
+    /// A Remote sent a binary frame of a voice session.
+    VoiceFrame { conn: ConnId, frame: VoiceFrame },
+    /// The handler of a voice session reports something.
+    VoiceEvent { session: u64, report: VoiceReport },
+    /// More audio arrived than the handler of a voice session took.
+    VoiceOverflow { session: u64 },
+    /// The handler of a voice session returned.
+    VoiceFinished {
+        session: u64,
+        result: Result<(), VoiceError>,
+    },
 }
 
 /// Something to do.
@@ -98,6 +121,38 @@ pub(crate) enum Effect {
     SetupReply { setup: u64, data: UserData },
     /// End the setup flow: its setup was aborted.
     AbortSetup { setup: u64 },
+    /// Start the voice handler of an entity for a session.
+    StartVoice { session: u64, info: VoiceStartInfo },
+    /// Give the handler of a voice session audio. `None`: no more audio follows.
+    VoiceAudio { session: u64, chunk: Option<Bytes> },
+    /// End the handler of a voice session: the session was ended.
+    AbortVoice { session: u64 },
+}
+
+/// What a voice handler is told about its session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct VoiceStartInfo {
+    pub(crate) entity_id: String,
+    /// The id the Remote gave the session.
+    pub(crate) session_id: u32,
+    pub(crate) audio: AudioConfig,
+    pub(crate) profile_id: Option<String>,
+    pub(crate) speech_response: bool,
+    /// How long the session may take.
+    pub(crate) timeout: Duration,
+}
+
+/// A voice session that is running.
+#[derive(Debug)]
+struct VoiceState {
+    /// The Remote that started it.
+    conn: ConnId,
+    /// The id the Remote gave it, which its binary frames carry.
+    session_id: u32,
+    entity_id: String,
+    audio: AudioConfig,
+    /// Whether the Remote was told that the driver is ready.
+    ready: bool,
 }
 
 /// A command of a Remote for an entity that exists.
@@ -236,6 +291,8 @@ struct EntityRecord {
     attributes: Map<String, Value>,
     /// The device the entity belongs to.
     device: Option<String>,
+    /// Whether the entity is a voice assistant with a voice handler.
+    voice: bool,
 }
 
 /// A device of the driver.
@@ -290,6 +347,9 @@ pub(crate) struct Core {
     sessions: BTreeMap<ConnId, Session>,
     entities: BTreeMap<String, EntityRecord>,
     devices: BTreeMap<String, DeviceRecord>,
+    /// The voice sessions that are running, by their id in the library.
+    voice: BTreeMap<u64, VoiceState>,
+    last_voice_id: u64,
 }
 
 impl Core {
@@ -304,6 +364,8 @@ impl Core {
             sessions: BTreeMap::new(),
             entities: BTreeMap::new(),
             devices: BTreeMap::new(),
+            voice: BTreeMap::new(),
+            last_voice_id: 0,
         }
     }
 
@@ -340,12 +402,14 @@ impl Core {
         (device.entities.into_iter().collect(), effects)
     }
 
-    /// Adds an entity with its first attributes, to a device or on its own.
+    /// Adds an entity with its first attributes, to a device or on its own. `voice`: it is a
+    /// voice assistant with a voice handler.
     pub(crate) fn add_entity(
         &mut self,
         def: EntityDef,
         attributes: Map<String, Value>,
         device: Option<String>,
+        voice: bool,
     ) -> Result<Vec<Effect>, Error> {
         if self.entities.contains_key(&def.entity_id) {
             return Err(Error::DuplicateEntity(def.entity_id));
@@ -362,6 +426,7 @@ impl Core {
             def,
             attributes,
             device,
+            voice,
         };
         self.entities.insert(id.clone(), record);
 
@@ -435,6 +500,13 @@ impl Core {
             Input::Disconnected { conn } => {
                 self.sessions.remove(&conn);
                 self.abort_setup_of(conn, &mut effects);
+                // The voice sessions of the Remote end with it.
+                let ended = self.voice.iter().filter(|(_, voice)| voice.conn == conn);
+                let ended: Vec<u64> = ended.map(|(&session, _)| session).collect();
+                for session in ended {
+                    self.voice.remove(&session);
+                    effects.push(Effect::AbortVoice { session });
+                }
             }
             Input::AuthTimeout { conn } => {
                 if self.sessions.get(&conn).is_some_and(|s| !s.authenticated) {
@@ -494,6 +566,24 @@ impl Core {
             }
             Input::SetupFinished { setup, result } => {
                 self.setup_finished(setup, result, &mut effects);
+            }
+            Input::VoiceFrame { conn, frame } => {
+                self.voice_frame(conn, frame, &mut effects);
+                return effects;
+            }
+            Input::VoiceEvent { session, report } => {
+                self.voice_report(session, report, &mut effects);
+                return effects;
+            }
+            Input::VoiceOverflow { session } => {
+                let error = VoiceError::unexpected("the audio was not read fast enough");
+                self.end_voice(session, Err(error), &mut effects);
+                effects.push(Effect::AbortVoice { session });
+                return effects;
+            }
+            Input::VoiceFinished { session, result } => {
+                self.end_voice(session, result, &mut effects);
+                return effects;
             }
         }
         // Everything but the two frequent inputs above can change whether a device is wanted.
@@ -679,6 +769,188 @@ impl Core {
             info!(conn, "setup completed");
         }
         let message = outgoing::setup_stop(error);
+        effects.push(Effect::Send { conn, message });
+    }
+
+    /// Starts a voice session: the Remote sent `voice_start` for a voice assistant.
+    fn voice_start(
+        &mut self,
+        conn: ConnId,
+        id: u32,
+        entity_id: String,
+        cmd_id: &str,
+        params: &Map<String, Value>,
+        effects: &mut Vec<Effect>,
+    ) {
+        let mut send = |message| effects.push(Effect::Send { conn, message });
+        if cmd_id != VOICE_START {
+            let unknown = CommandError::unknown_command(cmd_id).to_string();
+            return send(outgoing::error(id, 501, "NOT_IMPLEMENTED", &unknown));
+        }
+        let bad_request = || {
+            let invalid = "invalid voice_start parameters";
+            outgoing::error(id, 400, "BAD_REQUEST", invalid)
+        };
+        let Ok(start) = VoiceStart::deserialize(Value::Object(params.clone())) else {
+            return send(bad_request());
+        };
+        let Some(audio) = start.audio() else {
+            return send(bad_request());
+        };
+        if self
+            .voice
+            .values()
+            .any(|voice| voice.entity_id == entity_id)
+        {
+            let busy = "a voice session is running";
+            return send(outgoing::error(id, 503, "SERVICE_UNAVAILABLE", busy));
+        }
+
+        self.last_voice_id += 1;
+        let session = self.last_voice_id;
+        self.voice.insert(
+            session,
+            VoiceState {
+                conn,
+                session_id: start.session_id,
+                entity_id: entity_id.clone(),
+                audio,
+                ready: false,
+            },
+        );
+        let info = VoiceStartInfo {
+            entity_id,
+            session_id: start.session_id,
+            audio,
+            profile_id: start.profile_id,
+            speech_response: start.speech_response.unwrap_or(false),
+            timeout: start.timeout.map_or(VOICE_TIMEOUT, Duration::from_secs),
+        };
+        debug!(
+            conn,
+            session,
+            entity = info.entity_id,
+            "voice session started"
+        );
+        // The Remote waits at most 2 seconds for this answer, so it does not wait for the
+        // handler.
+        send(outgoing::ok(id));
+        effects.push(Effect::StartVoice { session, info });
+    }
+
+    /// A binary frame of a Remote. It belongs to the session the Remote started with the id
+    /// in the frame; a frame for no session is ignored.
+    fn voice_frame(&mut self, conn: ConnId, frame: VoiceFrame, effects: &mut Vec<Effect>) {
+        let session_id = match &frame {
+            VoiceFrame::Begin { session_id, .. }
+            | VoiceFrame::Data { session_id, .. }
+            | VoiceFrame::End { session_id } => *session_id,
+        };
+        let running =
+            |(_, voice): &(&u64, &VoiceState)| voice.conn == conn && voice.session_id == session_id;
+        let Some((&session, voice)) = self.voice.iter().find(running) else {
+            debug!(conn, session_id, "voice frame for no session");
+            return;
+        };
+        match frame {
+            VoiceFrame::Begin { audio, .. } => {
+                let expected = match audio {
+                    Announced::Nothing => true,
+                    Announced::Format(announced) => announced == voice.audio,
+                    Announced::Unknown => false,
+                };
+                if !expected {
+                    let error =
+                        VoiceError::invalid_audio("the audio format is not the announced one");
+                    self.end_voice(session, Err(error), effects);
+                    effects.push(Effect::AbortVoice { session });
+                }
+            }
+            VoiceFrame::Data { samples, .. } => {
+                let chunk = Some(samples);
+                effects.push(Effect::VoiceAudio { session, chunk });
+            }
+            VoiceFrame::End { .. } => {
+                let chunk = None;
+                effects.push(Effect::VoiceAudio { session, chunk });
+            }
+        }
+    }
+
+    /// Tells the Remote of a voice session what its handler reports.
+    fn voice_report(&mut self, session: u64, report: VoiceReport, effects: &mut Vec<Effect>) {
+        let Some(voice) = self.voice.get_mut(&session) else {
+            return;
+        };
+        let (entity_id, session_id) = (voice.entity_id.clone(), voice.session_id);
+        let event = match report {
+            VoiceReport::Ready => {
+                if std::mem::replace(&mut voice.ready, true) {
+                    return;
+                }
+                AssistantEvent::Ready {
+                    entity_id,
+                    session_id,
+                }
+            }
+            VoiceReport::Transcript(text) => AssistantEvent::SttResponse {
+                entity_id,
+                session_id,
+                data: AssistantSttResponse::new(text),
+            },
+            VoiceReport::Text { success, text } => AssistantEvent::TextResponse {
+                entity_id,
+                session_id,
+                data: AssistantTextResponse::new(success, text),
+            },
+            VoiceReport::Speech { url, mime_type } => AssistantEvent::SpeechResponse {
+                entity_id,
+                session_id,
+                data: AssistantSpeechResponse::new(url, mime_type),
+            },
+        };
+        let conn = voice.conn;
+        let message = outgoing::assistant_event(&event);
+        effects.push(Effect::Send { conn, message });
+    }
+
+    /// Ends a voice session and tells its Remote how it ended.
+    fn end_voice(
+        &mut self,
+        session: u64,
+        result: Result<(), VoiceError>,
+        effects: &mut Vec<Effect>,
+    ) {
+        let Some(voice) = self.voice.remove(&session) else {
+            return;
+        };
+        let (conn, entity_id, session_id) = (voice.conn, voice.entity_id, voice.session_id);
+        let event = match result {
+            Ok(()) => AssistantEvent::Finished {
+                entity_id,
+                session_id,
+            },
+            Err(error) => {
+                debug!(conn, session, %error, "voice session failed");
+                let code = match error.kind() {
+                    VoiceErrorKind::ServiceUnavailable => AssistantErrorCode::ServiceUnavailable,
+                    VoiceErrorKind::InvalidAudio => AssistantErrorCode::InvalidAudio,
+                    VoiceErrorKind::NoTextRecognized => AssistantErrorCode::NoTextRecognized,
+                    VoiceErrorKind::IntentFailed => AssistantErrorCode::IntentFailed,
+                    VoiceErrorKind::TtsFailed => AssistantErrorCode::TtsFailed,
+                    VoiceErrorKind::Timeout => AssistantErrorCode::Timeout,
+                    VoiceErrorKind::Unexpected | VoiceErrorKind::Aborted => {
+                        AssistantErrorCode::UnexpectedError
+                    }
+                };
+                AssistantEvent::Error {
+                    entity_id,
+                    session_id,
+                    data: AssistantError::new(code, error.message()),
+                }
+            }
+        };
+        let message = outgoing::assistant_event(&event);
         effects.push(Effect::Send { conn, message });
     }
 
@@ -958,13 +1230,18 @@ impl Core {
                 let Some(command) = wire::data::<wire::EntityCommand>(data) else {
                     return send(bad_request());
                 };
-                if !self.entities.contains_key(&command.entity_id) {
+                let Some(record) = self.entities.get(&command.entity_id) else {
                     debug!(
                         conn,
                         entity = command.entity_id,
                         "command for an unknown entity"
                     );
                     return send(outgoing::error(id, 404, "NOT_FOUND", "unknown entity"));
+                };
+                if record.voice {
+                    let params = command.params.unwrap_or_default();
+                    let (entity, cmd_id) = (command.entity_id, command.cmd_id);
+                    return self.voice_start(conn, id, entity, &cmd_id, &params, effects);
                 }
                 effects.push(Effect::Dispatch(Dispatch {
                     conn,
@@ -1178,6 +1455,20 @@ mod tests {
                     }
                 },
                 Effect::AbortSetup { setup } => json!({ "abort_setup": setup }),
+                Effect::StartVoice { session, info } => json!({
+                    "start_voice": session,
+                    "entity": info.entity_id,
+                    "session_id": info.session_id,
+                    "sample_rate": info.audio.sample_rate,
+                    "profile": info.profile_id,
+                    "speech": info.speech_response,
+                    "timeout": info.timeout.as_secs(),
+                }),
+                Effect::VoiceAudio { session, chunk } => json!({
+                    "voice_audio": session,
+                    "chunk": chunk.as_ref().map(|chunk| chunk.to_vec()),
+                }),
+                Effect::AbortVoice { session } => json!({ "abort_voice": session }),
                 Effect::Dispatch(dispatch) => json!({
                     "dispatch": dispatch.entity_id,
                     "cmd_id": dispatch.cmd_id,
@@ -1502,7 +1793,7 @@ mod tests {
     }
 
     fn add<K: EntityKind>(core: &mut Core, entity: Entity<K>) -> Vec<Effect> {
-        core.add_entity(entity.def, entity.attributes, None)
+        core.add_entity(entity.def, entity.attributes, None, false)
             .unwrap()
     }
 
@@ -1584,7 +1875,7 @@ mod tests {
 
         let duplicate = Button::entity("switch.desk", "Other");
         let error = core
-            .add_entity(duplicate.def, duplicate.attributes, None)
+            .add_entity(duplicate.def, duplicate.attributes, None, false)
             .unwrap_err();
         assert!(matches!(error, Error::DuplicateEntity(id) if id == "switch.desk"));
 
@@ -2037,7 +2328,7 @@ mod tests {
 
     fn add_to<K: EntityKind>(core: &mut Core, device: &str, entity: Entity<K>) -> Vec<Effect> {
         let device = Some(device.to_owned());
-        core.add_entity(entity.def, entity.attributes, device)
+        core.add_entity(entity.def, entity.attributes, device, false)
             .unwrap()
     }
 
@@ -2090,7 +2381,7 @@ mod tests {
 
         let entity = Switch::entity("a", "A");
         let error = core
-            .add_entity(entity.def, entity.attributes, Some("nothing".into()))
+            .add_entity(entity.def, entity.attributes, Some("nothing".into()), false)
             .unwrap_err();
         assert!(matches!(error, Error::UnknownDevice(id) if id == "nothing"));
         assert!(core.entities.is_empty());
@@ -2119,7 +2410,7 @@ mod tests {
         assert!(connection(&mut core, "bridge", Unreachable).is_empty());
         let entity = Switch::entity("c", "C");
         assert!(
-            core.add_entity(entity.def, entity.attributes, Some("bridge".into()))
+            core.add_entity(entity.def, entity.attributes, Some("bridge".into()), false)
                 .is_err()
         );
     }
@@ -2753,5 +3044,289 @@ mod tests {
         assert!(!at_least_0_19(Some("0.9.2")));
         assert!(!at_least_0_19(Some("nonsense")));
         assert!(!at_least_0_19(None));
+    }
+
+    // ---- voice ---------------------------------------------------------------------------
+
+    use crate::entity::VoiceAssistant;
+    use crate::voice::SampleFormat;
+
+    /// A core with the Remotes 1 and 2 and the voice assistant `va`.
+    fn core_with_voice() -> Core {
+        let mut core = core_with(&[1, 2]);
+        let entity = VoiceAssistant::entity("va", "Assistant");
+        core.add_entity(entity.def, entity.attributes, None, true)
+            .unwrap();
+        core
+    }
+
+    fn voice_command(core: &mut Core, conn: ConnId, cmd_id: &str, params: Value) -> Vec<Effect> {
+        let command = json!({ "entity_id": "va", "cmd_id": cmd_id, "params": params });
+        core.handle(request(conn, 30, "entity_command", Some(command)))
+    }
+
+    /// Starts a voice session of Remote 1 with the session id 8 and returns its id.
+    fn start_voice(core: &mut Core) -> u64 {
+        let effects = voice_command(core, 1, "voice_start", json!({ "session_id": 8 }));
+        match effects.last() {
+            Some(Effect::StartVoice { session, .. }) => *session,
+            other => panic!("the session does not start: {other:?}"),
+        }
+    }
+
+    fn frame(core: &mut Core, conn: ConnId, frame: VoiceFrame) -> Vec<Effect> {
+        core.handle(Input::VoiceFrame { conn, frame })
+    }
+
+    fn report(core: &mut Core, session: u64, report: VoiceReport) -> Vec<Effect> {
+        core.handle(Input::VoiceEvent { session, report })
+    }
+
+    fn voice_finished(
+        core: &mut Core,
+        session: u64,
+        result: Result<(), VoiceError>,
+    ) -> Vec<Effect> {
+        core.handle(Input::VoiceFinished { session, result })
+    }
+
+    /// The data of the `assistant_event` that is the first of the effects.
+    fn assistant_event(effects: &[Effect]) -> Value {
+        assert_eq!(
+            summary(effects)[0],
+            json!({ "to": 1, "msg": "assistant_event" })
+        );
+        data(&effects[0])
+    }
+
+    #[test]
+    fn a_voice_command_starts_a_session() {
+        let mut core = core_with_voice();
+        let effects = voice_command(&mut core, 1, "voice_start", json!({ "session_id": 8 }));
+        assert_eq!(
+            summary(&effects),
+            [
+                ok(1, 30),
+                json!({
+                    "start_voice": 1, "entity": "va", "session_id": 8, "sample_rate": 16000,
+                    "profile": null, "speech": false, "timeout": 30
+                })
+            ]
+        );
+        voice_finished(&mut core, 1, Ok(()));
+
+        let params = json!({
+            "session_id": 9,
+            "audio_cfg": { "channels": 1, "sample_rate": 8000, "sample_format": "I16" },
+            "speech_response": true, "timeout": 12, "profile_id": "de"
+        });
+        let effects = voice_command(&mut core, 1, "voice_start", params);
+        assert_eq!(
+            summary(&effects)[1],
+            json!({
+                "start_voice": 2, "entity": "va", "session_id": 9, "sample_rate": 8000,
+                "profile": "de", "speech": true, "timeout": 12
+            })
+        );
+    }
+
+    #[test]
+    fn invalid_voice_commands_are_rejected() {
+        let mut core = core_with_voice();
+        let code = |effects: &[Effect]| {
+            assert_eq!(effects.len(), 1, "{effects:?}");
+            summary(effects)[0]["code"].clone()
+        };
+        assert_eq!(
+            code(&voice_command(&mut core, 1, "voice_start", json!({}))),
+            400
+        );
+        let unknown_format = json!({ "session_id": 8, "audio_cfg": { "sample_format": "MP3" } });
+        assert_eq!(
+            code(&voice_command(&mut core, 1, "voice_start", unknown_format)),
+            400
+        );
+        assert_eq!(code(&voice_command(&mut core, 1, "on", json!({}))), 501);
+
+        // One session per entity, whoever asks.
+        start_voice(&mut core);
+        let another = |session_id: u32| json!({ "session_id": session_id });
+        assert_eq!(
+            code(&voice_command(&mut core, 2, "voice_start", another(1))),
+            503
+        );
+        assert_eq!(
+            code(&voice_command(&mut core, 1, "voice_start", another(9))),
+            503
+        );
+    }
+
+    #[test]
+    fn the_remote_is_told_once_that_the_driver_is_ready() {
+        let mut core = core_with_voice();
+        let session = start_voice(&mut core);
+        let effects = report(&mut core, session, VoiceReport::Ready);
+        assert_eq!(
+            assistant_event(&effects),
+            json!({ "type": "ready", "entity_id": "va", "session_id": 8 })
+        );
+        assert!(report(&mut core, session, VoiceReport::Ready).is_empty());
+    }
+
+    #[test]
+    fn audio_reaches_the_session_of_its_remote() {
+        let mut core = core_with_voice();
+        let session = start_voice(&mut core);
+        let data = |bytes: &'static [u8]| VoiceFrame::Data {
+            session_id: 8,
+            samples: Bytes::from_static(bytes),
+        };
+
+        let begin = VoiceFrame::Begin {
+            session_id: 8,
+            audio: Announced::Format(AudioConfig::default()),
+        };
+        assert!(frame(&mut core, 1, begin).is_empty());
+        let effects = frame(&mut core, 1, data(&[1, 2]));
+        assert_eq!(
+            summary(&effects),
+            [json!({ "voice_audio": session, "chunk": [1, 2] })]
+        );
+        let effects = frame(&mut core, 1, VoiceFrame::End { session_id: 8 });
+        assert_eq!(
+            summary(&effects),
+            [json!({ "voice_audio": session, "chunk": null })]
+        );
+
+        // Another Remote, and another session id: not this session.
+        assert!(frame(&mut core, 2, data(&[3])).is_empty());
+        let other = VoiceFrame::Data {
+            session_id: 9,
+            samples: Bytes::from_static(&[3]),
+        };
+        assert!(frame(&mut core, 1, other).is_empty());
+    }
+
+    #[test]
+    fn the_announced_audio_format_is_checked() {
+        let other = AudioConfig::new(1, 8000, SampleFormat::I16);
+        for (announced, accepted) in [
+            (Announced::Nothing, true),
+            (Announced::Format(AudioConfig::default()), true),
+            (Announced::Format(other), false),
+            (Announced::Unknown, false),
+        ] {
+            let mut core = core_with_voice();
+            let session = start_voice(&mut core);
+            let begin = VoiceFrame::Begin {
+                session_id: 8,
+                audio: announced,
+            };
+            let effects = frame(&mut core, 1, begin);
+            if accepted {
+                assert!(effects.is_empty(), "{announced:?}");
+                continue;
+            }
+            let event = assistant_event(&effects);
+            assert_eq!(event["type"], "error");
+            assert_eq!(event["data"]["code"], "INVALID_AUDIO");
+            assert_eq!(summary(&effects)[1], json!({ "abort_voice": session }));
+            // The session is over.
+            let data = VoiceFrame::Data {
+                session_id: 8,
+                samples: Bytes::from_static(&[1]),
+            };
+            assert!(frame(&mut core, 1, data).is_empty());
+        }
+    }
+
+    #[test]
+    fn the_handler_reports_what_the_assistant_did() {
+        let mut core = core_with_voice();
+        let session = start_voice(&mut core);
+
+        let transcript = VoiceReport::Transcript("lights on".into());
+        assert_eq!(
+            assistant_event(&report(&mut core, session, transcript)),
+            json!({
+                "type": "stt_response", "entity_id": "va", "session_id": 8,
+                "data": { "text": "lights on" }
+            })
+        );
+        let text = VoiceReport::Text {
+            success: true,
+            text: "Done".into(),
+        };
+        assert_eq!(
+            assistant_event(&report(&mut core, session, text))["data"],
+            json!({ "success": true, "text": "Done" })
+        );
+        let speech = VoiceReport::Speech {
+            url: "http://host/a.mp3".into(),
+            mime_type: "audio/mpeg".into(),
+        };
+        let event = assistant_event(&report(&mut core, session, speech));
+        assert_eq!(event["type"], "speech_response");
+        assert_eq!(
+            event["data"],
+            json!({ "url": "http://host/a.mp3", "mime_type": "audio/mpeg" })
+        );
+    }
+
+    #[test]
+    fn the_result_of_the_handler_ends_the_session() {
+        let mut core = core_with_voice();
+        let session = start_voice(&mut core);
+        let effects = voice_finished(&mut core, session, Ok(()));
+        assert_eq!(
+            assistant_event(&effects),
+            json!({ "type": "finished", "entity_id": "va", "session_id": 8 })
+        );
+        // It is over: nothing more is sent for it, and a new one can start.
+        assert!(voice_finished(&mut core, session, Ok(())).is_empty());
+        assert!(report(&mut core, session, VoiceReport::Ready).is_empty());
+
+        let errors = [
+            (VoiceError::service_unavailable("m"), "SERVICE_UNAVAILABLE"),
+            (VoiceError::invalid_audio("m"), "INVALID_AUDIO"),
+            (VoiceError::no_text_recognized("m"), "NO_TEXT_RECOGNIZED"),
+            (VoiceError::intent_failed("m"), "INTENT_FAILED"),
+            (VoiceError::tts_failed("m"), "TTS_FAILED"),
+            (VoiceError::timeout("m"), "TIMEOUT"),
+            (VoiceError::unexpected("m"), "UNEXPECTED_ERROR"),
+        ];
+        for (error, code) in errors {
+            let session = start_voice(&mut core);
+            let event = assistant_event(&voice_finished(&mut core, session, Err(error)));
+            assert_eq!(event["type"], "error");
+            assert_eq!(event["data"], json!({ "code": code, "message": "m" }));
+        }
+    }
+
+    #[test]
+    fn audio_that_is_not_read_ends_the_session() {
+        let mut core = core_with_voice();
+        let session = start_voice(&mut core);
+        let effects = core.handle(Input::VoiceOverflow { session });
+        assert_eq!(
+            assistant_event(&effects)["data"]["code"],
+            "UNEXPECTED_ERROR"
+        );
+        assert_eq!(summary(&effects)[1], json!({ "abort_voice": session }));
+        assert!(core.voice.is_empty());
+    }
+
+    #[test]
+    fn a_session_ends_with_its_remote() {
+        let mut core = core_with_voice();
+        let session = start_voice(&mut core);
+        // Another connection that ends does not matter.
+        assert!(core.handle(Input::Disconnected { conn: 3 }).is_empty());
+        let effects = core.handle(Input::Disconnected { conn: 1 });
+        assert_eq!(summary(&effects), [json!({ "abort_voice": session })]);
+        // The handler that returns later is not heard, and the entity is free again.
+        assert!(voice_finished(&mut core, session, Err(VoiceError::aborted())).is_empty());
+        let effects = voice_command(&mut core, 2, "voice_start", json!({ "session_id": 8 }));
+        assert_eq!(summary(&effects)[0], ok(2, 30));
     }
 }

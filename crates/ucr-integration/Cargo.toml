@@ -19,8 +19,10 @@ logging = ["dep:tracing-subscriber"]
 mdns = ["dep:mdns-sd"]
 
 [dependencies]
+bytes = { workspace = true }
 futures-util = { workspace = true }
 mdns-sd = { workspace = true, optional = true }
+prost = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -51,6 +53,10 @@ required-features = ["logging"]
 
 [[example]]
 name = "setup"
+required-features = ["logging"]
+
+[[example]]
+name = "voice"
 required-features = ["logging"]
 
 [lints]

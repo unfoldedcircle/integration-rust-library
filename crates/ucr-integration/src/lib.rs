@@ -23,6 +23,7 @@ pub mod setup;
 mod state;
 mod text;
 mod transport;
+pub mod voice;
 
 pub use device::{DeviceConnection, DeviceHandle, Wanted};
 pub use error::Error;

@@ -4,6 +4,7 @@ mod button;
 mod handle;
 mod raw;
 mod switch;
+mod voice_assistant;
 pub(crate) mod worker;
 
 use std::marker::PhantomData;
@@ -11,11 +12,14 @@ use std::marker::PhantomData;
 use serde_json::{Map, Value};
 
 pub use self::button::{Button, ButtonCommand, ButtonState, ButtonUpdate};
-pub(crate) use self::handle::add;
 pub use self::handle::{CommandHandler, EntityHandle};
+pub(crate) use self::handle::{add, add_voice_assistant};
 pub use self::raw::{Raw, RawCommand, RawUpdate};
 pub use self::switch::{
     Switch, SwitchCommand, SwitchDeviceClass, SwitchFeature, SwitchState, SwitchUpdate,
+};
+pub use self::voice_assistant::{
+    VoiceAssistant, VoiceAssistantFeature, VoiceAssistantState, VoiceAssistantUpdate,
 };
 use crate::Text;
 use crate::protocol::entity::EntityDef;

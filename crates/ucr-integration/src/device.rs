@@ -9,7 +9,8 @@ use crate::Error;
 use crate::engine::Command;
 use crate::engine::core::Input;
 use crate::entity::worker::Lane;
-use crate::entity::{self, CommandHandler, Entity, EntityHandle, EntityKind};
+use crate::entity::{self, CommandHandler, Entity, EntityHandle, EntityKind, VoiceAssistant};
+use crate::voice::VoiceHandler;
 
 /// Whether the driver is connected to a device.
 ///
@@ -130,6 +131,21 @@ impl DeviceHandle {
     ) -> Result<EntityHandle<K>, Error> {
         let device = Some(self.id.to_string());
         entity::add(&self.commands, &self.lane, device, entity, handler).await
+    }
+
+    /// Adds a voice assistant entity that belongs to the device. See
+    /// [`IntegrationHandle::add_voice_assistant`](crate::IntegrationHandle::add_voice_assistant).
+    ///
+    /// # Errors
+    ///
+    /// As [`add_entity`](Self::add_entity).
+    pub async fn add_voice_assistant(
+        &self,
+        entity: Entity<VoiceAssistant>,
+        handler: impl VoiceHandler,
+    ) -> Result<EntityHandle<VoiceAssistant>, Error> {
+        let device = Some(self.id.to_string());
+        entity::add_voice_assistant(&self.commands, device, entity, handler).await
     }
 
     /// Tells the library whether the driver is connected to the device. Setting the connection

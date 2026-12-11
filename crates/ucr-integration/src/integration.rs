@@ -14,11 +14,13 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 use crate::device::DeviceHandle;
 use crate::engine::core::{Core, Input};
 use crate::engine::{self, COMMAND_QUEUE, Command};
+use crate::entity::VoiceAssistant;
 use crate::entity::worker::Lane;
 use crate::entity::{self, CommandHandler, Entity, EntityHandle, EntityKind};
 use crate::env::Environment;
 use crate::setup::{self, ErasedFlow, SetupFlow};
 use crate::transport::{self, Config};
+use crate::voice::VoiceHandler;
 use crate::{DeviceState, DriverMetadata, Error, MessageTracing};
 
 /// The port a driver listens on if neither an address nor the metadata names one.
@@ -500,6 +502,40 @@ impl IntegrationHandle {
         // An entity without a device has a lane of its own: its commands wait for no other.
         let lane = Lane::spawn(self.commands.clone(), self.command_timeout);
         entity::add(&self.commands, &lane, None, entity, handler).await
+    }
+
+    /// Adds a voice assistant entity to the driver. `handler` is called for every voice command
+    /// a user speaks into a Remote, see [`VoiceHandler`].
+    ///
+    /// ```no_run
+    /// use ucr_integration::entity::{VoiceAssistant, VoiceAssistantFeature, VoiceAssistantState};
+    /// use ucr_integration::voice::{VoiceError, VoiceSession};
+    ///
+    /// async fn session(mut session: VoiceSession) -> Result<(), VoiceError> {
+    ///     while let Some(chunk) = session.next_chunk().await? {
+    ///         // Pass the audio on to the assistant.
+    ///     }
+    ///     session.transcript("turn on the light").await
+    /// }
+    ///
+    /// # async fn example(handle: ucr_integration::IntegrationHandle) -> Result<(), ucr_integration::Error> {
+    /// let assistant = VoiceAssistant::entity("voice.assistant", "Assistant")
+    ///     .with_features([VoiceAssistantFeature::Transcription])
+    ///     .with_attributes(VoiceAssistantState::On);
+    /// handle.add_voice_assistant(assistant, session).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`add_entity`](Self::add_entity).
+    pub async fn add_voice_assistant(
+        &self,
+        entity: Entity<VoiceAssistant>,
+        handler: impl VoiceHandler,
+    ) -> Result<EntityHandle<VoiceAssistant>, Error> {
+        entity::add_voice_assistant(&self.commands, None, entity, handler).await
     }
 
     /// Adds a device to the driver. Entities are then added to the returned [`DeviceHandle`].

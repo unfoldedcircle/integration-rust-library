@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use uc_api::intg::ws::{
     DeviceStateMsgData, DriverEvent, DriverRequest, DriverResponse, DriverVersionMsgData,
 };
-use uc_api::intg::{DriverSetupChange, IntegrationVersion};
+use uc_api::intg::{AssistantEvent, DriverSetupChange, IntegrationVersion};
 use uc_api::model::intg::{
     IntegrationSetupError, IntegrationSetupState, RequireUserAction, SetupChangeEventType,
 };
@@ -181,6 +181,11 @@ fn setup_change(change: DriverSetupChange) -> WsMessage {
         Some(EventCategory::Device),
         json!(change),
     )
+}
+
+/// An event of a voice session.
+pub(crate) fn assistant_event(assistant_event: &AssistantEvent) -> WsMessage {
+    entity_event(DriverEvent::AssistantEvent, json!(assistant_event))
 }
 
 /// A request to the Remote that has no data.
@@ -423,6 +428,45 @@ mod tests {
                 None
             ))["msg_data"]["require_user_action"],
             json!({ "confirmation": { "title": { "en": "Sure?" } } })
+        );
+    }
+
+    #[test]
+    fn assistant_events() {
+        use uc_api::intg::{AssistantError, AssistantErrorCode, AssistantSttResponse};
+
+        let (entity_id, session_id) = ("va-1".to_owned(), 8);
+        let ready = AssistantEvent::Ready {
+            entity_id: entity_id.clone(),
+            session_id,
+        };
+        assert_eq!(
+            value(&assistant_event(&ready)),
+            json!({
+                "kind": "event", "msg": "assistant_event", "cat": "ENTITY",
+                "msg_data": { "type": "ready", "entity_id": "va-1", "session_id": 8 }
+            })
+        );
+        let transcript = AssistantEvent::SttResponse {
+            entity_id: entity_id.clone(),
+            session_id,
+            data: AssistantSttResponse::new("turn on the light"),
+        };
+        assert_eq!(
+            value(&assistant_event(&transcript))["msg_data"],
+            json!({
+                "type": "stt_response", "entity_id": "va-1", "session_id": 8,
+                "data": { "text": "turn on the light" }
+            })
+        );
+        let error = AssistantEvent::Error {
+            entity_id,
+            session_id,
+            data: AssistantError::new(AssistantErrorCode::InvalidAudio, "bad"),
+        };
+        assert_eq!(
+            value(&assistant_event(&error))["msg_data"]["data"],
+            json!({ "code": "INVALID_AUDIO", "message": "bad" })
         );
     }
 

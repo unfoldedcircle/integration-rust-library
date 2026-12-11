@@ -43,6 +43,11 @@ _Changes in the next release_
   `IntegrationBuilder::mdns`).
 - `ucr_integration::logging` (feature `logging`, default): `init` sets up log output with priority prefixes for the
   systemd journal or with time and level for a terminal; `LogHandle` changes the level while the driver runs.
+- Voice assistants (`ucr_integration::voice`, `entity::VoiceAssistant`, `IntegrationHandle::add_voice_assistant`):
+  a `VoiceHandler` is called per voice command with a `VoiceSession`, reads the audio with `next_chunk` and reports
+  the transcript, the text response and the speech response. The library acknowledges `voice_start`, decodes the
+  binary protobuf frames, checks the audio format, bounds the waiting audio and the duration of a session, and sends
+  the `ready`, `finished` and `error` events.
 - `ucr-integration-testing`: `RemoteSimulator`, a simulated Remote for testing a driver without a device.
   `RemoteSimulatorBuilder::api_version` sets the API version it reports.
 
