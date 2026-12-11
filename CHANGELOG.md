@@ -92,6 +92,11 @@ _Changes in the next release_
   question.
 - `LogHandle::level_field` is a dropdown for a setup page with the log levels; `logging::Level` is written as and
   read from its name, so the answer converts with `InputValues::parse`.
+- Entity kind `Webview` with typed options: the page, credentials (`WebviewAuth`), a certificate exception, cookies
+  (`WebviewCookie`), zoom, background colour, user agent (`WebviewUserAgent`), navigation controls, reload interval,
+  device state API and button actions (`WebviewButtonAction`, `WebviewFunction`, `WebviewKey`). The library checks
+  the options when the entity is added or redefined and reports what a Remote would refuse as `Error::InvalidEntity`.
+  The credentials and cookie values of a web view are replaced in traced messages.
 - `ucr-integration-testing`: `RemoteSimulator`, a simulated Remote for testing a driver without a device.
   `RemoteSimulatorBuilder::api_version` sets the API version it reports.
   `voice_begin`, `voice_data` and `voice_end` send the binary frames of a voice command.
