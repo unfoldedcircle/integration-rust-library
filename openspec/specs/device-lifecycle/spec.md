@@ -48,20 +48,6 @@ entities unavailable.
 - **WHEN** the driver sets a connected device to disconnected
 - **THEN** no `entity_change` is sent for its entities
 
-### Requirement: The driver's device state follows its devices
-Whenever the connection of a device changes or a device is removed, the driver SHALL set its
-device state from all devices: connected if at least one is connected, otherwise connecting if at
-least one is connecting, otherwise error if at least one is unreachable, otherwise disconnected.
-A device state the driver sets itself SHALL apply until the next such change.
-
-#### Scenario: One of two devices is unreachable
-- **WHEN** one device is connected and the driver sets the other to unreachable
-- **THEN** the device state stays `CONNECTED`
-
-#### Scenario: The only device is unreachable
-- **WHEN** the driver sets its only device to unreachable
-- **THEN** Remotes receive `device_state` with state `ERROR`
-
 ### Requirement: A device knows whether it is wanted
 For each device the driver SHALL provide a signal that is true exactly while at least one
 Remote is authenticated, not in standby, has not sent `disconnect` since its last `connect`, and
@@ -112,3 +98,15 @@ used again before the driver code looked.
 #### Scenario: A further entity
 - **WHEN** a Remote that uses a device subscribes to another entity of it
 - **THEN** the signal does not fire
+
+### Requirement: A device connection does not change the device state of the driver
+Setting the connection of a device, and removing a device, SHALL NOT change the device state
+of the driver and SHALL NOT send a `device_state` event.
+
+#### Scenario: The only device is unreachable
+- **WHEN** the driver sets its only device to unreachable
+- **THEN** the entities of the device become unavailable, no `device_state` event is sent, and the device state stays `CONNECTED`
+
+#### Scenario: A state the driver set
+- **WHEN** the driver set its device state to `ERROR` and then sets a device to connected
+- **THEN** the device state stays `ERROR`
