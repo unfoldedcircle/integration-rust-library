@@ -40,6 +40,16 @@ With that out of the way, here's the process of creating a pull request and maki
     cargo test
     ```
 
+    - The contract test checks the messages of a driver against the schemas of the
+      [Integration API](https://github.com/unfoldedcircle/core-api/tree/main/integration-api). It needs the
+      specification, which is not part of this repository, and does nothing without it. To run it, convert the
+      specification of a core-api checkout (needs PyYAML) and name the result:
+      ```shell
+      tools/integration-api-schema.py ../core-api/integration-api/UCR-integration-asyncapi.yaml target/integration-api.json
+      UC_INTEGRATION_API_SCHEMA="$PWD/target/integration-api.json" cargo test --test contract
+      ```
+      CI runs it with the commit of core-api that `.github/workflows/ci.yml` names.
+
 4. Make sure your changes make the lints pass:
     ```shell
     cargo clippy --all-targets -- -D warnings

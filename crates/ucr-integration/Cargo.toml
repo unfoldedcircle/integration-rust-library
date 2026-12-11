@@ -39,6 +39,8 @@ tracing-subscriber = { workspace = true, optional = true }
 uc_api = { workspace = true }
 
 [dev-dependencies]
+# The contract test checks messages against the schemas of the Integration API.
+jsonschema = { workspace = true }
 # The TLS tests issue their own certificate and need a crypto provider.
 rcgen = { workspace = true }
 rustls = { workspace = true, features = ["aws_lc_rs"] }

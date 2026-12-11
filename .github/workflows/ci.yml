@@ -61,6 +61,24 @@ jobs:
       - name: Run clippy
         run: cargo clippy --all-targets ${{ matrix.flags }} -- -D warnings
 
+      # For the contract test, which checks the messages of a driver against the schemas of
+      # the Integration API. The commit is the version of the specification that is checked.
+      - name: Check out the Integration API specification
+        uses: actions/checkout@v7
+        with:
+          repository: unfoldedcircle/core-api
+          ref: 761e832327f958a7f96747d787bbab23e24de707
+          path: target/core-api
+          sparse-checkout: integration-api
+
+      - name: Convert the specification to JSON
+        run: |
+          python3 -c "import yaml" || python3 -m pip install --break-system-packages pyyaml
+          python3 tools/integration-api-schema.py \
+            target/core-api/integration-api/UCR-integration-asyncapi.yaml \
+            "$RUNNER_TEMP/integration-api.json"
+          echo "UC_INTEGRATION_API_SCHEMA=$RUNNER_TEMP/integration-api.json" >> "$GITHUB_ENV"
+
       - name: Run tests
         run: cargo test ${{ matrix.flags }}
 
