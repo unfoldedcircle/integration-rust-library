@@ -1,0 +1,41 @@
+# ADR 0010 — The device state is the driver's; a device connection only affects its entities
+
+|                |                                      |
+| -------------- | ------------------------------------ |
+| **Status**     | Accepted                             |
+| **Supersedes** | — (none)                             |
+| **Date**       | 2026-12-11                           |
+| **Deciders**   | integration-rust-library maintainers |
+| **Related**    | change `driver-device-state`, issue #20 |
+
+## Context
+
+The Integration API has one `device_state` per driver: `CONNECTED`, `CONNECTING`,
+`DISCONNECTED` or `ERROR`. It dates from drivers with one device and is the state of the
+integration driver as a Remote sees it. A Remote may stop talking to a driver that reports
+`ERROR` or `DISCONNECTED`.
+
+The library has devices of its own, as a group of entities with a connection that the driver
+reports (`DeviceHandle::set_connection`). Its first version derived the device state of the
+driver from those connections. A driver with several devices, of which some are off, then
+reported a state that no Remote should act on.
+
+## Decision
+
+**The connection of a device never changes the device state of the driver.** It decides
+only what Remotes see of the entities of that device: unavailable while the device is
+connecting or unreachable, their state otherwise.
+
+**The device state of the driver is `CONNECTED` while the driver runs**, unless the driver
+sets another state itself. Setting it is for what concerns the driver as a whole.
+
+**Helpers of the library report every phase of a device connection**, `Connecting`
+included, so that the library can act on each of them later. What a phase shows on a Remote
+is decided in one place, the entity state.
+
+## Consequences
+
+- A driver whose devices are all off is `CONNECTED` and its entities say what is the case.
+- Entities of a device show as unavailable while it connects, also when a Remote wakes up
+  and the driver reconnects: an entity that looks usable would take commands that fail.
+- There is no state of the driver that the library sets by itself after the start.
