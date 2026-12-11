@@ -99,6 +99,7 @@ async fn add_with<K: EntityKind>(
     if entity.id().is_empty() {
         return Err(Error::InvalidEntity("the id is empty".into()));
     }
+    K::validate(&entity.def.features, &entity.def.options).map_err(Error::InvalidEntity)?;
     let handle = EntityHandle::new(entity.id(), commands.clone());
     // The handler first, so that the first command for the entity finds it.
     let removed = lane.register(handle.clone(), handler).await?;
@@ -258,8 +259,9 @@ impl<K: EntityKind> EntityHandle<K> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidEntity`] if `entity` has another id, [`Error::UnknownEntity`] if the
-    /// entity was removed, [`Error::Stopped`] if the driver is not running anymore.
+    /// [`Error::InvalidEntity`] if `entity` has another id or a definition that cannot be
+    /// used, [`Error::UnknownEntity`] if the entity was removed, [`Error::Stopped`] if the
+    /// driver is not running anymore.
     pub async fn redefine(&self, entity: Entity<K>) -> Result<(), Error> {
         if entity.id() != &*self.id {
             return Err(Error::InvalidEntity(format!(
@@ -268,6 +270,7 @@ impl<K: EntityKind> EntityHandle<K> {
                 self.id
             )));
         }
+        K::validate(&entity.def.features, &entity.def.options).map_err(Error::InvalidEntity)?;
         let (reply, result) = oneshot::channel();
         let def = entity.def;
         self.request(Command::RedefineEntity { def, reply }, result)

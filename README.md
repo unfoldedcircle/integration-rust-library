@@ -11,12 +11,12 @@ driver, sets it up, subscribes to its entities and sends them commands. The libr
 
 - `ucr-integration`: the WebSocket server, authentication, driver metadata and device state; entities with typed
   commands and state updates (button, climate, cover, IR emitter, light, media player with media browsing and search,
-  number, remote, select, sensor, switch and voice assistant; other entity types in an untyped form); devices that group
-  entities, with their connection state and a signal for when a Remote uses them; setup flows written as one
-  asynchronous function, with typed pages; voice assistants with the audio of the Remote's microphone as a sequence of
-  chunks; message tracing; settings from the environment variables of the Remote, a configuration store, mDNS
-  advertisement, and log output with priorities for the systemd journal. Secure WebSocket (`wss`) with the optional
-  feature `tls`.
+  number, remote with checked button mappings and pages, select, sensor, switch and voice assistant; other entity types
+  in an untyped form); devices that group entities, with their connection state and a signal for when a Remote uses
+  them; setup flows written as one asynchronous function, with typed pages; voice assistants with the audio of the
+  Remote's microphone as a sequence of chunks; message tracing; settings from the environment variables of the Remote,
+  a configuration store, mDNS advertisement, and log output with priorities for the systemd journal. Secure WebSocket
+  (`wss`) with the optional feature `tls`.
 - `ucr-integration-testing`: a simulated Remote for testing a driver without a device.
 
 The web view entity has no typed kind and uses the untyped form.

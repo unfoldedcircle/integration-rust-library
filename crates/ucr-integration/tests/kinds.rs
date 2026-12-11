@@ -7,10 +7,13 @@ use std::sync::{Arc, Mutex};
 
 use common::Driver;
 use serde_json::{Value, json};
+use ucr_integration::Error;
+use ucr_integration::entity::ui::{ButtonMapping, Item, Page, PhysicalButton, UserInterface};
 use ucr_integration::entity::{
     CommandError, EntityHandle, Light, LightCommand, LightFeature, LightState, LightUpdate,
     NoCommands, Sensor, SensorDeviceClass, SensorState, SensorUpdate,
 };
+use ucr_integration::entity::{Remote, RemoteCommand};
 use ucr_integration_testing::RemoteSimulator;
 
 fn command(entity_id: &str, cmd_id: &str, params: Value) -> Option<Value> {
@@ -110,4 +113,53 @@ async fn a_light_and_a_sensor() {
     sensor.update(SensorUpdate::new().no_value()).await.unwrap();
     let event = remote.expect_event("entity_change").await.unwrap();
     assert_eq!(event["msg_data"]["attributes"], json!({ "value": null }));
+}
+
+#[tokio::test]
+async fn a_remote_entity_proposes_buttons_and_pages_that_were_checked() {
+    let driver = Driver::start().await;
+    let handler = |_: EntityHandle<Remote>, _: RemoteCommand| async { Ok::<(), CommandError>(()) };
+    let projector = |page: Page| {
+        Remote::entity("remote.projector", "Projector")
+            .with_simple_commands(["MENU"])
+            .with_button_mapping([ButtonMapping::new(PhysicalButton::Menu).short_press("MENU")])
+            .with_user_interface(UserInterface::new().page(page))
+    };
+
+    let outside = Page::new("main", "Main").item(Item::text("Menu").command("MENU").at(4, 0));
+    let error = driver.handle.add_entity(projector(outside), handler).await;
+    let Err(Error::InvalidEntity(problem)) = error else {
+        panic!("the item is outside the grid");
+    };
+    assert_eq!(
+        problem,
+        "user interface: page `main`: item 1 at (4, 0) with the size 1 x 1 is outside the 4 x 6 grid"
+    );
+
+    let page = Page::new("main", "Main").item(Item::text("Menu").command("MENU").at(3, 0));
+    let entity = driver.handle.add_entity(projector(page), handler).await;
+    let entity = entity.unwrap();
+    let unknown = Page::new("main", "Main").item(Item::text("Guide").command("GUIDE"));
+    let error = entity.redefine(projector(unknown)).await;
+    assert!(matches!(error, Err(Error::InvalidEntity(_))));
+
+    let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+    let response = remote
+        .request("get_available_entities", None)
+        .await
+        .unwrap();
+    let options = &response["msg_data"]["available_entities"][0]["options"];
+    assert_eq!(
+        options["button_mapping"],
+        json!([{ "button": "MENU", "short_press": { "cmd_id": "MENU" } }])
+    );
+    assert_eq!(
+        options["user_interface"]["pages"][0]["items"],
+        json!([{
+            "type": "text",
+            "text": "Menu",
+            "command": { "cmd_id": "MENU" },
+            "location": { "x": 3, "y": 0 }
+        }])
+    );
 }

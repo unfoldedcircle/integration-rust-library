@@ -7,6 +7,7 @@ use serde_json::{Map, Value};
 use uc_api::intg::{IntgRemoteCommand, IntgRemoteFeature, IntgRemoteOptionField};
 
 use super::params::Params;
+use super::ui::{self, ButtonMapping, UserInterface};
 use super::{CommandError, Entity, EntityKind, STATE, UNAVAILABLE, UNKNOWN, sealed};
 use crate::Text;
 
@@ -52,8 +53,8 @@ impl Entity<Remote> {
     }
 
     /// Sets the names of the commands the device takes. The user can put them on buttons; the
-    /// handler receives them in [`RemoteCommand::Send`]. A name has up to 20 characters:
-    /// uppercase letters, digits and the characters `/_.:+#*°@%()?-`.
+    /// handler receives them in [`RemoteCommand::Send`]. A name has up to 20 characters and no
+    /// whitespace, and is not the name of a command of the entity itself, like `on`.
     #[must_use]
     pub fn with_simple_commands<S: Into<String>>(
         self,
@@ -63,20 +64,20 @@ impl Entity<Remote> {
         self.option(IntgRemoteOptionField::SimpleCommands, commands)
     }
 
-    /// Sets which commands the physical buttons of the Remote send, as the JSON array the
-    /// [entity documentation](https://github.com/unfoldedcircle/core-api/blob/main/doc/entities/entity_remote.md)
-    /// describes. The library does not check it.
+    /// Sets which commands the physical buttons of the Remote send, see
+    /// [`entity::ui`](super::ui). Without a mapping the Remote maps the simple commands whose
+    /// names it knows.
     #[must_use]
-    pub fn with_button_mapping(self, mapping: Value) -> Self {
+    pub fn with_button_mapping(self, mapping: impl IntoIterator<Item = ButtonMapping>) -> Self {
+        let mapping: Vec<Value> = mapping.into_iter().map(json).collect();
         self.option(IntgRemoteOptionField::ButtonMapping, mapping)
     }
 
-    /// Sets the pages of on-screen buttons for the commands, as the JSON object the
-    /// [entity documentation](https://github.com/unfoldedcircle/core-api/blob/main/doc/entities/entity_remote.md)
-    /// describes. The library does not check it.
+    /// Sets the pages of on-screen buttons for the commands, see [`entity::ui`](super::ui).
+    /// Without pages the Remote makes some from the simple commands whose names it knows.
     #[must_use]
-    pub fn with_user_interface(self, user_interface: Value) -> Self {
-        self.option(IntgRemoteOptionField::UserInterface, user_interface)
+    pub fn with_user_interface(self, user_interface: UserInterface) -> Self {
+        self.option(IntgRemoteOptionField::UserInterface, json(user_interface))
     }
 
     fn option(mut self, option: IntgRemoteOptionField, value: impl Into<Value>) -> Self {
@@ -85,6 +86,12 @@ impl Entity<Remote> {
             .insert(option.as_ref().to_owned(), value.into());
         self
     }
+}
+
+/// The JSON of a button mapping or a user interface.
+fn json(value: impl serde::Serialize) -> Value {
+    // They are maps with text keys, texts and numbers: serializing cannot fail.
+    serde_json::to_value(value).unwrap_or_default()
 }
 
 /// What a remote entity can do.
@@ -225,6 +232,10 @@ impl EntityKind for Remote {
         }
     }
 
+    fn validate(features: &[String], options: &Map<String, Value>) -> Result<(), String> {
+        ui::check(features, options)
+    }
+
     fn attributes(update: Self::Update) -> Map<String, Value> {
         let mut attributes = Map::new();
         if let Some(state) = update.state {
@@ -246,6 +257,7 @@ mod tests {
 
     use super::*;
     use crate::entity::params::tests::map;
+    use crate::entity::ui::{Page, PhysicalButton};
 
     #[test]
     fn definition() {
@@ -260,7 +272,12 @@ mod tests {
             })
         );
         let mapping = json!([{ "button": "HOME", "short_press": { "cmd_id": "HOME" } }]);
-        let pages = json!({ "pages": [{ "page_id": "main", "name": "Main", "items": [] }] });
+        let pages = json!({ "pages": [{
+            "page_id": "main",
+            "name": "Main",
+            "grid": { "width": 4, "height": 6 },
+            "items": []
+        }] });
         let entity = Remote::entity("remote-1", "Remote")
             .with_features([
                 RemoteFeature::SendCmd,
@@ -268,8 +285,8 @@ mod tests {
                 RemoteFeature::Toggle,
             ])
             .with_simple_commands(["HOME", "ECO_MODE"])
-            .with_button_mapping(mapping.clone())
-            .with_user_interface(pages.clone());
+            .with_button_mapping([ButtonMapping::new(PhysicalButton::Home).short_press("HOME")])
+            .with_user_interface(UserInterface::new().page(Page::new("main", "Main")));
         let def = serde_json::to_value(&entity.def).unwrap();
         assert_eq!(def["features"], json!(["send_cmd", "on_off", "toggle"]));
         assert_eq!(

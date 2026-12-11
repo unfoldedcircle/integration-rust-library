@@ -58,6 +58,11 @@ _Changes in the next release_
   and time, and builds the responses with their pagination.
 - Entity kinds `Remote` and `IrEmitter`: commands arrive with their repeat count, delay, hold time, port and format,
   with the defaults of the Integration API applied.
+- `ucr_integration::entity::ui`: typed builders for the button mapping and the user interface pages of a remote
+  entity (`ButtonMapping`, `UiCommand`, `UserInterface`, `Page`, `Item`, `Toggle`, `Background`), which can also be
+  read from JSON. The library checks them and the simple commands when the entity is added or redefined: unknown
+  commands, items outside the grid or on top of each other and similar mistakes are reported as
+  `Error::InvalidEntity`.
 - Secure WebSocket (feature `tls`, not a default feature): `IntegrationBuilder::listen_tls` serves `wss` on a second
   address next to plain WebSocket, `listen_tls_only` serves it alone. `TlsConfig` takes the certificate and key as
   PEM or a `rustls::ServerConfig`; the driver installs the rustls `CryptoProvider`. The mDNS advertisement names the
