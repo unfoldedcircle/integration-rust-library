@@ -9,7 +9,7 @@ use bytes::Bytes;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use tokio::time::Instant;
-use tracing::{debug, info};
+use tracing::{debug, info, warn};
 use uc_api::intg::ws::{DriverRequest, R2Event, R2Request};
 use uc_api::intg::{
     AssistantError, AssistantErrorCode, AssistantEvent, AssistantSpeechResponse,
@@ -1268,12 +1268,14 @@ impl Core {
         data: Option<&Value>,
         effects: &mut Vec<Effect>,
     ) {
-        // A Remote that sends a request is awake, whether or not it sent `exit_standby`.
+        // A Remote should not send requests in standby. If it does, it is awake: a safety net
+        // for a missing `exit_standby`, logged to see how often it happens.
         if let Some(session) = self.sessions.get_mut(&conn)
             && msg != AUTH
             && session.authenticated
             && session.standby
         {
+            warn!(conn, msg, "a request in standby ends the standby");
             if msg == R2Request::GetEntityStates.as_ref() {
                 // The response contains what the Remote missed.
                 session.missed_changes.clear();
@@ -1527,6 +1529,7 @@ impl Core {
             Ok(R2Event::Connect) => {
                 session.connected = true;
                 if session.standby {
+                    warn!(conn, "connect in standby ends the standby");
                     self.end_standby(conn, effects);
                 } else {
                     let message = outgoing::device_state(self.device_state);

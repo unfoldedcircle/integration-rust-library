@@ -30,6 +30,9 @@ Current State Analysis, measured at commit `8b33001` (`fix/outbound-bursts`), pa
   authenticated Remote call it when the Remote is in standby. Its messages go before the
   response to the request. A wake followed by `get_entity_states` can send a state twice; the
   API allows both, and it already happens today after `exit_standby`.
+  A Remote should not send requests in standby; this is a safety net for a missing
+  `exit_standby`, as in the existing drivers. Ending standby this way is logged as a warning, so
+  that how often it happens can be watched.
 - **A subscription sends what it adds.** The driver compares the subscriptions before and after
   the request and sends one `entity_change` per existing, supported entity that became
   subscribed. Alternative: send the state of every subscribed entity on every request. Rejected:
