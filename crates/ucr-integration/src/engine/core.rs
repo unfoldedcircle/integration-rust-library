@@ -4025,4 +4025,82 @@ mod tests {
         core.handle(Input::Disconnected { conn: 1 });
         assert!(finished(&mut core, Err(CommandError::Timeout)).is_empty());
     }
+
+    mod properties {
+        use proptest::prelude::*;
+
+        use super::*;
+        use crate::strategies::json;
+
+        /// The requests and events of the Integration API, and some it does not have.
+        const NAMES: [&str; 22] = [
+            "auth",
+            "get_driver_version",
+            "get_driver_metadata",
+            "get_device_state",
+            "get_available_entities",
+            "get_entity_states",
+            "subscribe_events",
+            "unsubscribe_events",
+            "entity_command",
+            "setup_driver",
+            "set_driver_user_data",
+            "browse_media",
+            "search_media",
+            "voice_start",
+            "connect",
+            "disconnect",
+            "enter_standby",
+            "exit_standby",
+            "abort_driver_setup",
+            "get_supported_entity_types",
+            "unknown_request",
+            "",
+        ];
+
+        #[derive(Debug, Clone)]
+        enum Sent {
+            Request(String, Option<Value>),
+            Event(String, Option<Value>),
+            Response(u32, String, u16, Option<Value>),
+        }
+
+        fn sent() -> impl Strategy<Value = Sent> {
+            let name = prop::sample::select(NAMES.as_slice()).prop_map(str::to_owned);
+            let data = prop::option::of(json());
+            prop_oneof![
+                3 => (name.clone(), data.clone()).prop_map(|(n, d)| Sent::Request(n, d)),
+                1 => (name.clone(), data.clone()).prop_map(|(n, d)| Sent::Event(n, d)),
+                1 => (0u32..8, name, any::<u16>(), data)
+                    .prop_map(|(id, n, code, d)| Sent::Response(id, n, code, d)),
+            ]
+        }
+
+        proptest! {
+            /// Whatever an authenticated Remote sends, the engine does not panic, does not close
+            /// the connection, and answers a request at most once.
+            #[test]
+            fn any_message_of_a_remote_is_handled(messages in prop::collection::vec(sent(), 1..24)) {
+                let conn = 1;
+                let mut core = core_with(&[conn]);
+                for (id, sent) in (100u32..).zip(messages) {
+                    let message = match sent {
+                        Sent::Request(msg, data) => Incoming::Request { id, msg, data },
+                        Sent::Event(msg, data) => Incoming::Event { msg, data },
+                        Sent::Response(req_id, msg, code, data) => {
+                            Incoming::Response { req_id, msg, code, data }
+                        }
+                    };
+                    let effects = core.handle(Input::Message { conn, message });
+                    let closed = effects.iter().any(|e| matches!(e, Effect::Close { .. }));
+                    prop_assert!(!closed, "{:?}", summary(&effects));
+                    let answers = summary(&effects)
+                        .into_iter()
+                        .filter(|s| s["to"] == conn && s["req_id"] == id)
+                        .count();
+                    prop_assert!(answers <= 1, "{:?}", summary(&effects));
+                }
+            }
+        }
+    }
 }

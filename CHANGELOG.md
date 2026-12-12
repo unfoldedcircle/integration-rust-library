@@ -129,6 +129,8 @@ _Changes in the next release_
 
 ### Changed
 
+- Message tracing also hides secrets and shortens long strings next to the `cookies` of a web view: before, only
+  the value of each cookie was hidden.
 - A driver whose `run` future is dropped still withdraws its mDNS advertisement, and the mDNS daemon thread stops.
   When a task of the driver ends unexpectedly, the log says which one and whether it panicked.
 - `ConfigError::Format` has the `line` and `column` of the problem instead of the `serde_json` error, whose message

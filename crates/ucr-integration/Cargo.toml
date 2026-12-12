@@ -44,6 +44,8 @@ uc_api = { workspace = true }
 [dev-dependencies]
 # The contract test checks messages against the schemas of the Integration API.
 jsonschema = { workspace = true }
+# Property tests of what a Remote may send: redaction and the engine.
+proptest = { workspace = true }
 # The TLS tests issue their own certificate and need a crypto provider.
 rcgen = { workspace = true }
 rustls = { workspace = true, features = ["aws_lc_rs"] }

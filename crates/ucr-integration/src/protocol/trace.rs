@@ -71,6 +71,7 @@ fn redact(value: &mut Value) {
                             *value = REDACTED.into();
                         }
                     }
+                    redact(value);
                 } else {
                     redact(value);
                 }
@@ -221,5 +222,76 @@ mod tests {
         // A value elsewhere is no secret.
         let dropdown = json!({ "field": { "dropdown": { "value": "info" } } });
         assert_eq!(redacted_value(dropdown.clone()), dropdown);
+    }
+
+    #[test]
+    fn secrets_next_to_cookies_are_replaced_too() {
+        let message = json!({ "cookies": { "token": "s3cret", "list": [{ "pin": "1234" }] } });
+        assert_eq!(
+            redacted_value(message),
+            json!({ "cookies": { "token": "***", "list": [{ "pin": "***" }] } })
+        );
+    }
+
+    mod properties {
+        use proptest::prelude::*;
+        use serde_json::{Value, json};
+
+        use super::super::redacted;
+        use crate::strategies::json;
+
+        const SECRET: &str = "pr0p-s3cret";
+
+        /// The places a Remote or a driver puts a secret.
+        fn with_secret() -> impl Strategy<Value = Value> {
+            prop_oneof![
+                Just(json!({ "token": SECRET })),
+                Just(json!({ "password": { "nested": SECRET } })),
+                Just(json!({ "input_values": { "address": SECRET } })),
+                Just(json!({ "setup_data": SECRET })),
+                Just(
+                    json!({ "settings": [{ "id": "a", "field": { "password": { "value": SECRET } } }] })
+                ),
+                Just(json!({ "cookies": [{ "name": "session", "value": SECRET }] })),
+            ]
+        }
+
+        /// Puts `secret` into every object of `value`, at any depth.
+        fn insert(value: &mut Value, secret: &Value) {
+            match value {
+                Value::Object(map) => {
+                    map.values_mut().for_each(|child| insert(child, secret));
+                    map.insert("carrier".to_owned(), secret.clone());
+                }
+                Value::Array(items) => items.iter_mut().for_each(|child| insert(child, secret)),
+                _ => {}
+            }
+        }
+
+        proptest! {
+            #[test]
+            fn no_secret_is_logged(mut value in json(), secret in with_secret()) {
+                insert(&mut value, &secret);
+                let value = json!({ "msg_data": { "other": value, "carrier": secret } });
+                let logged = redacted(&value.to_string());
+                prop_assert!(!logged.contains(SECRET), "{}", logged);
+            }
+
+            #[test]
+            fn any_text_is_logged_as_json_or_not_at_all(text in ".{0,200}") {
+                let logged = redacted(&text);
+                if serde_json::from_str::<Value>(&text).is_ok() {
+                    prop_assert!(serde_json::from_str::<Value>(&logged).is_ok(), "{}", logged);
+                } else {
+                    prop_assert_eq!(logged, format!("<{} bytes, not JSON>", text.len()));
+                }
+            }
+
+            #[test]
+            fn any_json_is_logged_as_json(value in json()) {
+                let logged = redacted(&value.to_string());
+                prop_assert!(serde_json::from_str::<Value>(&logged).is_ok(), "{}", logged);
+            }
+        }
     }
 }
