@@ -136,5 +136,8 @@ _Changes in the next release_
   instead of reaching the new handler.
 - A `DeviceHandle` of a removed device adds no entities (`Error::UnknownDevice`) and changes no connection, also when
   a device with the same id was added since.
+- The queue of messages to a Remote counts the steps of the library, not single messages. The end of standby with
+  more than 256 changed entities, or a device with more than 256 entities that changed its connection, closed the
+  connection of a Remote that read normally.
 
 ---
