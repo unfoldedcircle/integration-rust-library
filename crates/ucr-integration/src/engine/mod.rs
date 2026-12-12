@@ -30,7 +30,8 @@ use crate::{Error, IntegrationHandle};
 
 /// How many commands may wait for the engine. Senders wait when the queue is full.
 pub(crate) const COMMAND_QUEUE: usize = 256;
-/// How many messages may wait to be written to one Remote.
+/// How many steps of the engine may wait to be written to one Remote, with all the messages
+/// each of them sends.
 pub(crate) const OUTBOUND_QUEUE: usize = 256;
 /// How long a Remote has to authenticate by message.
 const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
@@ -102,33 +103,51 @@ pub(crate) enum Outbound {
     Close(u16),
 }
 
+/// What the engine sends to a connection in one step, in order.
+pub(crate) type Batch = Vec<Outbound>;
+
 /// The engine's side of a connection.
 pub(crate) struct Link {
-    pub(crate) outbound: mpsc::Sender<Outbound>,
+    /// Bounded by steps, not messages: one step may send a message per entity.
+    pub(crate) outbound: mpsc::Sender<Batch>,
     /// Ends the connection task at once.
     pub(crate) cancel: CancellationToken,
 }
 
 /// The connections the engine can send to.
 #[derive(Default)]
-struct Links(HashMap<ConnId, Link>);
+struct Links {
+    open: HashMap<ConnId, Link>,
+    /// What the current step sends, per connection.
+    batches: HashMap<ConnId, Batch>,
+}
 
 impl Links {
-    /// Queues something for a connection. A Remote that does not read what is sent to it is
-    /// disconnected instead of waited for.
+    /// Queues something for a connection. It is sent with the rest of the step by
+    /// [`flush`](Self::flush).
     fn send(&mut self, conn: ConnId, outbound: Outbound) {
-        let Some(link) = self.0.get(&conn) else {
-            return;
-        };
-        match link.outbound.try_send(outbound) {
-            Ok(()) => return,
-            Err(TrySendError::Full(_)) => {
-                warn!(conn, "closing: the Remote does not read its messages");
-            }
-            Err(TrySendError::Closed(_)) => debug!(conn, "the connection is closed"),
+        if self.open.contains_key(&conn) {
+            self.batches.entry(conn).or_default().push(outbound);
         }
-        link.cancel.cancel();
-        self.0.remove(&conn);
+    }
+
+    /// Sends what the step queued, one batch per connection. A Remote that does not read what
+    /// is sent to it is disconnected instead of waited for.
+    fn flush(&mut self) {
+        for (conn, batch) in self.batches.drain() {
+            let Some(link) = self.open.get(&conn) else {
+                continue;
+            };
+            match link.outbound.try_send(batch) {
+                Ok(()) => continue,
+                Err(TrySendError::Full(_)) => {
+                    warn!(conn, "closing: the Remote does not read its messages");
+                }
+                Err(TrySendError::Closed(_)) => debug!(conn, "the connection is closed"),
+            }
+            link.cancel.cancel();
+            self.open.remove(&conn);
+        }
     }
 }
 
@@ -222,7 +241,7 @@ pub(crate) async fn run(
                 header_auth,
                 link,
             } => {
-                links.0.insert(conn, link);
+                links.open.insert(conn, link);
                 core.handle(Input::Connected { conn, header_auth })
             }
             Command::AddEntity {
@@ -297,7 +316,7 @@ pub(crate) async fn run(
             Command::Input(input) => {
                 match &input {
                     Input::Disconnected { conn } => {
-                        links.0.remove(conn);
+                        links.open.remove(conn);
                     }
                     // The flow has returned.
                     Input::SetupFinished { setup: id, .. } => {
@@ -437,6 +456,7 @@ pub(crate) async fn run(
                 }
             }
         }
+        links.flush();
     }
 }
 
@@ -452,7 +472,7 @@ fn split(result: Result<Vec<Effect>, Error>) -> (Result<(), Error>, Vec<Effect>)
 mod tests {
     use super::*;
 
-    fn link(capacity: usize) -> (Link, mpsc::Receiver<Outbound>, CancellationToken) {
+    fn link(capacity: usize) -> (Link, mpsc::Receiver<Batch>, CancellationToken) {
         let (outbound, receiver) = mpsc::channel(capacity);
         let cancel = CancellationToken::new();
         let link = Link {
@@ -462,27 +482,52 @@ mod tests {
         (link, receiver, cancel)
     }
 
+    fn message(n: usize) -> Outbound {
+        Outbound::Message(n.to_string())
+    }
+
     #[test]
     fn a_full_queue_closes_only_that_connection() {
         let (stalled, _stalled_rx, stalled_cancel) = link(1);
         let (healthy, mut healthy_rx, healthy_cancel) = link(2);
         let mut links = Links::default();
-        links.0.insert(1, stalled);
-        links.0.insert(2, healthy);
+        links.open.insert(1, stalled);
+        links.open.insert(2, healthy);
 
         for n in 0..2 {
-            links.send(1, Outbound::Message(n.to_string()));
-            links.send(2, Outbound::Message(n.to_string()));
+            links.send(1, message(n));
+            links.send(2, message(n));
+            links.flush();
         }
 
         assert!(stalled_cancel.is_cancelled());
-        assert!(!links.0.contains_key(&1));
+        assert!(!links.open.contains_key(&1));
         assert!(!healthy_cancel.is_cancelled());
-        assert_eq!(healthy_rx.try_recv(), Ok(Outbound::Message("0".into())));
-        assert_eq!(healthy_rx.try_recv(), Ok(Outbound::Message("1".into())));
+        assert_eq!(healthy_rx.try_recv(), Ok(vec![message(0)]));
+        assert_eq!(healthy_rx.try_recv(), Ok(vec![message(1)]));
 
         // Nothing happens for a connection that is gone.
         links.send(1, Outbound::Close(1008));
+        links.flush();
+    }
+
+    #[test]
+    fn a_step_counts_once_however_much_it_sends() {
+        let (link, mut receiver, cancel) = link(1);
+        let mut links = Links::default();
+        links.open.insert(1, link);
+
+        for n in 0..1000 {
+            links.send(1, message(n));
+        }
+        links.send(1, Outbound::Close(1000));
+        links.flush();
+
+        assert!(!cancel.is_cancelled());
+        let batch = receiver.try_recv().unwrap();
+        assert_eq!(batch.len(), 1001);
+        assert_eq!(batch[999], message(999));
+        assert_eq!(batch[1000], Outbound::Close(1000));
     }
 
     #[test]
@@ -490,11 +535,12 @@ mod tests {
         let (ended, ended_rx, ended_cancel) = link(1);
         drop(ended_rx);
         let mut links = Links::default();
-        links.0.insert(1, ended);
+        links.open.insert(1, ended);
 
         links.send(1, Outbound::Message("x".into()));
+        links.flush();
         assert!(ended_cancel.is_cancelled());
-        assert!(links.0.is_empty());
+        assert!(links.open.is_empty());
     }
 
     fn dispatch(entity_id: &str, req_id: u32) -> Dispatch {
