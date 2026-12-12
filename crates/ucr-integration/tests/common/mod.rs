@@ -4,9 +4,11 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use serde_json::Value;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use ucr_integration::{DriverMetadata, Error, Integration, IntegrationBuilder, IntegrationHandle};
+use ucr_integration_testing::RemoteSimulator;
 
 pub const TOKEN: &str = "s3cret-token";
 
@@ -75,4 +77,24 @@ pub fn metadata() -> DriverMetadata {
         }"#,
     )
     .unwrap()
+}
+
+/// How long nothing has to arrive before a test takes it that nothing more comes.
+const QUIET: Duration = Duration::from_millis(50);
+
+/// Reads what the driver sends until nothing more arrives for a moment, such as the states it
+/// sends after a subscription.
+pub async fn drain(remote: &mut RemoteSimulator) -> Vec<Value> {
+    let mut messages = Vec::new();
+    while let Ok(message) = tokio::time::timeout(QUIET, remote.next_message()).await {
+        messages.push(message.unwrap());
+    }
+    messages
+}
+
+/// Puts a Remote into standby. An event has no response, and a request would end the standby
+/// again, so the test waits a moment for the driver to handle it.
+pub async fn enter_standby(remote: &mut RemoteSimulator) {
+    remote.send_event("enter_standby", None).await.unwrap();
+    tokio::time::sleep(QUIET).await;
 }

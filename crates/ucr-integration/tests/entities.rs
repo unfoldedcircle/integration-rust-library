@@ -31,6 +31,7 @@ async fn subscribe(remote: &mut RemoteSimulator, ids: &[&str]) {
         .await
         .unwrap();
     assert_eq!(response["code"], 200);
+    common::drain(remote).await;
 }
 
 /// Waits until the driver knows which entity types the simulated Remote supports: the
@@ -243,8 +244,7 @@ async fn entities_changed_during_standby_are_told_afterwards() {
     let driver = Driver::start().await;
     let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
     settled(&mut remote).await;
-    remote.send_event("enter_standby", None).await.unwrap();
-    remote.request("get_driver_version", None).await.unwrap();
+    common::enter_standby(&mut remote).await;
 
     add_switch(&driver, Switch::entity("switch.desk", "Desk lamp")).await;
     remote.expect_silence(SILENCE).await.unwrap();
@@ -351,8 +351,7 @@ async fn changes_during_standby_are_sent_afterwards() {
     let desk = add_switch(&driver, Switch::entity("switch.desk", "Desk lamp")).await;
     let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
     subscribe(&mut remote, &["switch.desk"]).await;
-    remote.send_event("enter_standby", None).await.unwrap();
-    remote.request("get_driver_version", None).await.unwrap();
+    common::enter_standby(&mut remote).await;
 
     desk.update(SwitchState::On).await.unwrap();
     desk.update(SwitchState::Off).await.unwrap();
@@ -384,8 +383,7 @@ async fn many_changes_during_standby_reach_a_remote_that_reads() {
     let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
     let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
     subscribe(&mut remote, &ids).await;
-    remote.send_event("enter_standby", None).await.unwrap();
-    remote.request("get_driver_version", None).await.unwrap();
+    common::enter_standby(&mut remote).await;
     for entity in &entities {
         entity.update(SwitchState::On).await.unwrap();
     }
@@ -396,4 +394,47 @@ async fn many_changes_during_standby_reach_a_remote_that_reads() {
     }
     let response = remote.request("get_driver_version", None).await.unwrap();
     assert_eq!(response["code"], 200);
+}
+
+#[tokio::test]
+async fn a_request_ends_the_standby() {
+    let driver = Driver::start().await;
+    let desk = add_switch(&driver, Switch::entity("switch.desk", "Desk lamp")).await;
+    let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+    subscribe(&mut remote, &["switch.desk"]).await;
+    common::enter_standby(&mut remote).await;
+    desk.update(SwitchState::On).await.unwrap();
+    remote.expect_silence(SILENCE).await.unwrap();
+
+    // Awake without `exit_standby`: the Remote also gets what it missed.
+    let response = remote.request("get_driver_version", None).await.unwrap();
+    assert_eq!(response["code"], 200);
+    let event = remote.expect_event("entity_change").await.unwrap();
+    assert_eq!(event["msg_data"]["attributes"], json!({ "state": "ON" }));
+
+    desk.update(SwitchState::Off).await.unwrap();
+    let event = remote.expect_event("entity_change").await.unwrap();
+    assert_eq!(event["msg_data"]["attributes"], json!({ "state": "OFF" }));
+}
+
+#[tokio::test]
+async fn subscribing_sends_the_current_state() {
+    let driver = Driver::start().await;
+    let desk = Switch::entity("switch.desk", "Desk lamp").with_attributes(SwitchState::On);
+    add_switch(&driver, desk).await;
+    let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+
+    let ids = json!({ "entity_ids": ["switch.desk"] });
+    let response = remote
+        .request("subscribe_events", Some(ids.clone()))
+        .await
+        .unwrap();
+    assert_eq!(response["code"], 200);
+    let event = remote.expect_event("entity_change").await.unwrap();
+    assert_eq!(event["msg_data"]["entity_id"], "switch.desk");
+    assert_eq!(event["msg_data"]["attributes"], json!({ "state": "ON" }));
+
+    // Subscribed already: nothing again.
+    remote.request("subscribe_events", Some(ids)).await.unwrap();
+    remote.expect_silence(SILENCE).await.unwrap();
 }

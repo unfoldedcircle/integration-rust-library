@@ -114,6 +114,7 @@ async fn commands_arrive_typed_and_simple_commands_by_name() {
     let (driver, player) = driver_with_player(Duration::from_secs(10)).await;
     let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
     remote.request("subscribe_events", None).await.unwrap();
+    common::drain(&mut remote).await;
 
     let response = remote
         .request("entity_command", command("volume", json!({ "volume": 35 })))
@@ -298,6 +299,7 @@ async fn a_remote_that_asks_later_gets_the_position_of_that_moment() {
     let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
     let ids = json!({ "entity_ids": ["mp.living"] });
     remote.request("subscribe_events", Some(ids)).await.unwrap();
+    common::drain(&mut remote).await;
 
     let playing = MediaPlayerUpdate::new()
         .state(MediaPlayerState::Playing)

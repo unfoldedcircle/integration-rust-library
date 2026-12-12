@@ -136,6 +136,12 @@ _Changes in the next release_
   instead of reaching the new handler.
 - A `DeviceHandle` of a removed device adds no entities (`Error::UnknownDevice`) and changes no connection, also when
   a device with the same id was added since.
+- A Remote ends its standby also with `connect` or any request, not only with `exit_standby`. A Remote that never sent
+  `exit_standby` received no events again on that connection.
+- `subscribe_events` is followed by an `entity_change` with the current attributes of each entity the Remote was not
+  subscribed to before.
+- Entity states and `entity_change` events leave out entity types the Remote did not report as supported.
+- A change of a sensor's unit is sent with its value; the unit alone is not valid for a Remote.
 - The queue of messages to a Remote counts the steps of the library, not single messages. The end of standby with
   more than 256 changed entities, or a device with more than 256 entities that changed its connection, closed the
   connection of a Remote that read normally.

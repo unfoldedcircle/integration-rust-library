@@ -52,6 +52,7 @@ async fn a_light_and_a_sensor() {
 
     let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
     remote.request("subscribe_events", None).await.unwrap();
+    common::drain(&mut remote).await;
 
     // The definitions.
     let response = remote
@@ -225,6 +226,7 @@ async fn a_web_view_is_defined_checked_and_redefined() {
     // The web server of the page is down.
     let ids = json!({ "entity_ids": ["dashboard"] });
     remote.request("subscribe_events", Some(ids)).await.unwrap();
+    common::drain(&mut remote).await;
     entity.update(WebviewState::Unavailable).await.unwrap();
     let change = remote.expect_event("entity_change").await.unwrap();
     assert_eq!(

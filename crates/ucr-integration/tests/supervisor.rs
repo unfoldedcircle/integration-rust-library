@@ -37,6 +37,9 @@ async fn remote(driver: &Driver) -> RemoteSimulator {
     let ids = json!({ "entity_ids": ["power"] });
     let response = remote.request("subscribe_events", Some(ids)).await.unwrap();
     assert_eq!(response["code"], 200);
+    // The state the entity has when the Remote subscribes, before the device is used.
+    let event = remote.expect_event("entity_change").await.unwrap();
+    assert_eq!(event["msg_data"]["entity_id"], "power");
     remote
 }
 
