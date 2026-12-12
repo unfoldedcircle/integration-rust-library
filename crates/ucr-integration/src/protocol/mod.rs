@@ -37,7 +37,8 @@ pub(crate) struct ParseError {
 }
 
 /// The fields of a message the library reads. Other fields, such as `cat` and `ts`, are
-/// ignored: a newer Remote may send values this version does not know.
+/// ignored: a newer Remote may send values this version does not know. `uc_api`'s `WsMessage`
+/// would refuse the whole message for a `ts` that is not a date and time.
 #[derive(Deserialize)]
 struct Received {
     kind: Option<String>,
