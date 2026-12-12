@@ -1,0 +1,31 @@
+# cargo-deny: https://embarkstudios.github.io/cargo-deny/
+# Licenses and sources are checked on every pull request (ci.yml), advisories once a week
+# (advisories.yml): new advisories appear without a change here.
+
+[graph]
+all-features = true
+
+[advisories]
+yanked = "deny"
+
+[licenses]
+# Licenses compatible with MIT OR Apache-2.0, the license of the library (AGENTS.md).
+allow = [
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "ISC",
+    "MIT",
+    # The ICU crates of the message catalogs.
+    "Unicode-3.0",
+    # foldhash.
+    "Zlib",
+]
+confidence-threshold = 0.9
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+
+[sources.allow-org]
+# `uc_api` is not published on crates.io (ADR 0003).
+github = ["unfoldedcircle"]

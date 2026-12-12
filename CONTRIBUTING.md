@@ -66,6 +66,8 @@ With that out of the way, here's the process of creating a pull request and maki
       ```
     - If clippy is missing, install it with: `rustup component add clippy`.
     - ℹ️ Keep clippy up to date (e.g. with `rustup update`), it's regularly improved with updates.
+    - A new dependency must have a license that `deny.toml` allows. Check it with
+      [cargo-deny](https://github.com/EmbarkStudios/cargo-deny): `cargo deny check licenses sources`.
 
 5. Add a `CHANGELOG.md` entry for every user-visible change (see below).
 
