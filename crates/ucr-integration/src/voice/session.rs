@@ -134,6 +134,29 @@ impl VoiceSession {
         self.info.speech_response
     }
 
+    /// Waits until the session is aborted: because the Remote disconnected, started a new
+    /// session, or the audio was not what was announced.
+    ///
+    /// The requests for audio fail when the session is aborted. This is for a handler that
+    /// waits on something else, such as the answer of an assistant, and should end that at
+    /// once. A connection to a device that needs a clean end must be closed before the handler
+    /// returns:
+    ///
+    /// ```
+    /// # use ucr_integration::voice::{VoiceError, VoiceSession};
+    /// # async fn ask_assistant() -> Result<String, VoiceError> { Ok(String::new()) }
+    /// # async fn handler(mut session: VoiceSession) -> Result<(), VoiceError> {
+    /// let answer = tokio::select! {
+    ///     () = session.aborted() => return Err(VoiceError::aborted()),
+    ///     answer = ask_assistant() => answer?,
+    /// };
+    /// session.text_response(true, answer).await
+    /// # }
+    /// ```
+    pub async fn aborted(&self) {
+        self.aborted.cancelled().await;
+    }
+
     /// Tells the Remote that the driver is ready for the audio. The Remote starts to send it
     /// after that, and shows the user that it listens.
     ///
@@ -338,6 +361,13 @@ mod tests {
             Some(1) => return Err(VoiceError::no_text_recognized("silence")),
             Some(2) => panic!("the handler panics"),
             Some(3) => std::future::pending::<()>().await,
+            Some(4) => {
+                // Waits for an assistant that does not answer, until the session is aborted.
+                tokio::select! {
+                    () = session.aborted() => return Err(VoiceError::unexpected("aborted")),
+                    () = std::future::pending::<()>() => {}
+                }
+            }
             _ => {}
         }
         session.transcript(format!("{} bytes", audio.len())).await?;
@@ -448,6 +478,19 @@ mod tests {
         let error = session.result().await.unwrap_err();
         assert_eq!(error.kind(), VoiceErrorKind::Timeout);
         assert_eq!(started.elapsed(), TIMEOUT);
+    }
+
+    #[tokio::test]
+    async fn a_handler_learns_that_the_session_was_aborted() {
+        let mut session = Fixture::start();
+        session.speak(&[&[4]]).await;
+        // Until the handler has read the audio and waits for its assistant.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        session.link.aborted.cancel();
+        assert_eq!(
+            session.result().await,
+            Err(VoiceError::unexpected("aborted"))
+        );
     }
 
     #[tokio::test]

@@ -11,6 +11,7 @@ _Changes in the next release_
 
 ### Added
 
+- `VoiceSession::aborted()` waits until the session is aborted, as `SetupContext::aborted()` does for a setup.
 - Media player: setters for the image in three sizes, the play media actions, the search media classes and the stable
   id support (`with_stable_ids`). `Paging::new`, `BrowseRequest::new` and `SearchRequest::new` let a driver test its
   `MediaBrowser`. `ButtonState::Unknown`.
@@ -125,6 +126,10 @@ _Changes in the next release_
 
 ### Changed
 
+- A setup flow that gives up a question, for example with a timeout, gets the answer to its next question; a late
+  answer to the question it gave up is dropped.
+- A second `voice_start` of the same Remote for an entity ends the running session and starts the new one, with a
+  warning in the log. Another Remote still gets 503 while a session runs.
 - A browse or search request for more than 100 items a page gets 100 instead of an error. Children of children and
   of search results are left out with a warning: the Integration API allows one level.
 - `RemoteCommand::Send` and `SendSequence` have `delay: Option<Duration>`: without a delay from the Remote the

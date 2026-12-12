@@ -19,7 +19,7 @@ use futures_util::FutureExt;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
-use tracing::error;
+use tracing::{debug, error};
 
 pub use self::devices::{Candidate, DeviceSetup, DeviceSetupFlow};
 pub use self::error::{SetupError, SetupErrorKind};
@@ -132,8 +132,11 @@ pub struct SetupContext {
     setup: u64,
     request: SetupRequest,
     integration: IntegrationHandle,
-    /// The answers of the user. Closed when the setup is aborted.
-    replies: mpsc::Receiver<UserData>,
+    /// The answers of the user, with the number of their page. Closed when the setup is
+    /// aborted.
+    replies: mpsc::Receiver<(u64, UserData)>,
+    /// The number of the page shown last.
+    page: u64,
     /// Cancelled when the setup is aborted.
     aborted: CancellationToken,
 }
@@ -251,15 +254,29 @@ impl SetupContext {
     }
 
     /// Sends a page to the Remote and waits for the answer.
+    ///
+    /// Cancel safe: a flow that gives up a question, for example with a timeout, and asks the
+    /// next one gets the answer to the next one. A late answer to the page it gave up is
+    /// dropped.
     async fn show(&mut self, page: Page, invalid: Option<Text>) -> Result<UserData, SetupError> {
+        // Answers to pages the flow gave up.
+        while self.replies.try_recv().is_ok() {}
+        self.page += 1;
         let page = Input::SetupPage {
             setup: self.setup,
+            number: self.page,
             page,
             invalid,
         };
         let sent = self.integration.sender().send(Command::Input(page)).await;
         sent.map_err(|_| SetupError::aborted())?;
-        self.replies.recv().await.ok_or_else(SetupError::aborted)
+        loop {
+            match self.replies.recv().await {
+                Some((number, data)) if number == self.page => return Ok(data),
+                Some((number, _)) => debug!(number, "dropped the answer to an earlier page"),
+                None => return Err(SetupError::aborted()),
+            }
+        }
     }
 }
 
@@ -279,7 +296,7 @@ pub(crate) fn erase(flow: impl SetupFlow) -> ErasedFlow {
 pub(crate) struct FlowLink {
     pub(crate) setup: u64,
     /// The answers of the user. Dropping it fails the questions of the flow as aborted.
-    pub(crate) replies: mpsc::Sender<UserData>,
+    pub(crate) replies: mpsc::Sender<(u64, UserData)>,
     /// Cancelled when the setup is aborted.
     pub(crate) aborted: CancellationToken,
 }
@@ -292,8 +309,9 @@ pub(crate) fn spawn(
     integration: IntegrationHandle,
     timeout: Option<Duration>,
 ) -> FlowLink {
-    // The core accepts an answer only while a page is shown, so one place is enough.
-    let (replies, replies_rx) = mpsc::channel(1);
+    // The core accepts an answer only while a page is shown: one place for it, and one for a
+    // late answer to a page the flow gave up.
+    let (replies, replies_rx) = mpsc::channel(2);
     let aborted = CancellationToken::new();
     let engine = integration.sender().clone();
     let ctx = SetupContext {
@@ -301,6 +319,7 @@ pub(crate) fn spawn(
         request,
         integration,
         replies: replies_rx,
+        page: 0,
         aborted: aborted.clone(),
     };
     tokio::spawn(run(flow.clone(), ctx, engine, aborted.clone(), timeout));
@@ -391,6 +410,15 @@ mod tests {
             "again" => {
                 ctx.ask_again(Form::new("Name"), "Not this name").await?;
             }
+            "impatient" => {
+                // Gives the confirmation up, then needs the answer to the next question.
+                let sure = ctx.confirm(Confirmation::new("Sure?"));
+                let _ = tokio::time::timeout(Duration::from_millis(50), sure).await;
+                let input = ctx.ask(Form::new("Name")).await?;
+                if input.text("name")? != "second" {
+                    return Err(SetupError::not_found("the answer to another page"));
+                }
+            }
             "work" => tokio::time::sleep(PROGRESS_INTERVAL * 2 + Duration::from_secs(1)).await,
             "ignore-abort" => {
                 let _ = ctx.confirm(Confirmation::new("Sure?")).await;
@@ -404,6 +432,8 @@ mod tests {
     struct Fixture {
         link: FlowLink,
         engine: mpsc::Receiver<Command>,
+        /// The number of the last page.
+        shown: u64,
     }
 
     impl Fixture {
@@ -429,7 +459,11 @@ mod tests {
                 ),
                 timeout,
             );
-            Self { link, engine }
+            Self {
+                link,
+                engine,
+                shown: 0,
+            }
         }
 
         async fn input(&mut self) -> Input {
@@ -444,9 +478,11 @@ mod tests {
             match self.input().await {
                 Input::SetupPage {
                     setup: 3,
+                    number,
                     page,
                     invalid,
                 } => {
+                    self.shown = number;
                     let kind = match page {
                         Page::Input(_) => "form",
                         Page::Confirmation(_) => "confirmation",
@@ -460,8 +496,12 @@ mod tests {
         async fn answer_name(&mut self, name: &str) {
             assert_eq!(self.page().await, ("form", false));
             let values = HashMap::from([("name".to_owned(), name.to_owned())]);
-            let data = UserData::Input(InputValues::new(values));
-            self.link.replies.send(data).await.unwrap();
+            self.reply(UserData::Input(InputValues::new(values))).await;
+        }
+
+        /// Answers the last page.
+        async fn reply(&mut self, data: UserData) {
+            self.link.replies.send((self.shown, data)).await.unwrap();
         }
 
         async fn result(&mut self) -> Result<(), SetupError> {
@@ -477,11 +517,7 @@ mod tests {
         let mut flow = Fixture::start();
         flow.answer_name("ok").await;
         assert_eq!(flow.page().await, ("confirmation", false));
-        flow.link
-            .replies
-            .send(UserData::Confirm(true))
-            .await
-            .unwrap();
+        flow.reply(UserData::Confirm(true)).await;
         assert_eq!(flow.result().await, Ok(()));
 
         let mut flow = Fixture::start();
@@ -490,6 +526,22 @@ mod tests {
             flow.result().await,
             Err(SetupError::not_found("nothing there"))
         );
+    }
+
+    #[tokio::test]
+    async fn a_late_answer_to_a_page_given_up_is_dropped() {
+        let mut flow = Fixture::start();
+        flow.answer_name("impatient").await;
+        assert_eq!(flow.page().await, ("confirmation", false));
+        let given_up = flow.shown;
+        assert_eq!(flow.page().await, ("form", false));
+        let late = (given_up, UserData::Confirm(true));
+        flow.link.replies.send(late).await.unwrap();
+        let values = HashMap::from([("name".to_owned(), "second".to_owned())]);
+        flow.reply(UserData::Input(InputValues::new(values))).await;
+        assert_eq!(flow.page().await, ("confirmation", false));
+        flow.reply(UserData::Confirm(true)).await;
+        assert_eq!(flow.result().await, Ok(()));
     }
 
     #[tokio::test]
@@ -504,11 +556,7 @@ mod tests {
         let mut flow = Fixture::start();
         flow.answer_name("ok").await;
         flow.page().await;
-        flow.link
-            .replies
-            .send(UserData::Confirm(false))
-            .await
-            .unwrap();
+        flow.reply(UserData::Confirm(false)).await;
         assert_eq!(flow.result().await, Err(SetupError::aborted()));
     }
 
@@ -525,7 +573,9 @@ mod tests {
         let mut flow = Fixture::start();
         assert_eq!(flow.page().await, ("form", false));
         // What the engine does when the setup is aborted.
-        let Fixture { link, mut engine } = flow;
+        let Fixture {
+            link, mut engine, ..
+        } = flow;
         link.aborted.cancel();
         drop(link.replies);
 
@@ -567,7 +617,9 @@ mod tests {
         assert_eq!(started.elapsed(), timeout);
 
         // The engine aborts the setup; the flow ends, and the timeout is not reported again.
-        let Fixture { link, mut engine } = flow;
+        let Fixture {
+            link, mut engine, ..
+        } = flow;
         link.aborted.cancel();
         drop(link.replies);
         loop {
@@ -585,7 +637,9 @@ mod tests {
         let mut flow = Fixture::start();
         flow.answer_name("ignore-abort").await;
         assert_eq!(flow.page().await, ("confirmation", false));
-        let Fixture { link, mut engine } = flow;
+        let Fixture {
+            link, mut engine, ..
+        } = flow;
         let aborted_at = Instant::now();
         link.aborted.cancel();
         drop(link.replies);
