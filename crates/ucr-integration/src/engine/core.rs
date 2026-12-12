@@ -9,7 +9,7 @@ use bytes::Bytes;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use tokio::time::Instant;
-use tracing::{debug, info};
+use tracing::{debug, info, warn};
 use uc_api::intg::ws::{DriverRequest, R2Event, R2Request};
 use uc_api::intg::{
     AssistantError, AssistantErrorCode, AssistantEvent, AssistantSpeechResponse,
@@ -358,6 +358,20 @@ fn current(
     attributes
 }
 
+/// Adds the value of a sensor to a change of its unit: a Remote takes a unit only with a value.
+fn keep_sensor_value(
+    entity_type: &str,
+    changed: &mut Map<String, Value>,
+    attributes: &Map<String, Value>,
+) {
+    if entity_type != "sensor" || !changed.contains_key("unit") || changed.contains_key("value") {
+        return;
+    }
+    if let Some(value) = attributes.get("value") {
+        changed.insert("value".to_owned(), value.clone());
+    }
+}
+
 /// The setup that is running.
 #[derive(Debug)]
 struct Setup {
@@ -604,6 +618,7 @@ impl Core {
                     record.position_at = Some(self.now.instant);
                 }
                 position::keep_pair(entity_type, &mut changed, &record.attributes);
+                keep_sensor_value(entity_type, &mut changed, &record.attributes);
                 self.publish(&id, changed, &mut effects);
                 return effects;
             }
@@ -1208,7 +1223,10 @@ impl Core {
             attributes: changed,
         };
         for (&conn, session) in &mut self.sessions {
-            if !session.authenticated || !session.subscriptions.contains(id) {
+            if !session.authenticated
+                || !session.subscriptions.contains(id)
+                || !session.supports(&record.def.entity_type)
+            {
                 continue;
             }
             if session.standby {
@@ -1250,6 +1268,20 @@ impl Core {
         data: Option<&Value>,
         effects: &mut Vec<Effect>,
     ) {
+        // A Remote should not send requests in standby. If it does, it is awake: a safety net
+        // for a missing `exit_standby`, logged to see how often it happens.
+        if let Some(session) = self.sessions.get_mut(&conn)
+            && msg != AUTH
+            && session.authenticated
+            && session.standby
+        {
+            warn!(conn, msg, "a request in standby ends the standby");
+            if msg == R2Request::GetEntityStates.as_ref() {
+                // The response contains what the Remote missed.
+                session.missed_changes.clear();
+            }
+            self.end_standby(conn, effects);
+        }
         let Some(session) = self.sessions.get_mut(&conn) else {
             return;
         };
@@ -1318,8 +1350,28 @@ impl Core {
             }
             Ok(R2Request::SubscribeEvents) => match wire::data::<wire::EntityIds>(data) {
                 Some(request) => {
+                    let unsubscribed = self.entities.values();
+                    let unsubscribed: Vec<_> = unsubscribed
+                        .filter(|r| !session.subscriptions.contains(&r.def.entity_id))
+                        .collect();
                     session.subscriptions.subscribe(request.entity_ids);
                     send(outgoing::ok(id));
+                    // The Remote has no state yet for what it subscribed to now.
+                    for record in unsubscribed {
+                        if !session.subscriptions.contains(&record.def.entity_id)
+                            || !session.supports(&record.def.entity_type)
+                        {
+                            continue;
+                        }
+                        let attributes = current(&self.devices, record, self.now);
+                        if !attributes.is_empty() {
+                            send(outgoing::entity_change(&EntityState {
+                                entity_type: &record.def.entity_type,
+                                entity_id: &record.def.entity_id,
+                                attributes: &attributes,
+                            }));
+                        }
+                    }
                 }
                 None => send(bad_request()),
             },
@@ -1332,8 +1384,10 @@ impl Core {
             },
             Ok(R2Request::GetEntityStates) => {
                 let subscribed = self.entities.values();
-                let subscribed =
-                    subscribed.filter(|r| session.subscriptions.contains(&r.def.entity_id));
+                let subscribed = subscribed.filter(|r| {
+                    session.subscriptions.contains(&r.def.entity_id)
+                        && session.supports(&r.def.entity_type)
+                });
                 let states: Vec<_> = subscribed
                     .map(|record| (record, current(&self.devices, record, self.now)))
                     .collect();
@@ -1469,40 +1523,50 @@ impl Core {
         if !session.authenticated {
             return;
         }
-        let mut send = |message| effects.push(Effect::Send { conn, message });
         match R2Event::from_str(msg) {
             Ok(R2Event::EnterStandby) => session.standby = true,
             Ok(R2Event::Disconnect) => session.connected = false,
             Ok(R2Event::Connect) => {
                 session.connected = true;
-                if !session.standby {
-                    send(outgoing::device_state(self.device_state));
+                if session.standby {
+                    warn!(conn, "connect in standby ends the standby");
+                    self.end_standby(conn, effects);
+                } else {
+                    let message = outgoing::device_state(self.device_state);
+                    effects.push(Effect::Send { conn, message });
                 }
             }
-            Ok(R2Event::ExitStandby) => {
-                session.standby = false;
-                // What the Remote missed: the device state, then entities, then their states.
-                send(outgoing::device_state(self.device_state));
-                for (id, entity_type) in std::mem::take(&mut session.missed_definitions) {
-                    match self.entities.get(&id) {
-                        Some(record) => send(outgoing::entity_available(&record.def)),
-                        None => send(outgoing::entity_removed(&entity_type, &id)),
-                    }
-                }
-                for id in std::mem::take(&mut session.missed_changes) {
-                    if let Some(record) = self.entities.get(&id)
-                        && session.subscriptions.contains(&id)
-                    {
-                        let attributes = current(&self.devices, record, self.now);
-                        send(outgoing::entity_change(&EntityState {
-                            entity_type: &record.def.entity_type,
-                            entity_id: &id,
-                            attributes: &attributes,
-                        }));
-                    }
-                }
-            }
+            Ok(R2Event::ExitStandby) => self.end_standby(conn, effects),
             Ok(_) | Err(_) => debug!(conn, msg, "ignored event"),
+        }
+    }
+
+    /// Ends the standby of a Remote and sends what it missed: the device state, then entities,
+    /// then their states.
+    fn end_standby(&mut self, conn: ConnId, effects: &mut Vec<Effect>) {
+        let Some(session) = self.sessions.get_mut(&conn) else {
+            return;
+        };
+        session.standby = false;
+        let mut send = |message| effects.push(Effect::Send { conn, message });
+        send(outgoing::device_state(self.device_state));
+        for (id, entity_type) in std::mem::take(&mut session.missed_definitions) {
+            match self.entities.get(&id) {
+                Some(record) => send(outgoing::entity_available(&record.def)),
+                None => send(outgoing::entity_removed(&entity_type, &id)),
+            }
+        }
+        for id in std::mem::take(&mut session.missed_changes) {
+            if let Some(record) = self.entities.get(&id)
+                && session.subscriptions.contains(&id)
+            {
+                let attributes = current(&self.devices, record, self.now);
+                send(outgoing::entity_change(&EntityState {
+                    entity_type: &record.def.entity_type,
+                    entity_id: &id,
+                    attributes: &attributes,
+                }));
+            }
         }
     }
 
@@ -1977,17 +2041,27 @@ mod tests {
         core.handle(Input::RemoveEntity { id: id.to_owned() })
     }
 
-    fn subscribe(core: &mut Core, conn: ConnId, ids: &[&str]) {
-        let effects = core.handle(request(
+    /// Subscribes and returns what was sent besides the response: the states of the entities
+    /// subscribed to now.
+    fn subscribe(core: &mut Core, conn: ConnId, ids: &[&str]) -> Vec<Effect> {
+        let mut effects = core.handle(request(
             conn,
             50,
             "subscribe_events",
             Some(json!({ "entity_ids": ids })),
         ));
         assert_eq!(
-            summary(&effects),
+            summary(&effects[..1]),
             [json!({ "to": conn, "msg": "result", "req_id": 50, "code": 200 })]
         );
+        effects.remove(0);
+        effects
+    }
+
+    /// The effects without the `entity_change` events.
+    fn without_changes(effects: &[Effect]) -> Vec<Value> {
+        let summary = summary(effects).into_iter();
+        summary.filter(|s| s["msg"] != "entity_change").collect()
     }
 
     /// The entity ids and attributes of the `entity_change` events, with their receivers.
@@ -2378,12 +2452,107 @@ mod tests {
         core.handle(event(1, "enter_standby"));
         update(&mut core, "a", json!({ "state": "ON" }));
 
+        // The request ends the standby; the response delivers the change.
         let effects = core.handle(request(1, 4, "get_entity_states", None));
-        assert_eq!(data(&effects[0])[0]["attributes"], json!({ "state": "ON" }));
+        assert_eq!(
+            summary(&effects),
+            [
+                json!({ "to": 1, "msg": "device_state" }),
+                json!({ "to": 1, "msg": "entity_states", "req_id": 4, "code": 200 })
+            ]
+        );
+        assert_eq!(data(&effects[1])[0]["attributes"], json!({ "state": "ON" }));
         let effects = core.handle(event(1, "exit_standby"));
         assert_eq!(
             summary(&effects),
             [json!({ "to": 1, "msg": "device_state" })]
+        );
+    }
+
+    #[test]
+    fn a_request_or_connect_ends_the_standby() {
+        for wake in [
+            request(1, 4, "get_driver_version", None),
+            event(1, "connect"),
+        ] {
+            let mut core = core_with(&[1]);
+            add(&mut core, Switch::entity("a", "A"));
+            subscribe(&mut core, 1, &["a"]);
+            core.handle(event(1, "enter_standby"));
+            update(&mut core, "a", json!({ "state": "ON" }));
+
+            let effects = core.handle(wake);
+            let summary = summary(&effects);
+            assert_eq!(summary[0], json!({ "to": 1, "msg": "device_state" }));
+            assert_eq!(summary[1], json!({ "to": 1, "msg": "entity_change" }));
+            // Later changes are events again.
+            let effects = update(&mut core, "a", json!({ "state": "OFF" }));
+            assert_eq!(changes(&effects).len(), 1);
+        }
+    }
+
+    #[test]
+    fn subscribing_sends_the_state_of_entities_that_exist() {
+        let mut core = core_with(&[1]);
+        add(
+            &mut core,
+            Switch::entity("a", "A").with_attributes(SwitchState::On),
+        );
+        add(&mut core, Switch::entity("empty", "Empty"));
+
+        let effects = subscribe(&mut core, 1, &["a", "empty", "later"]);
+        assert_eq!(
+            changes(&effects),
+            [json!({ "to": 1, "id": "a", "attributes": { "state": "ON" } })]
+        );
+        // Subscribed already: nothing new.
+        assert!(subscribe(&mut core, 1, &["a"]).is_empty());
+        assert!(subscribe(&mut core, 1, &[]).is_empty());
+    }
+
+    #[test]
+    fn states_and_changes_leave_out_types_the_remote_does_not_know() {
+        let mut core = core_with(&[1]);
+        core.handle(response(1, 2, "supported_entity_types", json!(["switch"])));
+        let unknown = Raw::entity("ir_emitter", "ir", "IR")
+            .with_attributes(RawUpdate::new().set("state", "ON"));
+        add(&mut core, unknown);
+        add(
+            &mut core,
+            Switch::entity("a", "A").with_attributes(SwitchState::On),
+        );
+
+        let effects = subscribe(&mut core, 1, &[]);
+        assert_eq!(changes(&effects).len(), 1);
+        let effects = core.handle(request(1, 4, "get_entity_states", None));
+        let states = data(&effects[0]);
+        assert_eq!(states.as_array().unwrap().len(), 1);
+        assert_eq!(states[0]["entity_id"], "a");
+        assert!(update(&mut core, "ir", json!({ "state": "OFF" })).is_empty());
+    }
+
+    #[test]
+    fn the_unit_of_a_sensor_is_sent_with_its_value() {
+        let mut core = core_with(&[1]);
+        let sensor = Raw::entity("sensor", "t", "T")
+            .with_attributes(RawUpdate::new().set("value", 20).set("unit", "°C"));
+        add(&mut core, sensor);
+        subscribe(&mut core, 1, &["t"]);
+
+        let effects = update(&mut core, "t", json!({ "unit": "°F" }));
+        assert_eq!(
+            changes(&effects),
+            [json!({ "to": 1, "id": "t", "attributes": { "unit": "°F", "value": 20 } })]
+        );
+        // Other entity types send the unit alone.
+        let other =
+            Raw::entity("climate", "c", "C").with_attributes(RawUpdate::new().set("value", 1));
+        add(&mut core, other);
+        subscribe(&mut core, 1, &["c"]);
+        let effects = update(&mut core, "c", json!({ "unit": "x" }));
+        assert_eq!(
+            changes(&effects),
+            [json!({ "to": 1, "id": "c", "attributes": { "unit": "x" } })]
         );
     }
 
@@ -2571,7 +2740,7 @@ mod tests {
         );
         let effects = core.handle(request(1, 50, "subscribe_events", None));
         assert_eq!(
-            summary(&effects),
+            without_changes(&effects),
             [
                 json!({ "to": 1, "msg": "result", "req_id": 50, "code": 200 }),
                 json!({ "device": "bridge", "wanted": true }),

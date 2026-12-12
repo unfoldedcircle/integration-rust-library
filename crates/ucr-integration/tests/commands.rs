@@ -56,6 +56,7 @@ async fn a_command_reaches_the_handler_and_the_state_change_reaches_the_remote()
         .unwrap();
     let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
     remote.request("subscribe_events", None).await.unwrap();
+    common::drain(&mut remote).await;
 
     let response = remote
         .request("entity_command", command("switch.lamp", "on"))

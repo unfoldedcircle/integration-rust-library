@@ -184,9 +184,7 @@ async fn a_remote_in_standby_receives_no_events() {
     let mut sleeping = RemoteSimulator::connect(driver.addr).await.unwrap();
     let mut awake = RemoteSimulator::connect(driver.addr).await.unwrap();
 
-    sleeping.send_event("enter_standby", None).await.unwrap();
-    // The response shows that the event before it has been handled.
-    sleeping.request("get_driver_version", None).await.unwrap();
+    common::enter_standby(&mut sleeping).await;
 
     driver
         .handle

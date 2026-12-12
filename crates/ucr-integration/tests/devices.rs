@@ -31,6 +31,7 @@ async fn subscribe(remote: &mut RemoteSimulator, ids: &[&str]) {
     let ids = json!({ "entity_ids": ids });
     let response = remote.request("subscribe_events", Some(ids)).await.unwrap();
     assert_eq!(response["code"], 200);
+    common::drain(remote).await;
 }
 
 /// The state of an entity in the next `entity_change` event.
