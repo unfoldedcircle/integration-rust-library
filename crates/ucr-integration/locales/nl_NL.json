@@ -7,18 +7,27 @@
         "search": "Zoeken",
         "title": "Installatiemodus"
       },
+      "backup": {
+        "config": "Geconfigureerde apparaten",
+        "label": "Back-up",
+        "note": "Kopieer de tekst hieronder om een back-up van de geconfigureerde apparaten te bewaren. Om een back-up terug te zetten, vervang je de tekst door de back-up en ga je verder: deze vervangt alle geconfigureerde apparaten.",
+        "title": "Back-up en herstel"
+      },
       "choice": {
         "label": "Apparaat",
         "title": "Selecteer je apparaat"
       },
       "error": {
+        "id_twice": "Een apparaat staat meer dan één keer in de back-up.",
         "none_found": "Er is geen apparaat gevonden.",
+        "not_a_backup": "Dit is geen back-up van de apparaten van deze driver (regel {line}, kolom {column}).",
         "not_in_list": "Deze keuze staat niet in de lijst.",
         "not_stored": "De configuratie kon niet worden opgeslagen."
       },
       "menu": {
         "action": "Actie",
         "add": "Een nieuw apparaat toevoegen",
+        "backup_restore": "Een back-up van de configuratie maken of terugzetten",
         "configure": "Het geselecteerde apparaat configureren",
         "devices": "Geconfigureerde apparaten",
         "remove": "Het geselecteerde apparaat verwijderen",

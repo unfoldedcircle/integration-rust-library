@@ -7,18 +7,27 @@
         "search": "Haku",
         "title": "Asennustila"
       },
+      "backup": {
+        "config": "Määritetyt laitteet",
+        "label": "Varmuuskopio",
+        "note": "Kopioi alla oleva teksti säilyttääksesi varmuuskopion määritetyistä laitteista. Palauta varmuuskopio korvaamalla teksti sillä ja jatkamalla: se korvaa kaikki määritetyt laitteet.",
+        "title": "Varmuuskopiointi ja palautus"
+      },
       "choice": {
         "label": "Laite",
         "title": "Valitse laitteesi"
       },
       "error": {
+        "id_twice": "Laite on varmuuskopiossa useammin kuin kerran.",
         "none_found": "Laitetta ei löytynyt.",
+        "not_a_backup": "Tämä ei ole tämän ajurin laitteiden varmuuskopio (rivi {line}, sarake {column}).",
         "not_in_list": "Tämä valinta ei ole luettelossa.",
         "not_stored": "Määritystä ei voitu tallentaa."
       },
       "menu": {
         "action": "Toiminto",
         "add": "Lisää uusi laite",
+        "backup_restore": "Varmuuskopioi tai palauta määritys",
         "configure": "Määritä valittu laite",
         "devices": "Määritetyt laitteet",
         "remove": "Poista valittu laite",

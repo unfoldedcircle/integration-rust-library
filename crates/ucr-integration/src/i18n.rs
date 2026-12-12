@@ -793,9 +793,13 @@ mod tests {
             "nl_NL", "no_NO", "pl_PL", "pt_PT", "sk_SK", "sv_SE",
         ];
         assert_eq!(texts.languages(), languages);
-        let field = Args::new().with("field", "pin");
+        // The arguments of all texts.
+        let args = Args::new()
+            .with("field", "pin")
+            .with("line", 2_usize)
+            .with("column", 11_usize);
         for key in &english {
-            let text = serde_json::to_value(texts.format(key, &field)).unwrap();
+            let text = serde_json::to_value(texts.format(key, &args)).unwrap();
             let entries = text.as_object().unwrap();
             assert_eq!(entries.len(), languages.len() + 1, "{key}: {text}");
             assert!(entries.values().all(|entry| entry != key), "{key}: {text}");

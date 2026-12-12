@@ -7,18 +7,27 @@
         "search": "Suche",
         "title": "Einrichtungsmodus"
       },
+      "backup": {
+        "config": "Konfigurierte Geräte",
+        "label": "Sicherung",
+        "note": "Den Text unten kopieren, um eine Sicherung der konfigurierten Geräte aufzubewahren. Um eine Sicherung wiederherzustellen, den Text durch sie ersetzen und fortfahren: Sie ersetzt alle konfigurierten Geräte.",
+        "title": "Sichern und wiederherstellen"
+      },
       "choice": {
         "label": "Gerät",
         "title": "Gerät auswählen"
       },
       "error": {
+        "id_twice": "Ein Gerät ist mehrfach in der Sicherung.",
         "none_found": "Es wurde kein Gerät gefunden.",
+        "not_a_backup": "Das ist keine Sicherung der Geräte dieses Treibers (Zeile {line}, Spalte {column}).",
         "not_in_list": "Diese Auswahl ist nicht in der Liste.",
         "not_stored": "Die Konfiguration konnte nicht gespeichert werden."
       },
       "menu": {
         "action": "Aktion",
         "add": "Neues Gerät hinzufügen",
+        "backup_restore": "Konfiguration sichern oder wiederherstellen",
         "configure": "Ausgewähltes Gerät konfigurieren",
         "devices": "Konfigurierte Geräte",
         "remove": "Ausgewähltes Gerät entfernen",

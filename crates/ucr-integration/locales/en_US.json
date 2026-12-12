@@ -7,18 +7,27 @@
         "search": "Search",
         "title": "Setup mode"
       },
+      "backup": {
+        "config": "Configured devices",
+        "label": "Backup",
+        "note": "Copy the text below to keep a backup of the configured devices. To restore a backup, replace the text with it and continue: it replaces all configured devices.",
+        "title": "Backup and restore"
+      },
       "choice": {
         "label": "Device",
         "title": "Select your device"
       },
       "error": {
+        "id_twice": "A device is in the backup more than once.",
         "none_found": "No device was found.",
+        "not_a_backup": "This is not a backup of the devices of this driver (line {line}, column {column}).",
         "not_in_list": "This choice is not in the list.",
         "not_stored": "The configuration could not be stored."
       },
       "menu": {
         "action": "Action",
         "add": "Add a new device",
+        "backup_restore": "Back up or restore the configuration",
         "configure": "Configure the selected device",
         "devices": "Configured devices",
         "remove": "Remove the selected device",

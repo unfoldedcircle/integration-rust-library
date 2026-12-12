@@ -7,18 +7,27 @@
         "search": "Søk",
         "title": "Oppsettmodus"
       },
+      "backup": {
+        "config": "Konfigurerte enheter",
+        "label": "Sikkerhetskopi",
+        "note": "Kopier teksten nedenfor for å ta vare på en sikkerhetskopi av de konfigurerte enhetene. For å gjenopprette en sikkerhetskopi erstatter du teksten med den og fortsetter: den erstatter alle konfigurerte enheter.",
+        "title": "Sikkerhetskopiering og gjenoppretting"
+      },
       "choice": {
         "label": "Enhet",
         "title": "Velg enheten din"
       },
       "error": {
+        "id_twice": "En enhet finnes mer enn én gang i sikkerhetskopien.",
         "none_found": "Ingen enhet ble funnet.",
+        "not_a_backup": "Dette er ikke en sikkerhetskopi av enhetene til denne driveren (linje {line}, kolonne {column}).",
         "not_in_list": "Dette valget er ikke i listen.",
         "not_stored": "Konfigurasjonen kunne ikke lagres."
       },
       "menu": {
         "action": "Handling",
         "add": "Legg til en ny enhet",
+        "backup_restore": "Sikkerhetskopier eller gjenopprett konfigurasjonen",
         "configure": "Konfigurer den valgte enheten",
         "devices": "Konfigurerte enheter",
         "remove": "Fjern den valgte enheten",

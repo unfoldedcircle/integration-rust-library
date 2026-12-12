@@ -300,7 +300,10 @@ async fn a_reconfiguration_adds_a_device_that_is_not_configured() {
     assert_eq!(title, "Configuration mode");
     assert_eq!(
         fields,
-        json!({ "choice": ["1"], "action": ["configure", "add", "remove", "reset"] })
+        json!({
+            "choice": ["1"],
+            "action": ["configure", "add", "remove", "reset", "backup_restore"]
+        })
     );
     answer(&mut remote, json!({ "choice": "1", "action": "add" })).await;
     assert_eq!(page(&mut remote).await.0, "Setup mode");
@@ -382,8 +385,108 @@ async fn a_reconfiguration_changes_removes_and_resets() {
     start(&mut remote, true).await;
     assert_eq!(
         page(&mut remote).await.1,
-        json!({ "choice": [""], "action": ["add"] })
+        json!({ "choice": [""], "action": ["add", "backup_restore"] })
     );
+}
+
+/// The page of the backup: the text of its field `config`, and the English error it shows.
+async fn backup_page(remote: &mut RemoteSimulator) -> (String, Value) {
+    let event = setup_event(remote).await;
+    assert_eq!(event["state"], "WAIT_USER_ACTION", "{event}");
+    let input = &event["require_user_action"]["input"];
+    assert_eq!(input["title"]["en"], "Backup and restore");
+    let settings = input["settings"].as_array().unwrap();
+    let ids: Vec<&Value> = settings.iter().map(|field| &field["id"]).collect();
+    assert_eq!(ids, [&json!("info"), &json!("config")]);
+    let text = settings[1]["field"]["textarea"]["value"].as_str().unwrap();
+    (text.to_owned(), event["error_message"]["en"].clone())
+}
+
+async fn open_backup(remote: &mut RemoteSimulator) -> String {
+    start(remote, true).await;
+    assert_eq!(page(remote).await.0, "Configuration mode");
+    answer(remote, json!({ "choice": "", "action": "backup_restore" })).await;
+    let (text, error) = backup_page(remote).await;
+    assert_eq!(error, Value::Null);
+    text
+}
+
+#[tokio::test]
+async fn the_devices_are_backed_up_and_restored() {
+    let mut setup = setup_with(&[tv("1"), tv("2")]).await;
+    let mut remote = setup.remote().await;
+
+    // The backup: the devices as the store keeps them. Sent back as it is, or with other
+    // white space, it changes nothing.
+    let text = open_backup(&mut remote).await;
+    let backup: Vec<Tv> = serde_json::from_str(&text).unwrap();
+    assert_eq!(backup, [tv("1"), tv("2")]);
+    answer(&mut remote, json!({ "config": text })).await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+    open_backup(&mut remote).await;
+    answer(
+        &mut remote,
+        json!({ "config": serde_json::to_string(&backup).unwrap() }),
+    )
+    .await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+    setup.no_change().await;
+
+    // A restore replaces all devices. A backup of an older version, without `volume_step`,
+    // is read as the store reads its file.
+    open_backup(&mut remote).await;
+    let restored = r#"[{ "id": "3", "name": "TV 3", "address": "10.0.0.3" }, "#.to_owned()
+        + &serde_json::to_string(&tv("2")).unwrap()
+        + "]";
+    answer(&mut remote, json!({ "config": restored })).await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+    let three = Tv {
+        volume_step: 0,
+        ..tv("3")
+    };
+    assert_eq!(setup.change().await, DeviceChange::Removed(tv("1")));
+    assert_eq!(setup.change().await, DeviceChange::Added(three.clone()));
+    setup.no_change().await;
+    assert_eq!(setup.devices.all(), [three, tv("2")]);
+}
+
+#[tokio::test]
+async fn a_text_that_is_not_a_backup_changes_nothing() {
+    let mut setup = setup_with(&[tv("1")]).await;
+    let mut remote = setup.remote().await;
+    open_backup(&mut remote).await;
+
+    // Not JSON: the page again, with the text and where it could not be read.
+    let broken = "[{ \"id\": \"1\",\n  \"name\": secret }]";
+    answer(&mut remote, json!({ "config": broken })).await;
+    let (text, error) = backup_page(&mut remote).await;
+    assert_eq!(text, broken);
+    assert_eq!(
+        error,
+        "This is not a backup of the devices of this driver (line 2, column 11)."
+    );
+
+    // JSON, but not a list of TVs; then an id twice.
+    answer(&mut remote, json!({ "config": r#"{ "devices": [] }"# })).await;
+    assert!(
+        backup_page(&mut remote)
+            .await
+            .1
+            .as_str()
+            .unwrap()
+            .starts_with("This is not")
+    );
+    let twice = serde_json::to_string(&[tv("2"), tv("2")]).unwrap();
+    answer(&mut remote, json!({ "config": twice })).await;
+    let (text, error) = backup_page(&mut remote).await;
+    assert_eq!(text, twice);
+    assert_eq!(error, "A device is in the backup more than once.");
+    setup.no_change().await;
+
+    // An empty list is a backup: it removes all devices.
+    answer(&mut remote, json!({ "config": "[]" })).await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+    assert_eq!(setup.change().await, DeviceChange::Removed(tv("1")));
 }
 
 #[tokio::test]
