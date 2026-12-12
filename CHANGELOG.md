@@ -128,5 +128,13 @@ _Changes in the next release_
   flow still ran could run two flows at once.
 - Message tracing replaces the values of text, text area and password fields of a setup page, as it does for the
   values the user sends back.
+- Adding an entity to a device a second time fails without touching the existing entity; its commands reached a
+  cancelled handler and were answered 404.
+- A command handler can add any number of entities to its own device; with more than 8 it waited for itself until
+  the command timed out.
+- Commands that wait for a removed entity are answered 404 also when an entity with the same id was added since,
+  instead of reaching the new handler.
+- A `DeviceHandle` of a removed device adds no entities (`Error::UnknownDevice`) and changes no connection, also when
+  a device with the same id was added since.
 
 ---
