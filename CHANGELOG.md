@@ -124,7 +124,8 @@ _Changes in the next release_
 
 - `IntegrationBuilder::bind` rejects settings that would fail in every connection (`Error::InvalidSetting`): a
   heartbeat interval of zero or over a day, a timeout shorter than the interval, a largest message size or a command
-  timeout of zero. It also rejects metadata with an empty version or a language key that is not a language code.
+  timeout of zero. It also rejects metadata with an empty version or a language key that is not a valid language code.
+  Valid keys are two lowercase letters with an optional region, such as `en` or `de_CH`.
 - Entities are checked against the option rules of the entity documentation when they are added: steps, decimals,
   simple command names, and numbers that are not finite. An update leaves out a number that is not finite, with a
   warning, instead of sending `null`.

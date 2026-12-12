@@ -18,8 +18,9 @@ The same data SHALL be sent with `auth_required` and with a successful `authenti
 
 ### Requirement: Incomplete metadata is rejected before the driver listens
 Binding the driver SHALL fail with an error that names the field when the version of the
-metadata is empty, or when the name or the description has a language key that is not a
-language code such as `en` or `de_CH`.
+metadata is empty, or when the name or the description has a language key that is not a valid
+language code. A valid language code is two lowercase letters with an optional region, such as
+`en` or `de_CH`.
 
 #### Scenario: No version
 - **WHEN** a driver whose metadata has an empty version binds

@@ -119,7 +119,7 @@ impl DriverMetadata {
         for (field, text) in texts {
             if let Some(key) = text.and_then(Text::invalid_language) {
                 let problem = format!(
-                    "`{field}` has the language key `{key}`, not a code such as `en` or `de_CH`"
+                    "`{field}` has the language key `{key}`; a key must be a language code such as `en` or `de_CH`"
                 );
                 return Err(Error::InvalidMetadata(problem));
             }

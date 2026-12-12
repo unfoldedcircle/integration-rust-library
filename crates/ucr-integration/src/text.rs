@@ -54,8 +54,8 @@ impl Text {
             .or_else(|| self.0.values().next().map(String::as_str))
     }
 
-    /// The first language key that is not a language code of the Integration API, such as
-    /// `en` or `de_CH`.
+    /// The first language key that is not a valid language code of the Integration API. Valid
+    /// codes are two lowercase letters with an optional region, such as `en` or `de_CH`.
     pub(crate) fn invalid_language(&self) -> Option<&str> {
         let valid = |key: &str| {
             let (language, region) = key.split_once('_').unwrap_or((key, ""));
