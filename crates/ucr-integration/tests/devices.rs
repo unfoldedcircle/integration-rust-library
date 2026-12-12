@@ -467,3 +467,33 @@ async fn a_device_is_woken_each_time_a_remote_starts_to_use_it() {
     bridge.remove().await.unwrap();
     assert!(matches!(wanted.woken().await, Err(Error::Stopped)));
 }
+
+/// A device with more entities than the queue of a connection holds messages: the queue counts
+/// the connection change once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_large_device_that_becomes_unreachable_keeps_the_remote_connected() {
+    let driver = Driver::start().await;
+    let bridge = driver.handle.add_device("bridge-1").await.unwrap();
+    bridge
+        .set_connection(DeviceConnection::Connected)
+        .await
+        .unwrap();
+    let ids: Vec<String> = (0..300).map(|n| format!("light-{n}")).collect();
+    for id in &ids {
+        add_switch(&bridge, id, SwitchState::On).await;
+    }
+    let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    subscribe(&mut remote, &ids).await;
+
+    bridge
+        .set_connection(DeviceConnection::Unreachable)
+        .await
+        .unwrap();
+    for _ in 0..ids.len() {
+        let (_, state) = next_state(&mut remote).await;
+        assert_eq!(state, "UNAVAILABLE");
+    }
+    let response = remote.request("get_driver_version", None).await.unwrap();
+    assert_eq!(response["code"], 200);
+}

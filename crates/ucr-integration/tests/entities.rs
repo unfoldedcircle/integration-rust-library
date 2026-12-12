@@ -364,3 +364,36 @@ async fn changes_during_standby_are_sent_afterwards() {
     remote.expect_event("device_state").await.unwrap();
     remote.expect_silence(SILENCE).await.unwrap();
 }
+
+/// More changes than the queue of a connection holds messages: the queue counts the end of
+/// standby once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn many_changes_during_standby_reach_a_remote_that_reads() {
+    let driver = Driver::start().await;
+    let ids: Vec<String> = (0..300).map(|n| format!("switch.{n}")).collect();
+    let mut entities = Vec::new();
+    for id in &ids {
+        entities.push(
+            add_switch(
+                &driver,
+                Switch::entity(id, id.as_str()).with_attributes(SwitchState::Off),
+            )
+            .await,
+        );
+    }
+    let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    subscribe(&mut remote, &ids).await;
+    remote.send_event("enter_standby", None).await.unwrap();
+    remote.request("get_driver_version", None).await.unwrap();
+    for entity in &entities {
+        entity.update(SwitchState::On).await.unwrap();
+    }
+
+    remote.send_event("exit_standby", None).await.unwrap();
+    for _ in 0..ids.len() {
+        remote.expect_event("entity_change").await.unwrap();
+    }
+    let response = remote.request("get_driver_version", None).await.unwrap();
+    assert_eq!(response["code"], 200);
+}

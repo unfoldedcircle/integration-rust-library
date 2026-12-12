@@ -22,7 +22,7 @@ use tracing::{Instrument, Level, debug, info, info_span, warn};
 use crate::MessageTracing;
 use crate::auth::token_matches;
 use crate::engine::core::{ConnId, Input};
-use crate::engine::{Command, Link, OUTBOUND_QUEUE, Outbound};
+use crate::engine::{Batch, Command, Link, OUTBOUND_QUEUE, Outbound};
 use crate::protocol::voice::{self, VoiceFrame};
 use crate::protocol::{self, ParseError, trace};
 
@@ -193,16 +193,12 @@ async fn connection<S>(
         tokio::select! {
             () = shutdown.cancelled() => break Some(CLOSE_AWAY),
             () = cancel.cancelled() => break None,
-            outbound = outbound_rx.recv() => match outbound {
-                Some(Outbound::Message(text)) => {
-                    if config.tracing.outgoing() {
-                        trace_message("out", &text);
-                    }
-                    if !write(&mut ws, Message::text(text)).await {
-                        break None;
+            batch = outbound_rx.recv() => match batch {
+                Some(batch) => {
+                    if let Some(end) = write_batch(&mut ws, batch, &config).await {
+                        break end;
                     }
                 }
-                Some(Outbound::Close(code)) => break Some(code),
                 // The engine has stopped.
                 None => break Some(CLOSE_AWAY),
             },
@@ -323,6 +319,32 @@ where
             None
         }
     }
+}
+
+/// Writes the messages the engine sent in one step, in order. Returns how the connection ends,
+/// if it does: with the close code of a close in the batch, or `None` if writing failed.
+async fn write_batch<S>(
+    ws: &mut WebSocketStream<S>,
+    batch: Batch,
+    config: &Config,
+) -> Option<Option<u16>>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    for outbound in batch {
+        match outbound {
+            Outbound::Message(text) => {
+                if config.tracing.outgoing() {
+                    trace_message("out", &text);
+                }
+                if !write(ws, Message::text(text)).await {
+                    return Some(None);
+                }
+            }
+            Outbound::Close(code) => return Some(Some(code)),
+        }
+    }
+    None
 }
 
 /// Writes a message. Returns whether the connection is still usable.
