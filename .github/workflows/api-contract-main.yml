@@ -1,0 +1,50 @@
+# Runs the contract test against the main branch of core-api, which holds the next version of
+# the Integration API. A failure is a change to come, not a defect of a pull request: CI checks
+# pull requests against the tagged specification of the version the library implements.
+---
+name: "Integration API main"
+
+on:
+  schedule:
+    # Mondays, 05:37 UTC
+    - cron: "37 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  TOOLCHAIN_VERSION: "1.93.0"
+
+jobs:
+  contract:
+    name: Contract test against core-api main
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Check out the Integration API specification
+        uses: actions/checkout@v7
+        with:
+          repository: unfoldedcircle/core-api
+          ref: main
+          path: target/core-api
+          sparse-checkout: integration-api
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install "$TOOLCHAIN_VERSION" --profile minimal
+          rustup default "$TOOLCHAIN_VERSION"
+
+      - name: Convert the specification to JSON
+        run: |
+          python3 -c "import yaml" || python3 -m pip install --break-system-packages pyyaml
+          python3 tools/integration-api-schema.py \
+            target/core-api/integration-api/UCR-integration-asyncapi.yaml \
+            "$RUNNER_TEMP/integration-api.json"
+          echo "UC_INTEGRATION_API_SCHEMA=$RUNNER_TEMP/integration-api.json" >> "$GITHUB_ENV"
+
+      - name: Run the contract test
+        run: cargo test --all-features --test contract

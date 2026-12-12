@@ -48,7 +48,10 @@ With that out of the way, here's the process of creating a pull request and maki
       tools/integration-api-schema.py ../core-api/integration-api/UCR-integration-asyncapi.yaml target/integration-api.json
       UC_INTEGRATION_API_SCHEMA="$PWD/target/integration-api.json" cargo test --test contract
       ```
-      CI runs it with the commit of core-api that `.github/workflows/ci.yml` names.
+      Check out the tag `integration-api/v<version>` of core-api, where the version is `INTEGRATION_API_VERSION`
+      in `crates/ucr-integration/src/lib.rs`; the test fails for a specification of another version. CI does the
+      same, and once a week also runs the test against the `main` branch of core-api to show changes to come.
+      Raising `INTEGRATION_API_VERSION` needs the tag of the new version in core-api.
 
 4. Make sure your changes make the lints pass:
     ```shell

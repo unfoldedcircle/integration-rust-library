@@ -62,12 +62,20 @@ jobs:
         run: cargo clippy --all-targets ${{ matrix.flags }} -- -D warnings
 
       # For the contract test, which checks the messages of a driver against the schemas of
-      # the Integration API. The commit is the version of the specification that is checked.
+      # the Integration API: the specification of the version the library implements, tagged
+      # `integration-api/v<INTEGRATION_API_VERSION>` in core-api.
+      - name: Find the version of the Integration API
+        id: api
+        run: |
+          version=$(sed -n 's/^pub const INTEGRATION_API_VERSION: &str = "\(.*\)";$/\1/p' crates/ucr-integration/src/lib.rs)
+          test -n "$version" || { echo "::error::INTEGRATION_API_VERSION not found in src/lib.rs"; exit 1; }
+          echo "ref=integration-api/v$version" >> "$GITHUB_OUTPUT"
+
       - name: Check out the Integration API specification
         uses: actions/checkout@v7
         with:
           repository: unfoldedcircle/core-api
-          ref: 761e832327f958a7f96747d787bbab23e24de707
+          ref: ${{ steps.api.outputs.ref }}
           path: target/core-api
           sparse-checkout: integration-api
 

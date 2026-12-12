@@ -8,7 +8,9 @@
 //! The specification is not part of this repository. The test reads it, converted to JSON
 //! by `tools/integration-api-schema.py`, from the file the environment variable
 //! `UC_INTEGRATION_API_SCHEMA` names. Without the variable the test does nothing, except
-//! in CI, where it fails.
+//! in CI, where it fails. The version of the specification must be the one the library
+//! implements, [`ucr_integration::INTEGRATION_API_VERSION`], apart from a pre-release suffix
+//! such as `-beta`.
 
 mod common;
 
@@ -32,7 +34,8 @@ use ucr_integration::media::{
 use ucr_integration::setup::{Confirmation, Field, Form, SetupContext, SetupError};
 use ucr_integration::voice::{AudioConfig, SampleFormat, VoiceError, VoiceSession};
 use ucr_integration::{
-    Developer, DeviceState, DriverMetadata, Integration, IntegrationHandle, Text,
+    Developer, DeviceState, DriverMetadata, INTEGRATION_API_VERSION, Integration,
+    IntegrationHandle, Text,
 };
 use ucr_integration_testing::RemoteSimulator;
 
@@ -85,11 +88,23 @@ impl Contract {
         let path = std::env::var_os(SCHEMA_VARIABLE)?;
         let text = std::fs::read_to_string(&path).expect("the schema file can be read");
         let mut specification: Value = serde_json::from_str(&text).expect("the schema is JSON");
+        let mut problems = Vec::new();
+        // `0.20.0-beta` in the specification is the version `0.20.0` of the library.
+        let version = specification["info"]["version"]
+            .as_str()
+            .unwrap_or_default();
+        let release = version.split('-').next().unwrap_or_default();
+        if release != INTEGRATION_API_VERSION {
+            problems.push(format!(
+                "the specification has the version `{version}`, the library implements \
+                 `{INTEGRATION_API_VERSION}`"
+            ));
+        }
         Some(Self {
             components: specification["components"].take(),
             validators: HashMap::new(),
             seen: BTreeSet::new(),
-            problems: Vec::new(),
+            problems,
         })
     }
 

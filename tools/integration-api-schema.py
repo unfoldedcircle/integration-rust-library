@@ -10,8 +10,8 @@ and is not copied into this one, so the test reads a JSON conversion that this s
   tools/integration-api-schema.py <UCR-integration-asyncapi.yaml> <output.json>
 
 Then run the test with the environment variable UC_INTEGRATION_API_SCHEMA set to the absolute
-path of the output. CI does the same with the commit of core-api named in
-.github/workflows/ci.yml.
+path of the output. CI does the same with the tag integration-api/v<version> of core-api, the
+version being INTEGRATION_API_VERSION of the library.
 
 Needs PyYAML.
 """
