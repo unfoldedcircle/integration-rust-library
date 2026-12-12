@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use common::Driver;
 use serde_json::{Value, json};
+use ucr_integration::entity::{CommandError, EntityHandle, Switch, SwitchCommand};
 use ucr_integration::setup::{Confirmation, Field, Form, SetupContext, SetupError};
 use ucr_integration_testing::RemoteSimulator;
 
@@ -367,4 +368,36 @@ async fn a_setup_ends_after_the_timeout() {
         .await
         .unwrap();
     assert_eq!(*log.lock().unwrap(), ["start 10.0.0.5", "end 10.0.0.5"]);
+}
+
+async fn ignore(_: EntityHandle<Switch>, _: SwitchCommand) -> Result<(), CommandError> {
+    Ok(())
+}
+
+/// A flow that adds the entity of the device it set up.
+async fn adding_flow(ctx: SetupContext) -> Result<(), SetupError> {
+    let handler = ignore as fn(EntityHandle<Switch>, SwitchCommand) -> _;
+    ctx.integration()
+        .add_entity(Switch::entity("lamp", "Lamp"), handler)
+        .await
+        .map_err(|error| SetupError::other(error.to_string()))?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_flow_adds_the_entities_it_set_up() {
+    let driver = Driver::start_with(|b| b.setup(adding_flow)).await;
+    let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+    start(&mut remote, "10.0.0.5").await;
+    assert_eq!(
+        setup_event(&mut remote).await,
+        json!({ "event_type": "STOP", "state": "OK" })
+    );
+
+    let response = remote
+        .request("get_available_entities", None)
+        .await
+        .unwrap();
+    let entities = &response["msg_data"]["available_entities"];
+    assert_eq!(entities[0]["entity_id"], "lamp", "{entities}");
 }

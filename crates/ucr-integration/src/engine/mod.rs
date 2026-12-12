@@ -17,7 +17,6 @@ use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
 use self::core::{ConnId, Core, Dispatch, Effect, Input};
-use crate::Error;
 use crate::device::Use;
 use crate::discovery::Discovery;
 use crate::entity::CommandError;
@@ -27,6 +26,7 @@ use crate::protocol::entity::EntityDef;
 use crate::protocol::outgoing;
 use crate::setup::{self, ErasedFlow, FlowLink};
 use crate::voice::{self, AudioItem, ErasedVoiceHandler, VoiceError, VoiceLink};
+use crate::{Error, IntegrationHandle};
 
 /// How many commands may wait for the engine. Senders wait when the queue is full.
 pub(crate) const COMMAND_QUEUE: usize = 256;
@@ -322,9 +322,9 @@ pub(crate) async fn run(
                 }
                 Effect::StartSetup { setup: id, request } => {
                     if let (Some((flow, timeout)), Some(engine)) = (&flow, sender.upgrade()) {
-                        let discovery = discovery.clone();
-                        let link = setup::spawn(flow, id, request, engine, discovery, *timeout);
-                        setup = Some(link);
+                        let handle =
+                            IntegrationHandle::new(engine, command_timeout, discovery.clone());
+                        setup = Some(setup::spawn(flow, id, request, handle, *timeout));
                     }
                 }
                 Effect::SetupReply { setup: id, data } => {
