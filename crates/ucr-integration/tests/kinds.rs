@@ -234,3 +234,41 @@ async fn a_web_view_is_defined_checked_and_redefined() {
         json!({ "state": "UNAVAILABLE" })
     );
 }
+
+#[tokio::test]
+async fn definitions_follow_the_documented_rules() {
+    use ucr_integration::entity::{
+        CommandError, EntityHandle, Light, LightCommand, Number, NumberCommand, NumberUpdate,
+    };
+    let light = |_: EntityHandle<Light>, _: LightCommand| async { Ok::<(), CommandError>(()) };
+    let numbers = |_: EntityHandle<Number>, _: NumberCommand| async { Ok::<(), CommandError>(()) };
+
+    let driver = Driver::start().await;
+    fn invalid<T>(added: Result<T, Error>) -> String {
+        match added {
+            Err(Error::InvalidEntity(problem)) => problem,
+            Err(other) => panic!("another error: {other}"),
+            Ok(_) => panic!("added"),
+        }
+    }
+    let steps = Light::entity("light", "Light").with_color_temperature_steps(1);
+    let problem = invalid(driver.handle.add_entity(steps, light).await);
+    assert!(problem.contains("color_temperature_steps"), "{problem}");
+    let range = Number::entity("number", "Number").with_range(Some(f64::NAN), None);
+    let problem = invalid(driver.handle.add_entity(range, numbers).await);
+    assert!(problem.contains("options.min"), "{problem}");
+
+    // A value that is not a number is left out of an update, not sent as `null`.
+    let number = Number::entity("number", "Number").with_range(Some(0.0), None);
+    let number = driver.handle.add_entity(number, numbers).await.unwrap();
+    let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+    remote.request("subscribe_events", None).await.unwrap();
+    common::drain(&mut remote).await;
+    number
+        .update(NumberUpdate::new().value(f64::NAN))
+        .await
+        .unwrap();
+    number.update(NumberUpdate::new().value(2.0)).await.unwrap();
+    let change = remote.expect_event("entity_change").await.unwrap();
+    assert_eq!(change["msg_data"]["attributes"], json!({ "value": 2.0 }));
+}

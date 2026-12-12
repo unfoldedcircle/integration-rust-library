@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 use uc_api::MediaPlayerAttribute as Attribute;
 
 use super::params::Params;
-use super::{CommandError, Entity, EntityKind, UNAVAILABLE, UNKNOWN, sealed};
+use super::{CommandError, Entity, EntityKind, UNAVAILABLE, UNKNOWN, rules, sealed};
 use crate::Text;
 
 /// A device that plays audio or video: a receiver, a TV, a streaming box, a speaker.
@@ -590,6 +590,12 @@ impl sealed::Sealed for MediaPlayer {}
 impl EntityKind for MediaPlayer {
     type Command = MediaPlayerCommand;
     type Update = MediaPlayerUpdate;
+
+    fn validate(_features: &[String], options: &Map<String, Value>) -> Result<(), String> {
+        use uc_api::MediaPlayerOptionField as Option;
+        rules::integer_in(options, Option::VolumeSteps.as_ref(), 2..=100)?;
+        rules::command_names(options, Option::SimpleCommands.as_ref())
+    }
 
     fn parse_command(
         cmd_id: &str,

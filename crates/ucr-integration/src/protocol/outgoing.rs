@@ -23,7 +23,8 @@ const AUTH_REQUIRED: &str = "auth_required";
 /// The driver's name and versions, sent with several messages.
 fn version_data(metadata: &DriverMetadata) -> Value {
     json!(DriverVersionMsgData {
-        name: Some(metadata.driver_id().to_owned()),
+        // A plain string: the English name, or else the name in another language.
+        name: metadata.name().any().map(str::to_owned),
         version: Some(IntegrationVersion {
             api: Some(INTEGRATION_API_VERSION.to_owned()),
             driver: Some(metadata.version().to_owned()),
@@ -223,7 +224,7 @@ mod tests {
 
     fn version() -> Value {
         json!({
-            "name": "my-integration",
+            "name": "My integration",
             "version": { "api": INTEGRATION_API_VERSION, "driver": "1.0.0" }
         })
     }
