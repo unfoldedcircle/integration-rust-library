@@ -5,8 +5,8 @@ pub(crate) mod outgoing;
 pub(crate) mod trace;
 pub(crate) mod voice;
 
+use serde::Deserialize;
 use serde_json::Value;
-use uc_api::ws::WsMessage;
 
 /// A well-formed message of a Remote.
 #[derive(Debug, Clone, PartialEq)]
@@ -36,9 +36,21 @@ pub(crate) struct ParseError {
     pub(crate) reason: &'static str,
 }
 
+/// The fields of a message the library reads. Other fields, such as `cat` and `ts`, are
+/// ignored: a newer Remote may send values this version does not know.
+#[derive(Deserialize)]
+struct Received {
+    kind: Option<String>,
+    id: Option<u32>,
+    req_id: Option<u32>,
+    msg: Option<String>,
+    code: Option<u16>,
+    msg_data: Option<Value>,
+}
+
 /// Reads a text message.
 pub(crate) fn parse(text: &str) -> Result<Incoming, ParseError> {
-    let message: WsMessage = serde_json::from_str(text).map_err(|_| ParseError {
+    let message: Received = serde_json::from_str(text).map_err(|_| ParseError {
         id: id_of(text),
         reason: "not a valid JSON message",
     })?;
@@ -110,6 +122,18 @@ mod tests {
                 msg: "version".into(),
                 code: 200,
                 data: Some(json!({ "api": "0.20.0" })),
+            }
+        );
+    }
+
+    #[test]
+    fn fields_a_newer_remote_may_send_are_ignored() {
+        let text = r#"{"kind":"event","msg":"exit_standby","cat":"FUTURE","ts":"soon","new":1}"#;
+        assert_eq!(
+            parse(text).unwrap(),
+            Incoming::Event {
+                msg: "exit_standby".into(),
+                data: None,
             }
         );
     }

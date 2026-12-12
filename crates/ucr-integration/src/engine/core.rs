@@ -13,7 +13,7 @@ use tracing::{debug, info, warn};
 use uc_api::intg::ws::{DriverRequest, R2Event, R2Request};
 use uc_api::intg::{
     AssistantError, AssistantErrorCode, AssistantEvent, AssistantSpeechResponse,
-    AssistantSttResponse, AssistantTextResponse, IntegrationSetup, SetupDriver,
+    AssistantSttResponse, AssistantTextResponse, SetupDriver,
 };
 use uc_api::model::intg::{IntegrationSetupError, RequireUserAction};
 use uc_api::ws::WsMessage;
@@ -55,6 +55,8 @@ pub(crate) enum Input {
     Message { conn: ConnId, message: Incoming },
     /// A Remote sent a malformed message.
     Invalid { conn: ConnId, error: ParseError },
+    /// A Remote sent a binary frame that is not a message of the Integration API.
+    InvalidBinary { conn: ConnId },
     /// The connection of a Remote ended.
     Disconnected { conn: ConnId },
     /// The time a Remote has to authenticate is over.
@@ -562,23 +564,8 @@ impl Core {
                     Incoming::Event { msg, .. } => self.event(conn, &msg, &mut effects),
                 }
             }
-            Input::Invalid { conn, error } => {
-                let Some(session) = self.sessions.get_mut(&conn) else {
-                    return effects;
-                };
-                session.malformed += 1;
-                debug!(conn, reason = error.reason, "malformed message");
-                let message =
-                    outgoing::error(error.id.unwrap_or(0), 400, "BAD_REQUEST", error.reason);
-                effects.push(Effect::Send { conn, message });
-                if session.malformed >= MAX_MALFORMED {
-                    info!(conn, "closing: too many malformed messages");
-                    effects.push(Effect::Close {
-                        conn,
-                        code: CLOSE_POLICY,
-                    });
-                }
-            }
+            Input::Invalid { conn, error } => self.malformed(conn, Some(&error), &mut effects),
+            Input::InvalidBinary { conn } => self.malformed(conn, None, &mut effects),
             Input::Disconnected { conn } => {
                 self.sessions.remove(&conn);
                 self.abort_setup_of(conn, &mut effects);
@@ -808,15 +795,24 @@ impl Core {
             // `set_driver_user_data`: accepted while the Remote's setup shows a page of the
             // kind the data is for.
             let waiting = self.setup.as_mut().filter(|setup| setup.conn == conn);
-            let data = match (wire::data::<IntegrationSetup>(data), waiting) {
-                (Some(IntegrationSetup::InputValues(values)), Some(setup))
-                    if setup.waiting == Some(Waiting::Input) =>
-                {
+            let received = wire::data::<wire::SetupUserData>(data).unwrap_or_default();
+            let data = match (received, waiting) {
+                (
+                    wire::SetupUserData {
+                        input_values: Some(values),
+                        ..
+                    },
+                    Some(setup),
+                ) if setup.waiting == Some(Waiting::Input) => {
                     Some((setup, UserData::Input(InputValues::new(values))))
                 }
-                (Some(IntegrationSetup::Confirm(confirm)), Some(setup))
-                    if setup.waiting == Some(Waiting::Confirmation) =>
-                {
+                (
+                    wire::SetupUserData {
+                        confirm: Some(confirm),
+                        ..
+                    },
+                    Some(setup),
+                ) if setup.waiting == Some(Waiting::Confirmation) => {
                     Some((setup, UserData::Confirm(confirm)))
                 }
                 _ => None,
@@ -1538,6 +1534,29 @@ impl Core {
             }
             Ok(R2Event::ExitStandby) => self.end_standby(conn, effects),
             Ok(_) | Err(_) => debug!(conn, msg, "ignored event"),
+        }
+    }
+
+    /// Counts a malformed message of a Remote and closes the connection after too many in a
+    /// row. A text message is answered; a binary frame has no id to answer.
+    fn malformed(&mut self, conn: ConnId, error: Option<&ParseError>, effects: &mut Vec<Effect>) {
+        let Some(session) = self.sessions.get_mut(&conn) else {
+            return;
+        };
+        session.malformed += 1;
+        if let Some(error) = error {
+            debug!(conn, reason = error.reason, "malformed message");
+            let message = outgoing::error(error.id.unwrap_or(0), 400, "BAD_REQUEST", error.reason);
+            effects.push(Effect::Send { conn, message });
+        } else {
+            debug!(conn, "malformed binary message");
+        }
+        if session.malformed >= MAX_MALFORMED {
+            info!(conn, "closing: too many malformed messages");
+            effects.push(Effect::Close {
+                conn,
+                code: CLOSE_POLICY,
+            });
         }
     }
 
@@ -3539,6 +3558,30 @@ mod tests {
             ok(1, 20)
         );
         assert_eq!(summary(&user_data(&mut core, 1, values)), [bad_request(1)]);
+    }
+
+    #[test]
+    fn user_data_with_fields_of_a_newer_remote_is_taken() {
+        let mut core = core_with_flow(None);
+        let setup = start_setup(&mut core);
+        show(&mut core, setup, form(), None);
+        let values = json!({ "input_values": { "host": "10.0.0.5" }, "page": 2 });
+        assert_eq!(summary(&user_data(&mut core, 1, values))[0], ok(1, 20));
+    }
+
+    #[test]
+    fn null_entity_ids_are_no_ids() {
+        let mut core = core_with(&[1]);
+        add(&mut core, Switch::entity("a", "A"));
+        let effects = core.handle(request(
+            1,
+            5,
+            "subscribe_events",
+            Some(json!({ "entity_ids": null })),
+        ));
+        assert_eq!(summary(&effects)[0]["code"], 200);
+        let effects = update(&mut core, "a", json!({ "state": "ON" }));
+        assert_eq!(changes(&effects).len(), 1);
     }
 
     #[test]
