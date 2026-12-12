@@ -1,5 +1,5 @@
 //! A driver with a setup flow: the user enters an address on the first page, then a PIN until
-//! it is right (1234), then confirms. The device is imaginary.
+//! it is right (0815), then confirms. The device is imaginary.
 //!
 //! Run it with `cargo run --example setup`, register it in the Remote as an external
 //! integration with the URL `ws://<address of this computer>:9090` and start its setup.
@@ -22,6 +22,9 @@ fn texts() -> Result<Catalog, CatalogError> {
 }
 
 /// The setup, from the values of the first page to its result.
+/// The PIN the example asks for.
+const PIN: &str = "0815";
+
 async fn setup(mut ctx: SetupContext, texts: Catalog) -> Result<(), SetupError> {
     let address = ctx.values().text("address")?.to_owned();
     info!(
@@ -35,16 +38,13 @@ async fn setup(mut ctx: SetupContext, texts: Catalog) -> Result<(), SetupError> 
 
     // A question the user can get wrong: ask until the answer is right.
     // A text with a parameter.
-    let note = texts.format("pairing.note_text", &Args::new().with("pin", 1234));
+    let note = texts.format("pairing.note_text", &Args::new().with("pin", PIN));
+    // A PIN is text: a number field would lose a leading zero.
     let pairing = Form::new(texts.text("pairing.title"))
         .field(Field::label("info", texts.text("pairing.note"), note))
-        .field(
-            Field::number("pin", texts.text("pairing.pin"), 0)
-                .min(0)
-                .max(9999),
-        );
+        .field(Field::text("pin", texts.text("pairing.pin")).pattern("^[0-9]{4}$"));
     let mut input = ctx.ask(pairing.clone()).await?;
-    while input.parse::<u16>("pin")? != 1234 {
+    while input.text("pin")? != PIN {
         input = ctx
             .ask_again(pairing.clone(), texts.text("pairing.wrong_pin"))
             .await?;
