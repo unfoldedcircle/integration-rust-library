@@ -19,6 +19,8 @@ unsafe_code = "forbid"
 bytes = "1"
 formatjs_icu_messageformat = "0.3.4"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+# Without the features that fetch schemas from the network.
+jsonschema = { version = "0.65", default-features = false }
 mdns-sd = "0.22"
 prost = "0.14"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "crypto", "pem"] }
