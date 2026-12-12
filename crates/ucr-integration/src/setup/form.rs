@@ -212,7 +212,7 @@ pub struct NumberField {
     value: f64,
     min: Option<f64>,
     max: Option<f64>,
-    steps: Option<i32>,
+    steps: Option<f64>,
     decimals: Option<u8>,
     unit: Option<Text>,
 }
@@ -232,10 +232,11 @@ impl NumberField {
         self
     }
 
-    /// Sets by how much the value changes with one step of the input control.
+    /// Sets by how much the value changes with one step of the input control, for example
+    /// `0.5` for a number with decimal places.
     #[must_use]
-    pub fn steps(mut self, steps: i32) -> Self {
-        self.steps = Some(steps);
+    pub fn steps(mut self, steps: impl Into<f64>) -> Self {
+        self.steps = Some(steps.into());
         self
     }
 
@@ -285,7 +286,7 @@ impl From<NumberField> for Field {
             value: number("value", field.value).unwrap_or(zero),
             min: field.min.and_then(|min| number("min", min)),
             max: field.max.and_then(|max| number("max", max)),
-            steps: field.steps,
+            steps: field.steps.and_then(|steps| number("steps", steps)),
             decimals: field.decimals,
             unit: field.unit.map(|unit| unit.to_map()),
         };
@@ -438,13 +439,13 @@ mod tests {
         let delay = Field::number("delay", "Delay", 2.5)
             .min(0)
             .max(10)
-            .steps(1)
+            .steps(0.5)
             .decimals(1)
             .unit(Text::en("s").with("de", "Sek."));
         assert_eq!(
             field(delay)["field"],
             json!({ "number": {
-                "value": 2.5, "min": 0.0, "max": 10.0, "steps": 1, "decimals": 1,
+                "value": 2.5, "min": 0.0, "max": 10.0, "steps": 0.5, "decimals": 1,
                 "unit": { "en": "s", "de": "Sek." }
             } })
         );

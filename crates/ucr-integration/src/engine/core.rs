@@ -13,7 +13,7 @@ use tracing::{debug, info, warn};
 use uc_api::intg::ws::{DriverRequest, R2Event, R2Request};
 use uc_api::intg::{
     AssistantError, AssistantErrorCode, AssistantEvent, AssistantSpeechResponse,
-    AssistantSttResponse, AssistantTextResponse, SetupDriver,
+    AssistantSttResponse, AssistantTextResponse, IntegrationSetup, SetupDriver,
 };
 use uc_api::model::intg::{IntegrationSetupError, RequireUserAction};
 use uc_api::ws::WsMessage;
@@ -805,24 +805,15 @@ impl Core {
             // `set_driver_user_data`: accepted while the Remote's setup shows a page of the
             // kind the data is for.
             let waiting = self.setup.as_mut().filter(|setup| setup.conn == conn);
-            let received = wire::data::<wire::SetupUserData>(data).unwrap_or_default();
-            let data = match (received, waiting) {
-                (
-                    wire::SetupUserData {
-                        input_values: Some(values),
-                        ..
-                    },
-                    Some(setup),
-                ) if setup.waiting == Some(Waiting::Input) => {
+            let data = match (wire::data::<IntegrationSetup>(data), waiting) {
+                (Some(IntegrationSetup::InputValues(values)), Some(setup))
+                    if setup.waiting == Some(Waiting::Input) =>
+                {
                     Some((setup, UserData::Input(InputValues::new(values))))
                 }
-                (
-                    wire::SetupUserData {
-                        confirm: Some(confirm),
-                        ..
-                    },
-                    Some(setup),
-                ) if setup.waiting == Some(Waiting::Confirmation) => {
+                (Some(IntegrationSetup::Confirm(confirm)), Some(setup))
+                    if setup.waiting == Some(Waiting::Confirmation) =>
+                {
                     Some((setup, UserData::Confirm(confirm)))
                 }
                 _ => None,
