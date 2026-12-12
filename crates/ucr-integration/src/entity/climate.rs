@@ -5,7 +5,7 @@ use std::str::FromStr;
 use serde_json::{Map, Value};
 
 use super::params::Params;
-use super::{CommandError, Entity, EntityKind, STATE, UNAVAILABLE, UNKNOWN, sealed};
+use super::{CommandError, Entity, EntityKind, STATE, UNAVAILABLE, UNKNOWN, rules, sealed};
 use crate::Text;
 
 /// A device that heats or cools: a thermostat, an air conditioner.
@@ -66,15 +66,24 @@ impl Entity<Climate> {
     /// 0.5 for Celsius and 1 for Fahrenheit.
     #[must_use]
     pub fn with_target_temperature_step(self, step: f64) -> Self {
-        self.option(uc_api::ClimateOptionField::TargetTemperatureStep, step)
+        self.option(
+            uc_api::ClimateOptionField::TargetTemperatureStep,
+            rules::option_number(step),
+        )
     }
 
     /// Sets the lowest and the highest target temperature the Remote offers. The defaults are
     /// 10 and 30.
     #[must_use]
     pub fn with_temperature_range(self, min: f64, max: f64) -> Self {
-        self.option(uc_api::ClimateOptionField::MinTemperature, min)
-            .option(uc_api::ClimateOptionField::MaxTemperature, max)
+        self.option(
+            uc_api::ClimateOptionField::MinTemperature,
+            rules::option_number(min),
+        )
+        .option(
+            uc_api::ClimateOptionField::MaxTemperature,
+            rules::option_number(max),
+        )
     }
 
     fn option(mut self, option: uc_api::ClimateOptionField, value: impl Into<Value>) -> Self {
@@ -228,6 +237,18 @@ impl EntityKind for Climate {
     type Command = ClimateCommand;
     type Update = ClimateUpdate;
 
+    fn validate(_features: &[String], options: &Map<String, Value>) -> Result<(), String> {
+        use uc_api::ClimateOptionField as Option;
+        let step = Option::TargetTemperatureStep.as_ref();
+        let limits = [
+            Option::MinTemperature.as_ref(),
+            Option::MaxTemperature.as_ref(),
+        ];
+        rules::numbers(options, &[step, limits[0], limits[1]])?;
+        // The documentation: "Smallest step size: 0.1".
+        rules::at_least(options, step, 0.1)
+    }
+
     fn parse_command(
         cmd_id: &str,
         params: Map<String, Value>,
@@ -257,11 +278,15 @@ impl EntityKind for Climate {
         }
         if let Some(temperature) = update.current_temperature {
             let attribute = uc_api::ClimateAttribute::CurrentTemperature.as_ref();
-            attributes.insert(attribute.to_owned(), temperature.into());
+            if let Some(value) = rules::attribute_number(attribute, temperature) {
+                attributes.insert(attribute.to_owned(), value);
+            }
         }
         if let Some(temperature) = update.target_temperature {
             let attribute = uc_api::ClimateAttribute::TargetTemperature.as_ref();
-            attributes.insert(attribute.to_owned(), temperature.into());
+            if let Some(value) = rules::attribute_number(attribute, temperature) {
+                attributes.insert(attribute.to_owned(), value);
+            }
         }
         attributes
     }

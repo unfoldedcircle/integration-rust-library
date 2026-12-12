@@ -52,7 +52,24 @@ fn txt_record(
         Secure::Port(port) => record.push(("wss_port", port.to_string())),
         Secure::Only => record.push(("wss", true.to_string())),
     }
+    for (key, value) in &mut record {
+        fit(key, value);
+    }
     record
+}
+
+/// Cuts a value so that its TXT entry `key=value` has at most 255 bytes, the limit of DNS: a
+/// longer one would stop the whole advertisement.
+fn fit(key: &str, value: &mut String) {
+    let max = 255 - key.len() - 1;
+    if value.len() > max {
+        warn!(key, "a mDNS TXT value is cut to 255 bytes");
+        let mut end = max;
+        while !value.is_char_boundary(end) {
+            end -= 1;
+        }
+        value.truncate(end);
+    }
 }
 
 /// The host name of the service: the given one, or one made from the driver id.
@@ -162,6 +179,18 @@ mod tests {
         let record = txt_record(&metadata, Secure::No, false);
         assert_eq!(record[1], ("developer", String::new()));
         assert_eq!(record[4], ("pwd", "false".to_owned()));
+    }
+
+    #[test]
+    fn a_long_txt_value_is_cut() {
+        let mut short = "Hue".to_owned();
+        fit("name", &mut short);
+        assert_eq!(short, "Hue");
+        // Two bytes per character: the cut keeps whole characters.
+        let mut long = "ä".repeat(200);
+        fit("name", &mut long);
+        assert_eq!(long.len(), 250);
+        assert!("name=".len() + long.len() <= 255);
     }
 
     #[test]

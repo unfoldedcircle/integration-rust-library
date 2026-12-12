@@ -9,6 +9,7 @@ use futures_util::{SinkExt, StreamExt};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
+use tokio::sync::mpsc::error::TrySendError;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, MissedTickBehavior, timeout};
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
@@ -181,6 +182,10 @@ async fn connection<S>(
     if commands.send(open).await.is_err() {
         return;
     }
+    let _disconnect = Disconnect {
+        conn,
+        commands: commands.clone(),
+    };
     info!("Remote connected");
 
     let mut heartbeat =
@@ -274,11 +279,33 @@ async fn connection<S>(
         };
         let _ = timeout(CLOSE_TIMEOUT, closing).await;
     }
-    // An error means the engine has stopped.
-    let _ = commands
-        .send(Command::Input(Input::Disconnected { conn }))
-        .await;
     info!("Remote disconnected");
+}
+
+/// Tells the engine that a connection is gone when the connection task ends, also when it
+/// panics: the engine would otherwise keep the session.
+struct Disconnect {
+    conn: ConnId,
+    commands: mpsc::Sender<Command>,
+}
+
+impl Drop for Disconnect {
+    fn drop(&mut self) {
+        let gone = Command::Input(Input::Disconnected { conn: self.conn });
+        match self.commands.try_send(gone) {
+            // Sent, or the engine has stopped.
+            Ok(()) | Err(TrySendError::Closed(_)) => {}
+            // The engine is busy: tell it as soon as it has room.
+            Err(TrySendError::Full(gone)) => {
+                if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+                    let commands = self.commands.clone();
+                    runtime.spawn(async move {
+                        let _ = commands.send(gone).await;
+                    });
+                }
+            }
+        }
+    }
 }
 
 /// Upgrades the connection to WebSocket. With a token configured, a token in the request must

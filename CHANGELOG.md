@@ -125,6 +125,17 @@ _Changes in the next release_
 - What a newer Remote adds does not break a message: an unknown `cat` or other field of a message, an extra field of a
   setup answer and `entity_ids: null` are accepted. A binary message the library does not know is ignored; a binary
   frame that is not protobuf counts as malformed but is not answered with a JSON `result`.
+- `IntegrationBuilder::bind` rejects settings that would fail in every connection (`Error::InvalidSetting`): a
+  heartbeat interval of zero or over a day, a timeout shorter than the interval, a largest message size or a command
+  timeout of zero. It also rejects metadata with an empty version or a language key that is not a valid language code.
+  Valid keys are two lowercase letters with an optional region, such as `en` or `de_CH`.
+- Entities are checked against the option rules of the entity documentation when they are added: steps, decimals,
+  simple command names, and numbers that are not finite. An update leaves out a number that is not finite, with a
+  warning, instead of sending `null`.
+- A setup page is sent even with a number or an image it cannot carry: the value is left out or limited, with a
+  warning. A mDNS TXT value over 255 bytes is cut instead of stopping the advertisement.
+- `driver_version.name` is the name of the driver (in English, or else another language), not its id.
+- A connection whose task panics is forgotten by the engine.
 - The minimum supported Rust version is 1.92 (was 1.88), which the message formatter of the new translation
   catalogs needs.
 - A setup flow starts only after the flow of the setup before it has returned. A setup started over while an aborted

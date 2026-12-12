@@ -1855,7 +1855,7 @@ mod tests {
             summary(&effects),
             [json!({ "to": 1, "msg": "driver_version", "req_id": 7, "code": 200 })]
         );
-        assert_eq!(data(&effects[0])["name"], "example");
+        assert_eq!(data(&effects[0])["name"], "Example");
         assert_eq!(data(&effects[0])["version"]["driver"], "1.2.3");
         assert!(data(&effects[0])["version"]["api"].is_string());
 

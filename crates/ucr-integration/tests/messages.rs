@@ -122,7 +122,7 @@ async fn the_driver_reports_its_metadata_and_versions() {
     assert_eq!(
         response["msg_data"],
         json!({
-            "name": "test-driver",
+            "name": "Test driver",
             "version": { "api": INTEGRATION_API_VERSION, "driver": "1.2.3" }
         })
     );
