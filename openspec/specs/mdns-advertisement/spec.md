@@ -46,3 +46,11 @@ WebSocket only SHALL advertise the port of the secure listener and add the TXT r
 #### Scenario: Secure only
 - **WHEN** a driver serves secure WebSocket only, on port 9443
 - **THEN** it is advertised on port 9443 with `wss=true`
+
+### Requirement: Long TXT values are cut
+A value of the TXT record whose entry `key=value` would have more than 255 bytes SHALL be cut,
+at a character boundary, to fit, and the driver SHALL log a warning.
+
+#### Scenario: A long driver name
+- **WHEN** a driver whose name has 300 characters is advertised
+- **THEN** the advertisement is published with the name cut to fit
