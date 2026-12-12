@@ -11,7 +11,9 @@ and remove entities whenever its devices do.
 A driver SHALL be able to add an entity before and while Remotes are connected. An entity has
 an id that is unique in the driver, an entity type, a name, and optionally features, a device
 class, options, an icon, a description, an area and initial attributes. Adding an entity whose id
-is in use SHALL fail with an error that names the id and leave the existing entity unchanged.
+is in use SHALL fail with an error that names the id and leave the existing entity unchanged,
+with or without a device. The existing entity SHALL keep executing its commands with its own
+handler.
 
 #### Scenario: Adding an entity
 - **WHEN** the driver adds a switch entity with the id `switch.desk`
@@ -20,6 +22,10 @@ is in use SHALL fail with an error that names the id and leave the existing enti
 #### Scenario: Adding an entity with an id that is in use
 - **WHEN** the driver adds a second entity with the id `switch.desk`
 - **THEN** adding fails with an error that names `switch.desk` and the first entity is unchanged
+
+#### Scenario: Adding an entity to a device a second time
+- **WHEN** the driver adds the entity `switch.desk` to a device again and adding fails
+- **THEN** a later command for `switch.desk` is executed by the handler of the first entity
 
 ### Requirement: Remotes retrieve the available entities
 The driver SHALL answer `get_available_entities` with an `available_entities` response that
@@ -36,12 +42,16 @@ SHALL repeat the filter and list only entities of that type.
 
 ### Requirement: A Remote is offered only entity types it supports
 Once a Remote has reported its supported entity types, the driver SHALL leave entities of
-other types out of what it sends to that Remote. A Remote that has not reported them SHALL be
-offered every entity.
+other types out of what it sends to that Remote: the available entities, the entity states and
+the `entity_change` events. A Remote that has not reported them SHALL be offered every entity.
 
 #### Scenario: An entity type the Remote does not know
 - **WHEN** a Remote that reported its supported types without `ir_emitter` requests the available entities of a driver with an `ir_emitter` entity
 - **THEN** the response does not list that entity
+
+#### Scenario: States of an entity type the Remote does not know
+- **WHEN** that Remote subscribes to all entities and requests the entity states
+- **THEN** the response does not contain the `ir_emitter` entity, and its changes are not sent
 
 ### Requirement: Remotes are told about added and changed entities
 When an entity is added or its definition is replaced while Remotes are connected, the driver
