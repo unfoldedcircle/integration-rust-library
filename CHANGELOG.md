@@ -129,6 +129,10 @@ _Changes in the next release_
 
 - A driver whose `run` future is dropped still withdraws its mDNS advertisement, and the mDNS daemon thread stops.
   When a task of the driver ends unexpectedly, the log says which one and whether it panicked.
+- `ConfigError::Format` has the `line` and `column` of the problem instead of the `serde_json` error, whose message
+  quotes the content, such as a token. A store succeeds once the new content has replaced the file, even if the
+  directory cannot be synced afterwards. A leftover temporary file of an interrupted store is replaced, so the stored
+  file always has mode `0600` on Unix.
 - Uses `uc_api` 0.24.0. Setup answers are read with its `IntegrationSetup`, which now ignores fields it does not know.
   `NumberField::steps` takes any number, so that a setup field can step by `0.5`.
 - Implements Integration API 0.20.1 (`INTEGRATION_API_VERSION`).
