@@ -797,7 +797,8 @@ mod tests {
         let args = Args::new()
             .with("field", "pin")
             .with("line", 2_usize)
-            .with("column", 11_usize);
+            .with("column", 11_usize)
+            .with("level", "info");
         for key in &english {
             let text = serde_json::to_value(texts.format(key, &args)).unwrap();
             let entries = text.as_object().unwrap();

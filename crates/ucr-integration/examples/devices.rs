@@ -150,7 +150,7 @@ async fn follow(handle: IntegrationHandle, lamps: DeviceStore<Lamp>) -> Result<(
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The level is info, or what the environment variable `UC_LOG_LEVEL` says.
-    ucr_integration::logging::init();
+    let log = ucr_integration::logging::init();
 
     let metadata = DriverMetadata::new(
         "devices-example",
@@ -165,7 +165,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .language("de_DE", include_str!("locales/devices/de_DE.json"))
         .build()?;
     let integration = Integration::builder(metadata)
-        .setup(DeviceSetupFlow::new(LampSetup { texts }, lamps.clone()))
+        // The menu of a later setup also offers the log level, as an expert setting.
+        .setup(DeviceSetupFlow::new(LampSetup { texts }, lamps.clone()).with_log_level(log))
         .bind()
         .await?;
     info!("listening on {}", integration.local_addr());

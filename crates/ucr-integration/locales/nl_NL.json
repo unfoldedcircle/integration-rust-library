@@ -24,6 +24,12 @@
         "not_in_list": "Deze keuze staat niet in de lijst.",
         "not_stored": "De configuratie kon niet worden opgeslagen."
       },
+      "expert": {
+        "default": "Standaard ({level})",
+        "log_level": "Logniveau",
+        "note": "Voor het zoeken naar fouten. Een ander logniveau dan de standaard blijft tot het teruggezet wordt naar de standaard. Debug en trace maken de driver trager.",
+        "title": "Expertinstellingen"
+      },
       "menu": {
         "action": "Actie",
         "add": "Een nieuw apparaat toevoegen",

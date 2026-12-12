@@ -24,6 +24,12 @@
         "not_in_list": "Ce choix ne figure pas dans la liste.",
         "not_stored": "La configuration n'a pas pu être enregistrée."
       },
+      "expert": {
+        "default": "Par défaut ({level})",
+        "log_level": "Niveau de journalisation",
+        "note": "Pour rechercher les erreurs. Un niveau de journalisation autre que celui par défaut est conservé jusqu'à ce qu'il soit remis par défaut. Debug et trace ralentissent le pilote.",
+        "title": "Paramètres experts"
+      },
       "menu": {
         "action": "Action",
         "add": "Ajouter un nouvel appareil",

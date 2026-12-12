@@ -24,6 +24,12 @@
         "not_in_list": "Dette valg er ikke på listen.",
         "not_stored": "Konfigurationen kunne ikke gemmes."
       },
+      "expert": {
+        "default": "Standard ({level})",
+        "log_level": "Logniveau",
+        "note": "Til fejlfinding. Et andet logniveau end standarden bevares, indtil det sættes tilbage til standarden. Debug og trace gør driveren langsommere.",
+        "title": "Ekspertindstillinger"
+      },
       "menu": {
         "action": "Handling",
         "add": "Tilføj en ny enhed",

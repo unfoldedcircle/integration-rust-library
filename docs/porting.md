@@ -100,6 +100,7 @@ Don't carry these over from the old driver:
 | Its own JSON configuration file | `config::ConfigStore`, or `config::DeviceStore` for a list of devices |
 | A setup with a menu to add, change and remove devices, and to back them up | `setup::DeviceSetupFlow` with a `setup::DeviceSetup` |
 | Its own log setup for the systemd journal | `logging::init` |
+| A debug option in its setup | `DeviceSetupFlow::with_log_level`, or `LogHandle::override_level` in an own flow |
 | A test client that plays the Remote | `RemoteSimulator` of the crate `ucr-integration-testing` |
 
 ## Panics

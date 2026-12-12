@@ -24,6 +24,12 @@
         "not_in_list": "Die Uswahl isch nid i dr Lischte.",
         "not_stored": "D Konfiguration het nid chönne gspicheret wärde."
       },
+      "expert": {
+        "default": "Standard ({level})",
+        "log_level": "Log-Level",
+        "note": "Für d Fehlersuechi. Es anders Log-Level als dr Standard blibt, bis es uf dr Standard zrüggsetzt wird. Debug und Trace mache dr Treiber langsamer.",
+        "title": "Expertenistellige"
+      },
       "menu": {
         "action": "Aktion",
         "add": "Nöis Grät hinzuefüege",
