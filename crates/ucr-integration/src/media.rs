@@ -61,6 +61,8 @@ const MAX_LIMIT: u32 = 100;
 ///     }
 /// }
 /// ```
+///
+/// A panic in a browser is caught: the Remote gets an error response. This needs unwinding: built with `panic = "abort"`, the driver ends instead.
 pub trait MediaBrowser: Send + Sync + 'static {
     /// Returns a media item with its children: the top level of the media if the request names
     /// no item, the named item otherwise.

@@ -1,0 +1,114 @@
+# Porting a driver to ucr-integration
+
+This page is for people who move a driver from the Python or Node.js library, or from their own Rust code, to
+`ucr-integration`. Many things a driver did there are done by the library here, and some are done differently on
+purpose. Each section says what a driver did, what to do instead, and why.
+
+The types named here are documented in the crate (`cargo doc --open`); the [examples](../crates/ucr-integration/examples)
+are drivers that can be run.
+
+## Entity state: report it once
+
+**Before:** the driver sent `entity_change` itself, and sent the state again when a Remote subscribed, woke up or
+asked for it.
+
+**Now:** report a change once with `EntityHandle::update`. The library keeps the attributes of every entity and
+delivers them:
+
+- only what changed, to the Remotes that subscribed to the entity and are not in standby;
+- the current state, when a Remote subscribes to an entity;
+- what a Remote missed during standby, when it wakes up;
+- the answer to `get_entity_states`, without asking the driver.
+
+There is no handler for `subscribe_events`, standby or `get_entity_states`. An update with the value an entity has
+already is not sent ([ADR 0005](adr/0005-one-entity-registry-the-library-owns-entity-state.md)).
+
+## Remote events: ask whether the device is wanted
+
+**Before:** the driver handled `connect`, `disconnect`, `enter_standby` and `exit_standby`, and connected to its
+device or disconnected from it there.
+
+**Now:** a device that a Remote uses is *wanted*. Group the entities of a device with `IntegrationHandle::add_device`,
+then:
+
+- `DeviceHandle::wanted` tells whether an awake Remote uses one of its entities. Connect while it is wanted,
+  disconnect when it is not;
+- `Wanted::woken` tells that a Remote woke up, to refresh a connection that may have gone stale;
+- `Supervisor` does both for you, with a backoff between failed attempts.
+
+See the examples [device](../crates/ucr-integration/examples/device.rs) and
+[supervisor](../crates/ucr-integration/examples/supervisor.rs).
+
+## Device state: the driver's, not a device's
+
+**Before:** the driver set `device_state` from the connection to its device: `CONNECTING`, `CONNECTED`, `ERROR`.
+
+**Now:** the device state is that of the driver as a whole. It is `Connected` from the start, and changes only with
+`IntegrationHandle::set_device_state`. Set `Error` or `Disconnected` only when the driver cannot work at all: a Remote
+may stop talking to it. The connection of a device goes to `DeviceHandle::set_connection` instead: while a device is
+connecting or unreachable, its entities show as unavailable
+([ADR 0010](adr/0010-the-device-state-is-the-drivers-not-a-devices.md)).
+
+`Connecting` is optional. A driver that connects fast can go from `Disconnected` to `Connected` directly, and its
+entities then don't show as unavailable each time a Remote wakes up. `Supervisor` always reports `Connecting`. An
+entity can still report `Unavailable` as its own state, while its device is connected.
+
+## Media position: report jumps, not seconds
+
+**Before:** the driver sent the media position every second, or counted on and filtered what it sent.
+
+**Now:** report the position when it jumps: when playback starts, stops or seeks, and when the track changes. The
+Remote counts on while the state is playing, and so does the library: a Remote that asks later, or wakes up, gets the
+position of that moment. There is no need to read back what was reported.
+
+## Long commands: answer, then keep sending
+
+**Before:** a command handler sent a long sequence or many repetitions, and answered when it was done.
+
+**Now:** the commands of a device run one at a time, in order, and each has a deadline of 10 seconds by default
+(`IntegrationBuilder::command_timeout`). A command that takes longer holds up the next one, and is answered as
+timed out. Start the sending in a task of its own, answer `Ok` at once, and let the next command stop it. The example
+[long_command](../crates/ucr-integration/examples/long_command.rs) shows how.
+
+## Images: a URL the Remote can fetch
+
+**Before:** the driver served images on its WebSocket port, with a plain HTTP request.
+
+**Now:** the library serves only WebSocket on its port. Give `MediaPlayerUpdate::image_url` a URL of the device, or a
+data URI with a base64 image for a small one. A driver that needs to serve images opens its own listener: the
+Integration API asks for ports above 10000 for a second server socket, and a listener on port 0 gets a free one.
+
+## Strict input, with a reason
+
+**Before:** the driver took what came, and guessed.
+
+**Now:** the library checks the messages of a Remote before they reach the driver. A command with a parameter of the
+wrong type or out of its range is answered with an error, and the handler is not called. A whole number sent as a
+float, such as `5.0`, is taken. The library is tolerant where a newer Remote may send more: fields and values it does
+not know are ignored.
+
+An environment variable with an invalid value, such as `UC_INTEGRATION_HTTP_PORT=abc`, stops the driver at start with
+`Error::InvalidEnvironment` rather than run with a port nobody chose.
+
+## What the library brings
+
+Don't carry these over from the old driver:
+
+| The old driver had | Use instead |
+|---|---|
+| Its own mDNS daemon, to find devices | `IntegrationHandle::discovery` ([ADR 0008](adr/0008-discovery-and-advertisement-go-through-providers.md)) |
+| Its own JSON configuration file | `config::ConfigStore`, or `config::DeviceStore` for a list of devices |
+| A setup with a menu to add, change and remove devices | `setup::DeviceSetupFlow` with a `setup::DeviceSetup` |
+| Its own log setup for the systemd journal | `logging::init` |
+| A test client that plays the Remote | `RemoteSimulator` of the crate `ucr-integration-testing` |
+
+## Panics
+
+A panic in a command handler, a setup flow, a voice handler or a media browser is caught: the Remote gets an error,
+and the driver goes on. This needs unwinding: with `panic = "abort"` in the driver's profile, a panic ends the
+driver.
+
+## Driver version
+
+`driver_version` sends the English name of the driver as `name`, and the version of the Integration API the library
+implements as `api` (`INTEGRATION_API_VERSION`). That is not the version of the `uc_api` crate.

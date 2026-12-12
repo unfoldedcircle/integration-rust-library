@@ -89,6 +89,9 @@ impl<T> Candidate<T> {
 ///     }
 /// }
 /// ```
+///
+/// A panic in a method is caught as one of a [`SetupFlow`](super::SetupFlow): the setup ends with
+/// an error the user sees. This needs unwinding: built with `panic = "abort"`, the driver ends instead.
 pub trait DeviceSetup: Send + Sync + 'static {
     /// A configured device, as the driver stores it.
     type Device: DeviceConfig;

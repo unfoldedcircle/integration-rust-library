@@ -64,6 +64,8 @@ async fn main() -> Result<(), Error> {
 
 See [crates/ucr-integration/examples](crates/ucr-integration/examples) for drivers that can be run.
 
+Porting a driver from the Python or Node.js library? Read [docs/porting.md](docs/porting.md) first.
+
 ## Development
 
 Non-trivial work is planned as an [OpenSpec](https://openspec.dev) change before it is implemented, and architecture

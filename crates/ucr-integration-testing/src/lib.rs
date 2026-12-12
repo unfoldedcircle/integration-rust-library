@@ -24,6 +24,35 @@
 //! # Ok(())
 //! # }
 //! ```
+//!
+//! # Timeouts
+//!
+//! A test of a timeout, such as the time a Remote has to authenticate, skips the wait with
+//! Tokio's paused clock. Pause it only around the wait: a paused clock jumps ahead whenever all
+//! tasks wait, which would also end the handshake and the waits of the simulator. The driver's
+//! own timers jump with it, so pausing only the simulator's clock would not help either.
+//!
+//! ```no_run
+//! use std::time::Duration;
+//!
+//! # async fn example(addr: std::net::SocketAddr) -> Result<(), ucr_integration_testing::SimulatorError> {
+//! // The driver wants a token, and the test does not send it.
+//! let mut remote = ucr_integration_testing::RemoteSimulator::builder(addr)
+//!     .manual_authentication()
+//!     .connect()
+//!     .await?;
+//!
+//! // Let the 10 seconds a Remote has to authenticate pass.
+//! tokio::time::pause();
+//! tokio::time::advance(Duration::from_secs(11)).await;
+//! tokio::time::resume();
+//!
+//! assert_eq!(remote.expect_close().await?, Some(1008));
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! The test needs the feature `test-util` of `tokio`.
 
 use std::collections::VecDeque;
 use std::fmt;
