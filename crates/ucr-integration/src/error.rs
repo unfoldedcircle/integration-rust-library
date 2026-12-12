@@ -23,6 +23,10 @@ pub enum Error {
         /// Its value.
         value: String,
     },
+    /// A setting of the [`IntegrationBuilder`](crate::IntegrationBuilder) cannot be used. The
+    /// text names the problem.
+    #[error("invalid setting: {0}")]
+    InvalidSetting(String),
     /// The driver metadata is incomplete or not valid JSON. The text names the problem.
     #[error("invalid driver metadata: {0}")]
     InvalidMetadata(String),

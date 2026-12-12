@@ -29,6 +29,8 @@ use crate::{DeviceState, DriverMetadata, Error, MessageTracing};
 const DEFAULT_PORT: u16 = 9090;
 /// How long a setup may take, unless the driver or the environment says otherwise.
 const DEFAULT_SETUP_TIMEOUT: Duration = Duration::from_secs(300);
+/// The longest heartbeat interval or timeout: far beyond any use, and safe to add to an instant.
+const MAX_DURATION: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// A driver: the WebSocket server that Remotes connect to.
 ///
@@ -307,7 +309,8 @@ impl IntegrationBuilder {
     /// from it the connection is closed. The defaults are 20 and 40 seconds.
     ///
     /// `timeout` should be at least twice the `interval`, so that one lost pong does not close
-    /// the connection.
+    /// the connection. [`bind`](Self::bind) rejects an interval of zero, a timeout shorter
+    /// than the interval, and either longer than a day.
     #[must_use]
     pub fn heartbeat(mut self, interval: Duration, timeout: Duration) -> Self {
         self.config.ping_interval = interval;
@@ -317,6 +320,7 @@ impl IntegrationBuilder {
 
     /// Sets the size of the largest message a Remote may send, in bytes. A connection that
     /// sends a larger one is closed. The default is 256 KiB.
+    /// It must be more than 0.
     #[must_use]
     pub fn max_message_size(mut self, bytes: usize) -> Self {
         self.config.max_message_size = bytes;
@@ -393,7 +397,7 @@ impl IntegrationBuilder {
 
     /// Sets how long a [`CommandHandler`] may take for one command. A command that takes
     /// longer is answered as timed out and its handler call is dropped. The default is 10
-    /// seconds.
+    /// seconds. It must be more than 0.
     #[must_use]
     pub fn command_timeout(mut self, timeout: Duration) -> Self {
         self.command_timeout = timeout;
@@ -418,7 +422,8 @@ impl IntegrationBuilder {
     /// # Errors
     ///
     /// [`Error::Bind`] if an address cannot be listened on, [`Error::InvalidEnvironment`] if
-    /// one of the variables has a value that cannot be used.
+    /// one of the variables has a value that cannot be used, [`Error::InvalidSetting`] if a
+    /// setting cannot be used, such as a heartbeat interval of zero.
     pub async fn bind(self) -> Result<Integration, Error> {
         let environment = Environment::of_process()?;
         self.bind_in(environment).await
@@ -444,7 +449,30 @@ impl IntegrationBuilder {
         Some(timeout.unwrap_or(DEFAULT_SETUP_TIMEOUT)).filter(|timeout| !timeout.is_zero())
     }
 
+    /// Rejects settings that would fail later, in every connection.
+    fn check_settings(&self) -> Result<(), Error> {
+        self.metadata.check()?;
+        let config = &self.config;
+        let invalid = |problem: &str| Err(Error::InvalidSetting(problem.to_owned()));
+        if config.ping_interval.is_zero() || config.ping_interval > MAX_DURATION {
+            return invalid("the heartbeat interval must be more than 0 and at most a day");
+        }
+        if config.idle_timeout < config.ping_interval || config.idle_timeout > MAX_DURATION {
+            return invalid(
+                "the heartbeat timeout must be at least the interval and at most a day",
+            );
+        }
+        if config.max_message_size == 0 {
+            return invalid("the largest message size must be more than 0");
+        }
+        if self.command_timeout.is_zero() {
+            return invalid("the command timeout must be more than 0");
+        }
+        Ok(())
+    }
+
     async fn bind_in(mut self, environment: Environment) -> Result<Integration, Error> {
+        self.check_settings()?;
         let (addr, tracing, mdns) = self.resolve(&environment);
         self.config.tracing = tracing;
         let setup_timeout = self.resolve_setup_timeout(&environment);
@@ -795,6 +823,22 @@ mod tests {
             .with_port(9321);
         let (address, ..) = Integration::builder(metadata).resolve(&Environment::default());
         assert_eq!(address, addr("0.0.0.0:9321"));
+    }
+
+    #[test]
+    fn settings_that_would_fail_later_are_rejected() {
+        let check = |builder: IntegrationBuilder| match builder.check_settings() {
+            Err(Error::InvalidSetting(problem)) => problem,
+            other => panic!("not rejected: {other:?}"),
+        };
+        let second = Duration::from_secs(1);
+        assert!(check(builder().heartbeat(Duration::ZERO, second)).contains("interval"));
+        assert!(check(builder().heartbeat(Duration::MAX, Duration::MAX)).contains("interval"));
+        assert!(check(builder().heartbeat(second * 2, second)).contains("timeout"));
+        assert!(check(builder().max_message_size(0)).contains("message size"));
+        assert!(check(builder().command_timeout(Duration::ZERO)).contains("command timeout"));
+        assert!(builder().heartbeat(second, second).check_settings().is_ok());
+        assert!(builder().check_settings().is_ok());
     }
 
     #[test]
