@@ -308,3 +308,63 @@ async fn user_data_without_a_question_is_rejected() {
     let response = answer(&mut remote, json!({ "confirm": true })).await;
     assert_eq!(response["code"], 400);
 }
+
+/// What the flows of a driver did, in order.
+type Log = Arc<Mutex<Vec<String>>>;
+
+/// A flow that shows a page and, when its setup is aborted, takes a while to let go of the
+/// device before it returns.
+async fn lingering_flow(mut ctx: SetupContext, log: Log) -> Result<(), SetupError> {
+    let address = ctx.values().text("address")?.to_owned();
+    log.lock().unwrap().push(format!("start {address}"));
+    let asked = ctx.ask(pin_form()).await;
+    if asked.is_err() {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    log.lock().unwrap().push(format!("end {address}"));
+    asked.map(|_| ())
+}
+
+#[tokio::test]
+async fn a_setup_started_over_waits_for_the_old_flow() {
+    let log = Log::default();
+    let for_flow = log.clone();
+    let driver =
+        Driver::start_with(|b| b.setup(move |ctx| lingering_flow(ctx, for_flow.clone()))).await;
+    let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+    start(&mut remote, "first").await;
+    assert_eq!(setup_event(&mut remote).await["state"], "WAIT_USER_ACTION");
+
+    // Starting over aborts the first setup, whose flow needs a moment to return.
+    start(&mut remote, "second").await;
+    assert_eq!(setup_event(&mut remote).await["state"], "WAIT_USER_ACTION");
+    assert_eq!(
+        *log.lock().unwrap(),
+        ["start first", "end first", "start second"]
+    );
+}
+
+#[tokio::test]
+async fn a_setup_ends_after_the_timeout() {
+    let log = Log::default();
+    let for_flow = log.clone();
+    let driver = Driver::start_with(|b| {
+        b.setup(move |ctx| lingering_flow(ctx, for_flow.clone()))
+            .setup_timeout(Duration::from_millis(200))
+    })
+    .await;
+    let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+    start(&mut remote, "10.0.0.5").await;
+    assert_eq!(setup_event(&mut remote).await["state"], "WAIT_USER_ACTION");
+
+    assert_eq!(
+        setup_event(&mut remote).await,
+        json!({ "event_type": "STOP", "state": "ERROR", "error": "TIMEOUT" })
+    );
+    // The flow was ended as on an abort, and its result is not sent.
+    remote
+        .expect_silence(Duration::from_millis(500))
+        .await
+        .unwrap();
+    assert_eq!(*log.lock().unwrap(), ["start 10.0.0.5", "end 10.0.0.5"]);
+}

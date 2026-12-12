@@ -51,7 +51,7 @@ const ABORT_GRACE: Duration = Duration::from_secs(5);
 /// # struct Hub;
 /// # impl Hub {
 /// #     async fn connect(_: &str) -> Result<Hub, std::io::Error> { Ok(Hub) }
-/// #     async fn pair(&self, _: u16) -> bool { true }
+/// #     async fn pair(&self, _: &str) -> bool { true }
 /// # }
 /// async fn setup(mut ctx: SetupContext) -> Result<(), SetupError> {
 ///     // The values of the first page, which the Remote shows from the driver metadata.
@@ -60,10 +60,11 @@ const ABORT_GRACE: Duration = Duration::from_secs(5);
 ///         .await
 ///         .map_err(|e| SetupError::connection_refused(e.to_string()))?;
 ///
-///     // Ask until the PIN is right.
-///     let form = Form::new("Pairing").field(Field::number("pin", "PIN shown on the hub", 0));
+///     // Ask until the PIN is right. A text field keeps a leading zero.
+///     let pin = Field::text("pin", "PIN shown on the hub").pattern("^[0-9]{4}$");
+///     let form = Form::new("Pairing").field(pin);
 ///     let mut input = ctx.ask(form.clone()).await?;
-///     while !hub.pair(input.parse("pin")?).await {
+///     while !hub.pair(input.text("pin")?).await {
 ///         input = ctx.ask_again(form.clone(), "Wrong PIN").await?;
 ///     }
 ///
@@ -77,14 +78,17 @@ const ABORT_GRACE: Duration = Duration::from_secs(5);
 ///
 /// # When a setup is aborted
 ///
-/// The user can abort a setup at any time, and the Remote ends one that takes too long. The
-/// flow sees it as a [`SetupError`] of the kind
+/// The user can abort a setup at any time, and the library ends one that takes longer than the
+/// setup timeout, 5 minutes by default (see
+/// [`IntegrationBuilder::setup_timeout`](crate::IntegrationBuilder::setup_timeout)). The flow
+/// sees it as a [`SetupError`] of the kind
 /// [`Aborted`](SetupErrorKind::Aborted) from the question it is waiting on, or from its next
 /// one. Return it, as `?` does, after releasing what the setup holds, such as a pairing mode of
 /// the device. A flow that has not returned 5 seconds after the abort is dropped: its local
 /// variables are dropped, the code after its current `await` does not run.
 ///
-/// Only one setup runs at a time. Do not block the thread in a flow.
+/// Only one flow runs at a time: when a setup is started while an aborted flow has not
+/// returned yet, the new flow starts after it. Do not block the thread in a flow.
 pub trait SetupFlow: Send + Sync + 'static {
     /// Runs a setup from its start to its result.
     fn run(&self, ctx: SetupContext) -> impl Future<Output = Result<(), SetupError>> + Send;
@@ -281,6 +285,7 @@ pub(crate) fn spawn(
     request: SetupRequest,
     engine: mpsc::Sender<Command>,
     discovery: Discovery,
+    timeout: Option<Duration>,
 ) -> FlowLink {
     // The core accepts an answer only while a page is shown, so one place is enough.
     let (replies, replies_rx) = mpsc::channel(1);
@@ -293,7 +298,7 @@ pub(crate) fn spawn(
         replies: replies_rx,
         aborted: aborted.clone(),
     };
-    tokio::spawn(run(flow.clone(), ctx, engine, aborted.clone()));
+    tokio::spawn(run(flow.clone(), ctx, engine, aborted.clone(), timeout));
     FlowLink {
         setup,
         replies,
@@ -306,6 +311,7 @@ async fn run(
     ctx: SetupContext,
     engine: mpsc::Sender<Command>,
     aborted: CancellationToken,
+    timeout: Option<Duration>,
 ) {
     let setup = ctx.setup;
     // The flow is driver code: a panic must not go unanswered. Unwind safety: nothing of the
@@ -320,6 +326,15 @@ async fn run(
         tokio::time::sleep(ABORT_GRACE).await;
     };
     tokio::pin!(grace);
+    // Reported once; the engine then aborts the setup, which ends the flow as above.
+    let mut timed_out = false;
+    let expiry = async {
+        match timeout {
+            Some(timeout) => tokio::time::sleep(timeout).await,
+            None => std::future::pending().await,
+        }
+    };
+    tokio::pin!(expiry);
 
     let result = loop {
         tokio::select! {
@@ -333,6 +348,12 @@ async fn run(
                 }
             },
             () = &mut grace => break Err(SetupError::aborted()),
+            () = &mut expiry, if !timed_out => {
+                timed_out = true;
+                if engine.send(Command::Input(Input::SetupTimedOut { setup })).await.is_err() {
+                    return;
+                }
+            }
             _ = progress.tick() => {
                 let progress = Command::Input(Input::SetupProgress { setup });
                 if engine.send(progress).await.is_err() {
@@ -382,6 +403,10 @@ mod tests {
 
     impl Fixture {
         fn start() -> Self {
+            Self::start_with(None)
+        }
+
+        fn start_with(timeout: Option<Duration>) -> Self {
             let (engine_tx, engine) = mpsc::channel(8);
             let request = SetupRequest {
                 reconfigure: true,
@@ -394,6 +419,7 @@ mod tests {
                 request,
                 engine_tx,
                 Discovery::new(Vec::new()),
+                timeout,
             );
             Self { link, engine }
         }
@@ -514,6 +540,36 @@ mod tests {
             ));
         }
         assert_eq!(flow.page().await, ("confirmation", false));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_timeout_is_reported_once() {
+        let timeout = Duration::from_secs(300);
+        let mut flow = Fixture::start_with(Some(timeout));
+        let started = Instant::now();
+        assert_eq!(flow.page().await, ("form", false));
+        // Progress is reported in between; the engine sends it only while no page is shown.
+        loop {
+            match flow.input().await {
+                Input::SetupProgress { setup: 3 } => {}
+                Input::SetupTimedOut { setup: 3 } => break,
+                other => panic!("not the timeout: {other:?}"),
+            }
+        }
+        assert_eq!(started.elapsed(), timeout);
+
+        // The engine aborts the setup; the flow ends, and the timeout is not reported again.
+        let Fixture { link, mut engine } = flow;
+        link.aborted.cancel();
+        drop(link.replies);
+        loop {
+            match engine.recv().await {
+                Some(Command::Input(Input::SetupProgress { setup: 3 })) => {}
+                Some(Command::Input(Input::SetupFinished { setup: 3, .. })) => break,
+                Some(Command::Input(other)) => panic!("not the end of the flow: {other:?}"),
+                _ => panic!("the flow ends"),
+            }
+        }
     }
 
     #[tokio::test(start_paused = true)]

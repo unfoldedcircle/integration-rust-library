@@ -27,6 +27,8 @@ use crate::{DeviceState, DriverMetadata, Error, MessageTracing};
 
 /// The port a driver listens on if neither an address nor the metadata names one.
 const DEFAULT_PORT: u16 = 9090;
+/// How long a setup may take, unless the driver or the environment says otherwise.
+const DEFAULT_SETUP_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// A driver: the WebSocket server that Remotes connect to.
 ///
@@ -91,6 +93,7 @@ impl Integration {
             mdns: None,
             discovery: None,
             setup: None,
+            setup_timeout: None,
             command_timeout: Duration::from_secs(10),
             config: Config {
                 token: None,
@@ -238,6 +241,7 @@ pub struct IntegrationBuilder {
     // `None`: the providers of the library.
     discovery: Option<Arc<dyn MdnsProvider>>,
     setup: Option<ErasedFlow>,
+    setup_timeout: Option<Duration>,
     command_timeout: Duration,
     config: Config,
 }
@@ -378,6 +382,15 @@ impl IntegrationBuilder {
         self
     }
 
+    /// Sets how long a setup may take. A setup that takes longer ends with the error
+    /// `TIMEOUT` at the Remote, and its flow is ended as on an abort. Zero means no limit. The
+    /// default is 5 minutes, or the environment variable `UC_SETUP_TIMEOUT` in seconds.
+    #[must_use]
+    pub fn setup_timeout(mut self, timeout: Duration) -> Self {
+        self.setup_timeout = Some(timeout);
+        self
+    }
+
     /// Sets how long a [`CommandHandler`] may take for one command. A command that takes
     /// longer is answered as timed out and its handler call is dropped. The default is 10
     /// seconds.
@@ -400,6 +413,7 @@ impl IntegrationBuilder {
     /// | `UC_API_MSG_TRACING` | message tracing: `in`, `out` or `all` |
     /// | `UC_DISABLE_MDNS_PUBLISH` | `true`: no mDNS advertisement |
     /// | `UC_MDNS_LOCAL_HOSTNAME` | the host name of the mDNS advertisement |
+    /// | `UC_SETUP_TIMEOUT` | how long a setup may take, in seconds; `0` for no limit |
     ///
     /// # Errors
     ///
@@ -423,9 +437,17 @@ impl IntegrationBuilder {
         (addr, tracing, mdns)
     }
 
+    /// The setup timeout, `None` for no limit: from the code, or else the environment, or else
+    /// the default.
+    fn resolve_setup_timeout(&self, environment: &Environment) -> Option<Duration> {
+        let timeout = self.setup_timeout.or(environment.setup_timeout);
+        Some(timeout.unwrap_or(DEFAULT_SETUP_TIMEOUT)).filter(|timeout| !timeout.is_zero())
+    }
+
     async fn bind_in(mut self, environment: Environment) -> Result<Integration, Error> {
         let (addr, tracing, mdns) = self.resolve(&environment);
         self.config.tracing = tracing;
+        let setup_timeout = self.resolve_setup_timeout(&environment);
         let mut listeners = Vec::with_capacity(2);
         #[cfg(feature = "tls")]
         let tls_local_addr = match self.tls {
@@ -467,7 +489,7 @@ impl IntegrationBuilder {
             core,
             commands_rx,
             commands.downgrade(),
-            self.setup,
+            self.setup.map(|flow| (flow, setup_timeout)),
             discovery.clone(),
             self.command_timeout,
             stop.clone(),
@@ -759,6 +781,26 @@ mod tests {
     }
 
     #[test]
+    fn the_setup_timeout_comes_from_code_environment_or_default() {
+        let env = |seconds| Environment {
+            setup_timeout: Some(Duration::from_secs(seconds)),
+            ..Environment::default()
+        };
+        let timeout =
+            |builder: IntegrationBuilder, environment| builder.resolve_setup_timeout(&environment);
+        assert_eq!(
+            timeout(builder(), Environment::default()),
+            Some(DEFAULT_SETUP_TIMEOUT)
+        );
+        assert_eq!(timeout(builder(), env(600)), Some(Duration::from_secs(600)));
+        assert_eq!(timeout(builder(), env(0)), None);
+        let in_code = || builder().setup_timeout(Duration::from_secs(60));
+        assert_eq!(timeout(in_code(), env(600)), Some(Duration::from_secs(60)));
+        let none_in_code = builder().setup_timeout(Duration::ZERO);
+        assert_eq!(timeout(none_in_code, env(600)), None);
+    }
+
+    #[test]
     fn the_environment_applies_to_what_is_not_set_in_code() {
         let environment = Environment {
             address: Some([127, 0, 0, 1].into()),
@@ -766,6 +808,7 @@ mod tests {
             tracing: Some(MessageTracing::All),
             mdns_disabled: true,
             mdns_hostname: None,
+            setup_timeout: None,
         };
         let (address, tracing, mdns) = builder().resolve(&environment);
         assert_eq!(address, addr("127.0.0.1:9500"));

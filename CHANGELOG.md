@@ -112,6 +112,8 @@ _Changes in the next release_
 - Feature `journald` (not a default feature): `logging::init` sends records to the systemd journal over its socket
   when the output of the process is connected to the journal and the journal can be reached. Records keep their
   fields and a message of several lines stays one entry. Otherwise the output is as without the feature.
+- A setup ends after a timeout, 5 minutes by default, with the error `TIMEOUT` at the Remote; the flow is ended as on
+  an abort. `IntegrationBuilder::setup_timeout` or `UC_SETUP_TIMEOUT` (seconds, `0` for none) sets it.
 - `ucr-integration-testing`: `RemoteSimulator`, a simulated Remote for testing a driver without a device.
   `RemoteSimulatorBuilder::api_version` sets the API version it reports.
   `voice_begin`, `voice_data` and `voice_end` send the binary frames of a voice command.
@@ -120,5 +122,9 @@ _Changes in the next release_
 
 - The minimum supported Rust version is 1.92 (was 1.88), which the message formatter of the new translation
   catalogs needs.
+- A setup flow starts only after the flow of the setup before it has returned. A setup started over while an aborted
+  flow still ran could run two flows at once.
+- Message tracing replaces the values of text, text area and password fields of a setup page, as it does for the
+  values the user sends back.
 
 ---

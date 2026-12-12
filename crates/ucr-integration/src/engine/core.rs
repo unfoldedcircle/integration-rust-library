@@ -87,6 +87,8 @@ pub(crate) enum Input {
     },
     /// The setup flow is still working.
     SetupProgress { setup: u64 },
+    /// The setup took longer than the setup timeout.
+    SetupTimedOut { setup: u64 },
     /// The setup flow returned.
     SetupFinished {
         setup: u64,
@@ -365,6 +367,8 @@ struct Setup {
     conn: ConnId,
     /// The kind of page the user is looking at, if any.
     waiting: Option<Waiting>,
+    /// The request, until the flow of the setup before has ended and this one's flow starts.
+    pending: Option<SetupRequest>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -381,6 +385,9 @@ pub(crate) struct Core {
     has_setup_flow: bool,
     setup: Option<Setup>,
     last_setup_id: u64,
+    /// The setup whose flow runs: started and not reported as finished. It can be a setup
+    /// that was aborted, whose flow has not returned yet.
+    flow_running: Option<u64>,
     device_state: DeviceState,
     // All ordered, so that effects come in a defined order.
     sessions: BTreeMap<ConnId, Session>,
@@ -401,6 +408,7 @@ impl Core {
             has_setup_flow: false,
             setup: None,
             last_setup_id: 0,
+            flow_running: None,
             // A driver that runs can be talked to. Only the driver changes it.
             device_state: DeviceState::Connected,
             sessions: BTreeMap::new(),
@@ -629,6 +637,17 @@ impl Core {
                 }
                 return effects;
             }
+            Input::SetupTimedOut { setup } => {
+                if let Some(current) = self.setup.take_if(|current| current.id == setup) {
+                    let conn = current.conn;
+                    info!(conn, "setup timed out");
+                    let error = Some((IntegrationSetupError::Timeout, None));
+                    let message = outgoing::setup_stop(error);
+                    effects.push(Effect::Send { conn, message });
+                    effects.push(Effect::AbortSetup { setup });
+                }
+                return effects;
+            }
             Input::SetupFinished { setup, result } => {
                 self.setup_finished(setup, result, &mut effects);
             }
@@ -692,7 +711,26 @@ impl Core {
     fn abort_setup_of(&mut self, conn: ConnId, effects: &mut Vec<Effect>) {
         if let Some(setup) = self.setup.take_if(|setup| setup.conn == conn) {
             info!(conn, "setup aborted");
-            effects.push(Effect::AbortSetup { setup: setup.id });
+            // A setup still waiting for the flow before it has no flow to end.
+            if setup.pending.is_none() {
+                effects.push(Effect::AbortSetup { setup: setup.id });
+            }
+        }
+    }
+
+    /// Starts the flow of the current setup, if it waits and no other flow runs.
+    fn start_pending_flow(&mut self, effects: &mut Vec<Effect>) {
+        if self.flow_running.is_some() {
+            return;
+        }
+        if let Some(current) = &mut self.setup
+            && let Some(request) = current.pending.take()
+        {
+            self.flow_running = Some(current.id);
+            effects.push(Effect::StartSetup {
+                setup: current.id,
+                request,
+            });
         }
     }
 
@@ -732,6 +770,7 @@ impl Core {
                 id: setup,
                 conn,
                 waiting: None,
+                pending: None,
             });
             let language = self
                 .sessions
@@ -745,7 +784,11 @@ impl Core {
             info!(conn, reconfigure = request.reconfigure, "setup started");
             send(effects, outgoing::ok(id));
             send(effects, outgoing::setup_progress());
-            effects.push(Effect::StartSetup { setup, request });
+            // The flow starts when the one before has ended: an aborted flow can still run.
+            if let Some(current) = &mut self.setup {
+                current.pending = Some(request);
+            }
+            self.start_pending_flow(effects);
         } else {
             // `set_driver_user_data`: accepted while the Remote's setup shows a page of the
             // kind the data is for.
@@ -821,8 +864,12 @@ impl Core {
         result: Result<(), SetupError>,
         effects: &mut Vec<Effect>,
     ) {
+        if self.flow_running == Some(setup) {
+            self.flow_running = None;
+        }
         let Some(current) = self.setup.take_if(|current| current.id == setup) else {
-            return;
+            // An aborted flow has ended: the setup after it can start.
+            return self.start_pending_flow(effects);
         };
         let conn = current.conn;
         let modern = self.api_at_least(conn, 0, 19);
@@ -3194,14 +3241,19 @@ mod tests {
                 "{abort}"
             );
             if abort == "restart" {
-                assert_eq!(summary(&effects)[1], ok(1, 11));
-                assert_eq!(summary(&effects)[3]["start_setup"], setup + 1);
+                // Answered at once; the new flow waits for the old one to end.
+                assert_eq!(summary(&effects)[1..], [ok(1, 11), setup_event(1)]);
             } else {
                 assert_eq!(effects.len(), 1);
             }
             // The flow that was aborted is not heard anymore.
-            assert!(finish(&mut core, setup, Err(SetupError::aborted())).is_empty());
             assert!(show(&mut core, setup, form(), None).is_empty());
+            let effects = finish(&mut core, setup, Err(SetupError::aborted()));
+            if abort == "restart" {
+                assert_eq!(summary(&effects)[0]["start_setup"], setup + 1);
+            } else {
+                assert!(effects.is_empty());
+            }
         }
 
         // An abort without a setup, or by another Remote, does nothing.
@@ -3210,6 +3262,56 @@ mod tests {
         let setup = start_setup(&mut core);
         assert!(core.handle(event(2, "abort_driver_setup")).is_empty());
         assert_eq!(finish(&mut core, setup, Ok(())).len(), 1);
+    }
+
+    #[test]
+    fn a_new_flow_waits_for_the_aborted_one() {
+        let mut core = core_with_flow(Some("0.20.0"));
+        let first = start_setup(&mut core);
+        core.handle(event(1, "abort_driver_setup"));
+
+        // Another Remote starts a setup while the aborted flow still runs.
+        let start = |core: &mut Core, conn, req_id| {
+            let data = Some(json!({ "setup_data": {} }));
+            core.handle(request(conn, req_id, "setup_driver", data))
+        };
+        let effects = start(&mut core, 2, 10);
+        assert_eq!(summary(&effects), [ok(2, 10), setup_event(2)]);
+        // Nothing to answer yet, and no flow to abort when it is aborted itself.
+        let effects = user_data(&mut core, 2, json!({ "input_values": {} }));
+        assert_eq!(summary(&effects)[0]["code"], 400);
+        assert!(core.handle(event(2, "abort_driver_setup")).is_empty());
+
+        // Started over, it waits again; the old flow's end starts it.
+        start(&mut core, 2, 11);
+        let effects = finish(&mut core, first, Err(SetupError::aborted()));
+        let second = first + 2;
+        assert_eq!(summary(&effects)[0]["start_setup"], second);
+        // From now on it is the running setup.
+        assert_eq!(summary(&show(&mut core, second, form(), None)).len(), 1);
+        assert_eq!(finish(&mut core, second, Ok(())).len(), 1);
+        // The next setup starts at once.
+        start_setup(&mut core);
+    }
+
+    #[test]
+    fn a_setup_times_out() {
+        let mut core = core_with_flow(Some("0.20.0"));
+        let setup = start_setup(&mut core);
+        show(&mut core, setup, form(), None);
+
+        let effects = core.handle(Input::SetupTimedOut { setup });
+        assert_eq!(
+            summary(&effects),
+            [setup_event(1), json!({ "abort_setup": setup })]
+        );
+        assert_eq!(
+            data(&effects[0]),
+            json!({ "event_type": "STOP", "state": "ERROR", "error": "TIMEOUT" })
+        );
+        // The flow's result after the timeout is not sent, and a second timeout does nothing.
+        assert!(core.handle(Input::SetupTimedOut { setup }).is_empty());
+        assert!(finish(&mut core, setup, Err(SetupError::aborted())).is_empty());
     }
 
     #[test]

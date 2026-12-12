@@ -1,6 +1,7 @@
 //! The settings a driver takes from environment variables.
 
 use std::net::IpAddr;
+use std::time::Duration;
 
 use crate::{Error, MessageTracing};
 
@@ -14,6 +15,8 @@ const MSG_TRACING: &str = "UC_API_MSG_TRACING";
 const DISABLE_MDNS: &str = "UC_DISABLE_MDNS_PUBLISH";
 /// The host name to advertise with mDNS.
 const MDNS_HOSTNAME: &str = "UC_MDNS_LOCAL_HOSTNAME";
+/// How long a setup may take, in seconds. `0`: no limit.
+const SETUP_TIMEOUT: &str = "UC_SETUP_TIMEOUT";
 
 /// What the environment says. `None`: it says nothing.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -25,6 +28,8 @@ pub(crate) struct Environment {
     // Read where the driver is advertised.
     #[cfg_attr(not(feature = "mdns"), allow(dead_code))]
     pub(crate) mdns_hostname: Option<String>,
+    /// Zero: no limit.
+    pub(crate) setup_timeout: Option<Duration>,
 }
 
 impl Environment {
@@ -53,12 +58,19 @@ impl Environment {
             _ => MessageTracing::Off,
         });
         let mdns_disabled = var(DISABLE_MDNS).is_some_and(|v| v == "true" || v == "1");
+        let setup_timeout = var(SETUP_TIMEOUT)
+            .map(|value| match value.parse() {
+                Ok(seconds) => Ok(Duration::from_secs(seconds)),
+                Err(_) => Err(invalid(SETUP_TIMEOUT, value)),
+            })
+            .transpose()?;
         Ok(Self {
             address,
             port,
             tracing,
             mdns_disabled,
             mdns_hostname: var(MDNS_HOSTNAME),
+            setup_timeout,
         })
     }
 }
@@ -83,6 +95,7 @@ mod tests {
             (INTERFACE, ""),
             (MSG_TRACING, ""),
             (MDNS_HOSTNAME, ""),
+            (SETUP_TIMEOUT, ""),
         ];
         assert_eq!(read(&empty).unwrap(), Environment::default());
     }
@@ -97,7 +110,14 @@ mod tests {
             Some("::1".parse().unwrap())
         );
 
-        for (name, value) in [(PORT, "abc"), (PORT, "70000"), (INTERFACE, "wlan0")] {
+        let invalid = [
+            (PORT, "abc"),
+            (PORT, "70000"),
+            (INTERFACE, "wlan0"),
+            (SETUP_TIMEOUT, "5m"),
+            (SETUP_TIMEOUT, "-1"),
+        ];
+        for (name, value) in invalid {
             let error = read(&[(name, value)]).unwrap_err();
             assert!(
                 matches!(&error, Error::InvalidEnvironment { name: n, value: v } if *n == name && v == value),
@@ -123,5 +143,12 @@ mod tests {
         assert!(!disabled("false") && !disabled("0") && !disabled("yes"));
         let env = read(&[(MDNS_HOSTNAME, "remote.local.")]).unwrap();
         assert_eq!(env.mdns_hostname.as_deref(), Some("remote.local."));
+    }
+
+    #[test]
+    fn setup_timeout() {
+        let timeout = |value| read(&[(SETUP_TIMEOUT, value)]).unwrap().setup_timeout;
+        assert_eq!(timeout("600"), Some(Duration::from_secs(600)));
+        assert_eq!(timeout("0"), Some(Duration::ZERO));
     }
 }
