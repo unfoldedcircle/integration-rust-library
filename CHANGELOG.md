@@ -11,6 +11,8 @@ _Changes in the next release_
 
 ### Added
 
+- `RemoteSimulator::expect` is public, to wait for any message a test describes, and `expect_response` waits for the
+  response to a request sent with `send_request`.
 - `Entity<Sensor>::with_custom_label` sets the label of the value in a sensor widget.
 - `VoiceSession::aborted()` waits until the session is aborted, as `SetupContext::aborted()` does for a setup.
 - Media player: setters for the image in three sizes, the play media actions, the search media classes and the stable
