@@ -40,6 +40,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::remote::{MAX_MILLIS, MAX_REPEAT};
+
 /// A command of the remote entity, sent by a physical button or an item of a page.
 ///
 /// A text converts into the simple command of that name, so `"MENU"` can be given wherever a
@@ -93,28 +95,31 @@ impl UiCommand {
     pub fn send_sequence<S: Into<String>>(commands: impl IntoIterator<Item = S>) -> Self {
         let commands: Vec<String> = commands.into_iter().map(Into::into).collect();
         let mut send = Self::new("remote.send_cmd_sequence");
-        // A text with commas is the form the Remote stores a sequence in.
+        // A text with commas is the form the Remote stores a sequence in. It sends the command
+        // with the sequence as an array, which the command parser takes.
         send.params
             .insert("sequence".into(), commands.join(",").into());
         send
     }
 
-    /// Sets how many times a command is sent. For [`send`](Self::send) and
-    /// [`send_sequence`](Self::send_sequence).
+    /// Sets how many times a command is sent, from 0 to 1000; 0 is sent once, like 1. For
+    /// [`send`](Self::send) and [`send_sequence`](Self::send_sequence).
     #[must_use]
     pub fn repeat(mut self, times: u32) -> Self {
         self.params.insert("repeat".into(), times.into());
         self
     }
 
-    /// Sets the pause between repetitions, or between the commands of a sequence.
+    /// Sets the pause between repetitions, or between the commands of a sequence, at most a
+    /// minute. Without it the driver picks a pause that suits the device.
     #[must_use]
     pub fn delay(mut self, delay: Duration) -> Self {
         self.params.insert("delay".into(), millis(delay).into());
         self
     }
 
-    /// Sets how long a command is held before it is released, for a long press on the device.
+    /// Sets how long a command is held before it is released, for a long press on the device,
+    /// at most a minute.
     #[must_use]
     pub fn hold(mut self, hold: Duration) -> Self {
         self.params.insert("hold".into(), millis(hold).into());
@@ -690,8 +695,12 @@ impl Commands<'_> {
 fn check_timing(id: &str, params: &Map<String, Value>, subject: &str) -> Result<(), String> {
     for (name, value) in params {
         let valid = match name.as_str() {
-            "repeat" => value.as_u64().is_some_and(|times| times >= 1),
-            "delay" | "hold" => value.as_u64().is_some(),
+            "repeat" => value
+                .as_i64()
+                .is_some_and(|times| (0..=MAX_REPEAT).contains(&times)),
+            "delay" | "hold" => value
+                .as_i64()
+                .is_some_and(|ms| (0..=MAX_MILLIS).contains(&ms)),
             name if name == subject => true,
             _ => return Err(format!("command `{id}` has no parameter `{name}`")),
         };
@@ -986,8 +995,8 @@ mod tests {
                 "command `remote.send_cmd`: the name `A B` contains whitespace",
             ),
             (
-                UiCommand::send("GUIDE").repeat(0),
-                "command `remote.send_cmd`: `repeat` cannot be 0",
+                UiCommand::send("GUIDE").repeat(1001),
+                "command `remote.send_cmd`: `repeat` cannot be 1001",
             ),
             (
                 UiCommand::send_sequence(["HOME", ""]),

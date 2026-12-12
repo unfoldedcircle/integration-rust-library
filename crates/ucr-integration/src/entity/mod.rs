@@ -222,6 +222,10 @@ pub enum CommandError {
     /// not finish within the command timeout.
     #[error("timeout")]
     Timeout,
+    /// The command conflicts with one that is running (409), such as an IR emitter asked to
+    /// send another code while it sends one.
+    #[error("conflict: {0}")]
+    Conflict(String),
     /// The entity does not support the command (501).
     #[error("not implemented: {0}")]
     NotImplemented(String),
@@ -240,6 +244,7 @@ impl CommandError {
             Self::BadRequest(_) => 400,
             Self::NotFound(_) => 404,
             Self::Timeout => 408,
+            Self::Conflict(_) => 409,
             Self::NotImplemented(_) => 501,
             Self::ServiceUnavailable(_) => 503,
             Self::Failed(_) => 500,
@@ -252,6 +257,7 @@ impl CommandError {
             Self::BadRequest(_) => "BAD_REQUEST",
             Self::NotFound(_) => "NOT_FOUND",
             Self::Timeout => "TIMEOUT",
+            Self::Conflict(_) => "CONFLICT",
             Self::NotImplemented(_) => "NOT_IMPLEMENTED",
             Self::ServiceUnavailable(_) => "SERVICE_UNAVAILABLE",
             Self::Failed(_) => "SERVER_ERROR",
