@@ -4,6 +4,7 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use serde_json::{Map, Value};
+use tracing::warn;
 use uc_api::intg::{IntgRemoteCommand, IntgRemoteFeature, IntgRemoteOptionField};
 
 use super::params::Params;
@@ -186,10 +187,11 @@ pub enum RemoteCommand {
     },
 }
 
-/// The largest repeat count, delay and hold time in milliseconds that are accepted, in
-/// commands of a Remote and in the commands of buttons and pages alike.
-pub(super) const MAX_REPEAT: i64 = 1000;
-pub(super) const MAX_MILLIS: i64 = 60_000;
+/// The largest repeat count, delay and hold time in milliseconds of the remote entity
+/// documentation: the values a Remote stores and sends. The commands of buttons and pages must
+/// keep to them; a larger value in a command of a Remote is taken as the largest.
+pub(super) const MAX_REPEAT: i64 = 100;
+pub(super) const MAX_MILLIS: i64 = 10_000;
 
 impl sealed::Sealed for Remote {}
 
@@ -202,17 +204,26 @@ impl EntityKind for Remote {
         params: Map<String, Value>,
     ) -> Result<Self::Command, CommandError> {
         let params = Params::new(params);
+        // A value over the limit is a Remote's mistake, not the user's: the command still runs.
+        let limited = |name: &str, max: i64| -> Result<Option<i64>, CommandError> {
+            let value: Option<i64> = params.integer(name, 0..=i64::MAX)?;
+            Ok(value.map(|value| {
+                if value > max {
+                    warn!(value, max, "`{name}` of a remote command is over the limit");
+                }
+                value.min(max)
+            }))
+        };
         let millis = |name| -> Result<Option<Duration>, CommandError> {
-            let millis: Option<u64> = params.integer(name, 0..=MAX_MILLIS)?;
-            Ok(millis.map(Duration::from_millis))
+            let millis = limited(name, MAX_MILLIS)?;
+            Ok(millis.map(|millis| Duration::from_millis(millis.unsigned_abs())))
         };
         // The API leaves the hold time at 0 and the delay to the driver when they are missing.
         let hold = || millis("hold").map(Option::unwrap_or_default);
         // 0 is what a Remote's editor allows besides 1 for "once".
         let repeat = || {
-            params
-                .integer("repeat", 0..=MAX_REPEAT)
-                .map(|r: Option<u32>| r.unwrap_or(1).max(1))
+            let repeat = limited("repeat", MAX_REPEAT)?.unwrap_or(1).max(1);
+            Ok::<_, CommandError>(u32::try_from(repeat).unwrap_or(1))
         };
         match IntgRemoteCommand::from_str(cmd_id) {
             Ok(IntgRemoteCommand::On) => Ok(RemoteCommand::On),
@@ -370,13 +381,21 @@ mod tests {
                 hold: none
             })
         );
+        // Over the limits of the documentation: the command runs with the largest values.
+        assert_eq!(
+            parse(
+                "send_cmd",
+                json!({ "command": "HOME", "repeat": 500, "delay": 20000, "hold": 20000 })
+            ),
+            Ok(RemoteCommand::Send {
+                command: "HOME".into(),
+                repeat: 100,
+                delay: Some(Duration::from_secs(10)),
+                hold: Duration::from_secs(10)
+            })
+        );
         for (cmd_id, params, error) in [
             ("send_cmd", json!({}), "missing parameter: command"),
-            (
-                "send_cmd",
-                json!({ "command": "HOME", "repeat": 1001 }),
-                "invalid parameter: repeat",
-            ),
             (
                 "send_cmd",
                 json!({ "command": "HOME", "delay": -1 }),

@@ -175,7 +175,7 @@ async fn a_remote_browses_and_searches_the_media() {
                     { "media_id": "album-2", "title": "Moanin'", "media_class": "album", "can_play": true }
                 ]
             },
-            "pagination": { "page": 1, "limit": 10, "count": 3 }
+            "pagination": { "page": 1, "limit": 3, "count": 3 }
         })
     );
 
@@ -191,7 +191,7 @@ async fn a_remote_browses_and_searches_the_media() {
     );
     assert_eq!(
         response["msg_data"]["pagination"],
-        json!({ "page": 2, "limit": 2, "count": 3 })
+        json!({ "page": 2, "limit": 1, "count": 3 })
     );
 
     let search = browse(json!({ "query": "blue" }));

@@ -102,7 +102,7 @@ impl UiCommand {
         send
     }
 
-    /// Sets how many times a command is sent, from 0 to 1000; 0 is sent once, like 1. For
+    /// Sets how many times a command is sent, from 0 to 100; 0 is sent once, like 1. For
     /// [`send`](Self::send) and [`send_sequence`](Self::send_sequence).
     #[must_use]
     pub fn repeat(mut self, times: u32) -> Self {
@@ -110,8 +110,8 @@ impl UiCommand {
         self
     }
 
-    /// Sets the pause between repetitions, or between the commands of a sequence, at most a
-    /// minute. Without it the driver picks a pause that suits the device.
+    /// Sets the pause between repetitions, or between the commands of a sequence, at most 10
+    /// seconds. Without it the driver picks a pause that suits the device.
     #[must_use]
     pub fn delay(mut self, delay: Duration) -> Self {
         self.params.insert("delay".into(), millis(delay).into());
@@ -119,7 +119,7 @@ impl UiCommand {
     }
 
     /// Sets how long a command is held before it is released, for a long press on the device,
-    /// at most a minute.
+    /// at most 10 seconds.
     #[must_use]
     pub fn hold(mut self, hold: Duration) -> Self {
         self.params.insert("hold".into(), millis(hold).into());
@@ -995,8 +995,8 @@ mod tests {
                 "command `remote.send_cmd`: the name `A B` contains whitespace",
             ),
             (
-                UiCommand::send("GUIDE").repeat(1001),
-                "command `remote.send_cmd`: `repeat` cannot be 1001",
+                UiCommand::send("GUIDE").repeat(101),
+                "command `remote.send_cmd`: `repeat` cannot be 101",
             ),
             (
                 UiCommand::send_sequence(["HOME", ""]),
