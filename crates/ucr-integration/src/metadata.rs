@@ -106,6 +106,27 @@ impl DriverMetadata {
             .validated()
     }
 
+    /// Checks what can only be checked once the driver is complete: the version may be set
+    /// after the metadata was read, and texts may be added.
+    pub(crate) fn check(&self) -> Result<(), Error> {
+        if self.version.is_empty() {
+            return Err(Error::InvalidMetadata("`version` is empty".into()));
+        }
+        let texts = [
+            ("name", Some(&self.name)),
+            ("description", self.description.as_ref()),
+        ];
+        for (field, text) in texts {
+            if let Some(key) = text.and_then(Text::invalid_language) {
+                let problem = format!(
+                    "`{field}` has the language key `{key}`, not a code such as `en` or `de_CH`"
+                );
+                return Err(Error::InvalidMetadata(problem));
+            }
+        }
+        Ok(())
+    }
+
     fn validated(self) -> Result<Self, Error> {
         if self.driver_id.is_empty() {
             return Err(Error::InvalidMetadata("`driver_id` is empty".into()));

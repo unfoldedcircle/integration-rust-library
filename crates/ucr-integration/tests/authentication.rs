@@ -25,7 +25,7 @@ async fn without_a_token_the_first_message_is_authentication() {
     assert_eq!(first["msg"], "authentication");
     assert_eq!(first["code"], 200);
     assert_eq!(first["req_id"], 0);
-    assert_eq!(first["msg_data"]["name"], "test-driver");
+    assert_eq!(first["msg_data"]["name"], "Test driver");
     assert_eq!(first["msg_data"]["version"]["driver"], "1.2.3");
 }
 

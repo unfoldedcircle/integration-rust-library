@@ -54,6 +54,19 @@ impl Text {
             .or_else(|| self.0.values().next().map(String::as_str))
     }
 
+    /// The first language key that is not a language code of the Integration API, such as
+    /// `en` or `de_CH`.
+    pub(crate) fn invalid_language(&self) -> Option<&str> {
+        let valid = |key: &str| {
+            let (language, region) = key.split_once('_').unwrap_or((key, ""));
+            let word = |c: char| c.is_alphanumeric() || c == '_';
+            language.len() == 2
+                && language.chars().all(|c| c.is_ascii_lowercase())
+                && (!key.contains('_') || (!region.is_empty() && region.chars().all(word)))
+        };
+        self.0.keys().map(String::as_str).find(|key| !valid(key))
+    }
+
     /// The form of the text in the `uc_api` types.
     pub(crate) fn to_map(&self) -> HashMap<String, String> {
         let texts = self.0.iter();
@@ -78,6 +91,15 @@ impl From<String> for Text {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn language_keys_are_codes() {
+        assert_eq!(Text::en("x").with("de_CH", "y").invalid_language(), None);
+        assert_eq!(Text::en("x").with("pt_BR", "y").invalid_language(), None);
+        for key in ["english", "EN", "de-CH", "de_", "e"] {
+            assert_eq!(Text::en("x").with(key, "y").invalid_language(), Some(key));
+        }
+    }
 
     #[test]
     fn a_string_is_english() {
