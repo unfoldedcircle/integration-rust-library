@@ -7,18 +7,27 @@
         "search": "Søg",
         "title": "Opsætningstilstand"
       },
+      "backup": {
+        "config": "Konfigurerede enheder",
+        "label": "Sikkerhedskopi",
+        "note": "Kopiér teksten nedenfor for at gemme en sikkerhedskopi af de konfigurerede enheder. For at gendanne en sikkerhedskopi skal du erstatte teksten med den og fortsætte: den erstatter alle konfigurerede enheder.",
+        "title": "Sikkerhedskopiering og gendannelse"
+      },
       "choice": {
         "label": "Enhed",
         "title": "Vælg din enhed"
       },
       "error": {
+        "id_twice": "En enhed findes mere end én gang i sikkerhedskopien.",
         "none_found": "Der blev ikke fundet nogen enhed.",
+        "not_a_backup": "Dette er ikke en sikkerhedskopi af denne drivers enheder (linje {line}, kolonne {column}).",
         "not_in_list": "Dette valg er ikke på listen.",
         "not_stored": "Konfigurationen kunne ikke gemmes."
       },
       "menu": {
         "action": "Handling",
         "add": "Tilføj en ny enhed",
+        "backup_restore": "Sikkerhedskopiér eller gendan konfigurationen",
         "configure": "Konfigurer den valgte enhed",
         "devices": "Konfigurerede enheder",
         "remove": "Fjern den valgte enhed",

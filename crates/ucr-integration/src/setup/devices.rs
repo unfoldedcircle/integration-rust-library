@@ -8,7 +8,7 @@ use tracing::error;
 use super::{Field, Form, SetupContext, SetupError, SetupFlow};
 use crate::Text;
 use crate::config::{ConfigError, DeviceConfig, DeviceStore};
-use crate::i18n::Catalog;
+use crate::i18n::{Args, Catalog};
 
 /// A device a user can set up, as [`DeviceSetup::discover`] found it.
 #[derive(Debug, Clone)]
@@ -151,7 +151,10 @@ pub trait DeviceSetup: Send + Sync + 'static {
 ///   user choose among the devices the driver found, has the driver pair the device and
 ///   stores it.
 /// - **A later setup** shows a menu with the configured devices: add a device, change or
-///   remove the chosen one, or start over.
+///   remove the chosen one, start over, or back up and restore the devices. The backup is
+///   the list of devices as JSON, in the form [`DeviceStore`] keeps them, shown in a text
+///   field to copy. A list that is pasted back replaces all devices; a text that is not a
+///   list of devices, or has an id twice, is refused and nothing changes.
 ///
 /// The running driver learns of the result from the store, see
 /// [`DeviceStore::changes`]. Nothing is stored for a setup that is aborted.
@@ -160,7 +163,7 @@ pub trait DeviceSetup: Send + Sync + 'static {
 /// ([`Catalog::library`]), in every language it has. Their keys start with
 /// `setup.devices.`; [`with_texts`](Self::with_texts) changes single ones. The fields of the
 /// pages have the ids that the setup flows of existing drivers use: `choice` and `action`
-/// in the menu, `address`, and `choice` for the found devices.
+/// in the menu, `address`, `choice` for the found devices, and `config` for the backup.
 ///
 /// ```no_run
 /// use ucr_integration::config::DeviceStore;
@@ -196,6 +199,7 @@ const ADD: &str = "add";
 const CONFIGURE: &str = "configure";
 const REMOVE: &str = "remove";
 const RESET: &str = "reset";
+const BACKUP_RESTORE: &str = "backup_restore";
 
 impl<S: DeviceSetup> DeviceSetupFlow<S> {
     /// The flow that sets devices up with `setup` and keeps them in `devices`.
@@ -245,6 +249,7 @@ impl<S: DeviceSetup> DeviceSetupFlow<S> {
             actions.push((REMOVE, self.text("menu.remove")));
             actions.push((RESET, self.text("menu.reset")));
         }
+        actions.push((BACKUP_RESTORE, self.text("menu.backup_restore")));
         // The first item of each is selected.
         let choice = Field::dropdown("choice", self.text("menu.devices"), choices);
         let action = Field::dropdown("action", self.text("menu.action"), actions);
@@ -262,6 +267,7 @@ impl<S: DeviceSetup> DeviceSetupFlow<S> {
         };
         match input.text("action")? {
             ADD => self.add(ctx, true).await,
+            BACKUP_RESTORE => self.backup_restore(ctx).await,
             RESET => {
                 self.store(ctx, self.devices.clear()).await?;
                 self.add(ctx, false).await
@@ -279,6 +285,40 @@ impl<S: DeviceSetup> DeviceSetupFlow<S> {
                 self.store(ctx, self.devices.add_or_update(device)).await
             }
             _ => Err(SetupError::invalid_input(self.text("error.not_in_list"))),
+        }
+    }
+
+    /// Shows the devices as JSON, to copy as a backup. A list that comes back changed
+    /// replaces them; a text that is not a list of devices is refused and nothing changes.
+    async fn backup_restore(&self, ctx: &mut SetupContext) -> Result<(), SetupError> {
+        let current = self.devices.all();
+        let text = serde_json::to_string_pretty(&current).map_err(|error| {
+            error!(%error, "the devices of the driver cannot be written as JSON");
+            SetupError::other(self.texts.text("setup.error.unexpected"))
+        })?;
+        let form = |text: String| {
+            let info = Field::label("info", self.text("backup.label"), self.text("backup.note"));
+            let config = Field::textarea("config", self.text("backup.config")).value(text);
+            Form::new(self.text("backup.title"))
+                .field(info)
+                .field(config)
+        };
+        let mut input = ctx.ask(form(text)).await?;
+        loop {
+            let text = input.get("config").unwrap_or_default().to_owned();
+            let error = match serde_json::from_str::<Vec<S::Device>>(&text) {
+                // The position only: the text holds credentials.
+                Err(error) => self.texts.format(
+                    "setup.devices.error.not_a_backup",
+                    &Args::new()
+                        .with("line", error.line())
+                        .with("column", error.column()),
+                ),
+                Ok(devices) if has_an_id_twice(&devices) => self.text("error.id_twice"),
+                Ok(devices) if devices == current => return Ok(()),
+                Ok(devices) => return self.store(ctx, self.devices.replace(devices)).await,
+            };
+            input = ctx.ask_again(form(text), error).await?;
         }
     }
 
@@ -356,6 +396,12 @@ impl<S: DeviceSetup> SetupFlow for DeviceSetupFlow<S> {
         self.store(&ctx, self.devices.clear()).await?;
         self.add(&mut ctx, false).await
     }
+}
+
+/// Whether two of the devices have the same id.
+fn has_an_id_twice<D: DeviceConfig>(devices: &[D]) -> bool {
+    let mut ids = std::collections::HashSet::new();
+    !devices.iter().all(|device| ids.insert(device.id()))
 }
 
 /// The result of the work, or the error aborted as soon as the setup is aborted.

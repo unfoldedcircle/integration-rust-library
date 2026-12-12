@@ -7,18 +7,27 @@
         "search": "Keresés",
         "title": "Beállítási mód"
       },
+      "backup": {
+        "config": "Konfigurált eszközök",
+        "label": "Mentés",
+        "note": "Másold ki az alábbi szöveget, hogy megőrizd a konfigurált eszközök mentését. Mentés visszaállításához cseréld le a szöveget a mentésre, és folytasd: ez az összes konfigurált eszközt lecseréli.",
+        "title": "Mentés és visszaállítás"
+      },
       "choice": {
         "label": "Eszköz",
         "title": "Válaszd ki az eszközödet"
       },
       "error": {
+        "id_twice": "Egy eszköz többször szerepel a mentésben.",
         "none_found": "Nem található eszköz.",
+        "not_a_backup": "Ez nem ennek az illesztőprogramnak az eszközmentése (sor: {line}, oszlop: {column}).",
         "not_in_list": "Ez a választás nem szerepel a listában.",
         "not_stored": "A konfigurációt nem sikerült elmenteni."
       },
       "menu": {
         "action": "Művelet",
         "add": "Új eszköz hozzáadása",
+        "backup_restore": "A konfiguráció mentése vagy visszaállítása",
         "configure": "A kiválasztott eszköz konfigurálása",
         "devices": "Konfigurált eszközök",
         "remove": "A kiválasztott eszköz eltávolítása",

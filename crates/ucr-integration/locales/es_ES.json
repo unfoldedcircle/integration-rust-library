@@ -7,18 +7,27 @@
         "search": "Buscar",
         "title": "Modo de instalación"
       },
+      "backup": {
+        "config": "Dispositivos configurados",
+        "label": "Copia de seguridad",
+        "note": "Copia el texto de abajo para guardar una copia de seguridad de los dispositivos configurados. Para restaurar una copia de seguridad, sustituye el texto por ella y continúa: reemplaza todos los dispositivos configurados.",
+        "title": "Copia de seguridad y restauración"
+      },
       "choice": {
         "label": "Dispositivo",
         "title": "Selecciona tu dispositivo"
       },
       "error": {
+        "id_twice": "Un dispositivo aparece más de una vez en la copia de seguridad.",
         "none_found": "No se ha encontrado ningún dispositivo.",
+        "not_a_backup": "Esto no es una copia de seguridad de los dispositivos de este controlador (línea {line}, columna {column}).",
         "not_in_list": "Esta opción no está en la lista.",
         "not_stored": "No se ha podido guardar la configuración."
       },
       "menu": {
         "action": "Acción",
         "add": "Añadir un dispositivo nuevo",
+        "backup_restore": "Hacer una copia de seguridad o restaurar la configuración",
         "configure": "Configurar el dispositivo seleccionado",
         "devices": "Dispositivos configurados",
         "remove": "Quitar el dispositivo seleccionado",
