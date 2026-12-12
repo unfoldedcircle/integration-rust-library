@@ -53,6 +53,13 @@ impl Entity<Sensor> {
         self
     }
 
+    /// Sets the label of the value in a sensor widget on a page of the Remote. Without it, the
+    /// widget shows the text the user gave it.
+    #[must_use]
+    pub fn with_custom_label(self, label: impl Into<String>) -> Self {
+        self.option(uc_api::SensorOptionField::CustomLabel, label.into())
+    }
+
     /// Sets the unit shown with the value, for a custom sensor or instead of the default unit
     /// of the device class.
     #[must_use]
@@ -280,6 +287,7 @@ mod tests {
         );
         let entity = Sensor::entity("sensor-1", "Sensor")
             .with_device_class(SensorDeviceClass::Temperature)
+            .with_custom_label("Outside")
             .with_custom_unit("K")
             .with_native_unit("°F")
             .with_decimals(1);
@@ -287,7 +295,7 @@ mod tests {
         assert_eq!(def["device_class"], "temperature");
         assert_eq!(
             def["options"],
-            json!({ "custom_unit": "K", "native_unit": "°F", "decimals": 1 })
+            json!({ "custom_label": "Outside", "custom_unit": "K", "native_unit": "°F", "decimals": 1 })
         );
 
         let classes = [

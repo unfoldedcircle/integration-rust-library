@@ -473,8 +473,10 @@ pub(crate) enum MediaAnswer {
     Search(Value),
 }
 
-fn pagination(paging: Paging, total: Option<u32>) -> Value {
-    let mut pagination = json!({ "page": paging.page, "limit": paging.limit });
+/// The pagination of an answer: `limit` is the number of items it returns, as the API defines.
+fn pagination(paging: Paging, returned: usize, total: Option<u32>) -> Value {
+    let limit = u32::try_from(returned).unwrap_or(u32::MAX);
+    let mut pagination = json!({ "page": paging.page, "limit": limit });
     if let Some(total) = total {
         pagination["count"] = total.into();
     }
@@ -503,7 +505,8 @@ pub(crate) fn erase(browser: Arc<impl MediaBrowser>) -> ErasedBrowser {
                     for child in result.media.items.iter_mut().flatten() {
                         drop_items(child, "a child of a browsed item");
                     }
-                    let pagination = pagination(paging, result.total);
+                    let returned = result.media.items.as_ref().map_or(0, Vec::len);
+                    let pagination = pagination(paging, returned, result.total);
                     let data = json!({ "media": result.media, "pagination": pagination });
                     Ok(MediaAnswer::Browse(data))
                 }
@@ -513,7 +516,7 @@ pub(crate) fn erase(browser: Arc<impl MediaBrowser>) -> ErasedBrowser {
                     for item in &mut result.items {
                         drop_items(item, "a search result");
                     }
-                    let pagination = pagination(paging, result.total);
+                    let pagination = pagination(paging, result.items.len(), result.total);
                     let data = json!({ "media": result.items, "pagination": pagination });
                     Ok(MediaAnswer::Search(data))
                 }
@@ -752,7 +755,8 @@ mod tests {
             answer(browse(None)).await,
             Ok(MediaAnswer::Browse(json!({
                 "media": { "media_id": "root", "title": "Library" },
-                "pagination": { "page": 2, "limit": 5, "count": 42 }
+                // `limit` is the number of items the answer returns: none.
+                "pagination": { "page": 2, "limit": 0, "count": 42 }
             })))
         );
     }

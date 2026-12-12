@@ -11,6 +11,7 @@ _Changes in the next release_
 
 ### Added
 
+- `Entity<Sensor>::with_custom_label` sets the label of the value in a sensor widget.
 - `VoiceSession::aborted()` waits until the session is aborted, as `SetupContext::aborted()` does for a setup.
 - Media player: setters for the image in three sizes, the play media actions, the search media classes and the stable
   id support (`with_stable_ids`). `Paging::new`, `BrowseRequest::new` and `SearchRequest::new` let a driver test its
@@ -126,6 +127,14 @@ _Changes in the next release_
 
 ### Changed
 
+- Implements Integration API 0.20.1 (`INTEGRATION_API_VERSION`).
+- `ClimateCommand::HvacMode` is a struct variant with the optional target `temperature` a Remote may send with
+  `HEAT` or `COOL`. Handlers match `HvacMode { mode, .. }`.
+- Remote commands keep to the limits of the remote entity documentation: `repeat` up to 100, `delay` and `hold` up to
+  10 seconds. A Remote's command with a larger value runs with the limit and a warning; buttons and pages of the
+  driver with a larger value are refused.
+- The `limit` of the pagination of a browse or search answer is the number of items it returns, as the Integration
+  API defines, not the requested page size.
 - A setup flow that gives up a question, for example with a timeout, gets the answer to its next question; a late
   answer to the question it gave up is dropped.
 - A second `voice_start` of the same Remote for an entity ends the running session and starts the new one, with a

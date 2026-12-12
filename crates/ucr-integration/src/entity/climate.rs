@@ -226,7 +226,14 @@ pub enum ClimateCommand {
     /// Turn the device off.
     Off,
     /// Set what the device does.
-    HvacMode(HvacMode),
+    #[non_exhaustive]
+    HvacMode {
+        /// The mode.
+        mode: HvacMode,
+        /// The target temperature to heat or cool to, if the Remote sets it with the mode. Meant
+        /// for [`Heat`](HvacMode::Heat) and [`Cool`](HvacMode::Cool).
+        temperature: Option<f64>,
+    },
     /// Set the target temperature.
     TargetTemperature(f64),
 }
@@ -261,7 +268,10 @@ impl EntityKind for Climate {
                 let name = params.required_text("hvac_mode")?;
                 let mode = HvacMode::ALL.into_iter().find(|mode| mode.name() == name);
                 let invalid = || CommandError::BadRequest("invalid parameter: hvac_mode".into());
-                mode.map(ClimateCommand::HvacMode).ok_or_else(invalid)
+                Ok(ClimateCommand::HvacMode {
+                    mode: mode.ok_or_else(invalid)?,
+                    temperature: params.number("temperature")?,
+                })
             }
             Ok(uc_api::ClimateCommand::TargetTemperature) => {
                 let temperature = params.required_number("temperature")?;
@@ -364,7 +374,20 @@ mod tests {
         assert_eq!(parse("off", json!({})), Ok(ClimateCommand::Off));
         assert_eq!(
             parse("hvac_mode", json!({ "hvac_mode": "COOL" })),
-            Ok(ClimateCommand::HvacMode(HvacMode::Cool))
+            Ok(ClimateCommand::HvacMode {
+                mode: HvacMode::Cool,
+                temperature: None
+            })
+        );
+        assert_eq!(
+            parse(
+                "hvac_mode",
+                json!({ "hvac_mode": "HEAT", "temperature": 23 })
+            ),
+            Ok(ClimateCommand::HvacMode {
+                mode: HvacMode::Heat,
+                temperature: Some(23.0)
+            })
         );
         assert_eq!(
             parse("target_temperature", json!({ "temperature": 21.5 })),

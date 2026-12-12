@@ -41,4 +41,4 @@ pub use text::Text;
 pub use tls::TlsConfig;
 
 /// The version of the Integration API the library implements.
-pub const INTEGRATION_API_VERSION: &str = "0.20.0";
+pub const INTEGRATION_API_VERSION: &str = "0.20.1";
