@@ -7,18 +7,27 @@
         "search": "Hľadať",
         "title": "Režim inštalácie"
       },
+      "backup": {
+        "config": "Nakonfigurované zariadenia",
+        "label": "Záloha",
+        "note": "Skopírujte text nižšie, aby ste si uchovali zálohu nakonfigurovaných zariadení. Ak chcete obnoviť zálohu, nahraďte ňou text a pokračujte: nahradí všetky nakonfigurované zariadenia.",
+        "title": "Záloha a obnovenie"
+      },
       "choice": {
         "label": "Zariadenie",
         "title": "Vyberte svoje zariadenie"
       },
       "error": {
+        "id_twice": "Zariadenie je v zálohe viac ako raz.",
         "none_found": "Nenašlo sa žiadne zariadenie.",
+        "not_a_backup": "Toto nie je záloha zariadení tohto ovládača (riadok {line}, stĺpec {column}).",
         "not_in_list": "Táto voľba nie je v zozname.",
         "not_stored": "Nastavenie sa nepodarilo uložiť."
       },
       "menu": {
         "action": "Akcia",
         "add": "Pridať nové zariadenie",
+        "backup_restore": "Zálohovať alebo obnoviť nastavenie",
         "configure": "Nastaviť vybrané zariadenie",
         "devices": "Nastavené zariadenia",
         "remove": "Odstrániť vybrané zariadenie",

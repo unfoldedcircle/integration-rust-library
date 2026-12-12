@@ -7,18 +7,27 @@
         "search": "Szukaj",
         "title": "Tryb instalacji"
       },
+      "backup": {
+        "config": "Skonfigurowane urządzenia",
+        "label": "Kopia zapasowa",
+        "note": "Skopiuj poniższy tekst, aby zachować kopię zapasową skonfigurowanych urządzeń. Aby przywrócić kopię zapasową, zastąp nią tekst i kontynuuj: zastąpi ona wszystkie skonfigurowane urządzenia.",
+        "title": "Kopia zapasowa i przywracanie"
+      },
       "choice": {
         "label": "Urządzenie",
         "title": "Wybierz swoje urządzenie"
       },
       "error": {
+        "id_twice": "Urządzenie występuje w kopii zapasowej więcej niż raz.",
         "none_found": "Nie znaleziono żadnego urządzenia.",
+        "not_a_backup": "To nie jest kopia zapasowa urządzeń tego sterownika (wiersz {line}, kolumna {column}).",
         "not_in_list": "Tego wyboru nie ma na liście.",
         "not_stored": "Nie udało się zapisać konfiguracji."
       },
       "menu": {
         "action": "Akcja",
         "add": "Dodaj nowe urządzenie",
+        "backup_restore": "Utwórz kopię zapasową lub przywróć konfigurację",
         "configure": "Skonfiguruj wybrane urządzenie",
         "devices": "Skonfigurowane urządzenia",
         "remove": "Usuń wybrane urządzenie",

@@ -215,6 +215,24 @@ impl<D: DeviceConfig> DeviceStore<D> {
         self.change(Vec::clear).await
     }
 
+    /// Replaces all devices with `devices`, in their order, for example with a backup. Of
+    /// devices with the same id the first is kept.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError`] if the file cannot be written. The list is then as it was.
+    pub async fn replace(&self, devices: Vec<D>) -> Result<(), ConfigError> {
+        self.change(|list| {
+            list.clear();
+            for device in devices {
+                if !list.iter().any(|known| known.id() == device.id()) {
+                    list.push(device);
+                }
+            }
+        })
+        .await
+    }
+
     /// Changes the list: first in the file, then for everyone.
     async fn change(&self, change: impl FnOnce(&mut Vec<D>)) -> Result<(), ConfigError> {
         let _writing = self.shared.writing.lock().await;
@@ -437,6 +455,34 @@ mod tests {
         );
         // The same values again are no change.
         setup.add_or_update(tv("b", "10.0.0.7")).await.unwrap();
+        no_change(&mut changes).await;
+    }
+
+    #[tokio::test]
+    async fn the_list_is_replaced_as_a_whole() {
+        let dir = TestDir::new();
+        let devices = open(&dir).await;
+        devices.add_or_update(tv("a", "10.0.0.1")).await.unwrap();
+        devices.add_or_update(tv("b", "10.0.0.2")).await.unwrap();
+        let mut changes = devices.changes();
+        next(&mut changes).await;
+        next(&mut changes).await;
+
+        // The same list again is no change.
+        devices.replace(devices.all()).await.unwrap();
+        no_change(&mut changes).await;
+
+        let backup = vec![tv("c", "10.0.0.3"), tv("b", "10.0.0.9"), tv("c", "other")];
+        devices.replace(backup).await.unwrap();
+        assert_eq!(devices.all(), [tv("c", "10.0.0.3"), tv("b", "10.0.0.9")]);
+        assert_eq!(open(&dir).await.all(), devices.all());
+        assert_eq!(
+            next(&mut changes).await,
+            DeviceChange::Removed(tv("a", "10.0.0.1"))
+        );
+        let rest = [next(&mut changes).await, next(&mut changes).await];
+        assert!(rest.contains(&DeviceChange::Updated(tv("b", "10.0.0.9"))));
+        assert!(rest.contains(&DeviceChange::Added(tv("c", "10.0.0.3"))));
         no_change(&mut changes).await;
     }
 

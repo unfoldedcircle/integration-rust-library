@@ -11,6 +11,9 @@ _Changes in the next release_
 
 ### Added
 
+- The menu of `DeviceSetupFlow` offers `backup_restore`: the configured devices as JSON text to copy, and a backup
+  pasted back replaces them. A text that is not a backup is refused and changes nothing. `DeviceStore::replace` sets
+  all devices at once.
 - A guide for porting a driver from the Python or Node.js library (`docs/porting.md`), and the example `long_command`
   for a command that takes longer than its deadline. The handler traits say how a panic is handled, `DeviceHandle`
   that `Connecting` is optional, and the simulator how to test a timeout with Tokio's paused clock.
