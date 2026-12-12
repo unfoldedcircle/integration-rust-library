@@ -25,11 +25,11 @@ pub use self::devices::{Candidate, DeviceSetup, DeviceSetupFlow};
 pub use self::error::{SetupError, SetupErrorKind};
 pub use self::form::{Confirmation, DropdownField, Field, Form, NumberField, TextField};
 pub use self::values::InputValues;
-use crate::Text;
 use crate::discovery::Discovery;
 use crate::engine::Command;
 use crate::engine::core::Input;
 use crate::i18n::Catalog;
+use crate::{IntegrationHandle, Text};
 
 /// How often the Remote is shown that a flow is still working.
 const PROGRESS_INTERVAL: Duration = Duration::from_secs(10);
@@ -131,8 +131,7 @@ pub(crate) enum UserData {
 pub struct SetupContext {
     setup: u64,
     request: SetupRequest,
-    engine: mpsc::Sender<Command>,
-    discovery: Discovery,
+    integration: IntegrationHandle,
     /// The answers of the user. Closed when the setup is aborted.
     replies: mpsc::Receiver<UserData>,
     /// Cancelled when the setup is aborted.
@@ -143,7 +142,14 @@ impl SetupContext {
     /// Discovery, to find the devices of the driver in the local network and offer them to
     /// the user. See [`discovery`](crate::discovery).
     pub fn discovery(&self) -> Discovery {
-        self.discovery.clone()
+        self.integration.discovery()
+    }
+
+    /// The running driver, to add its devices and entities, for example, once the setup has
+    /// what it needs. It is the handle [`Integration::handle`](crate::Integration::handle)
+    /// returns, and works after the flow has returned as well.
+    pub fn integration(&self) -> &IntegrationHandle {
+        &self.integration
     }
 
     /// Waits until the setup is aborted: by the user, by the Remote, or because the Remote
@@ -251,7 +257,7 @@ impl SetupContext {
             page,
             invalid,
         };
-        let sent = self.engine.send(Command::Input(page)).await;
+        let sent = self.integration.sender().send(Command::Input(page)).await;
         sent.map_err(|_| SetupError::aborted())?;
         self.replies.recv().await.ok_or_else(SetupError::aborted)
     }
@@ -283,18 +289,17 @@ pub(crate) fn spawn(
     flow: &ErasedFlow,
     setup: u64,
     request: SetupRequest,
-    engine: mpsc::Sender<Command>,
-    discovery: Discovery,
+    integration: IntegrationHandle,
     timeout: Option<Duration>,
 ) -> FlowLink {
     // The core accepts an answer only while a page is shown, so one place is enough.
     let (replies, replies_rx) = mpsc::channel(1);
     let aborted = CancellationToken::new();
+    let engine = integration.sender().clone();
     let ctx = SetupContext {
         setup,
         request,
-        engine: engine.clone(),
-        discovery,
+        integration,
         replies: replies_rx,
         aborted: aborted.clone(),
     };
@@ -417,8 +422,11 @@ mod tests {
                 &erase(flow),
                 3,
                 request,
-                engine_tx,
-                Discovery::new(Vec::new()),
+                IntegrationHandle::new(
+                    engine_tx,
+                    Duration::from_secs(10),
+                    Discovery::new(Vec::new()),
+                ),
                 timeout,
             );
             Self { link, engine }

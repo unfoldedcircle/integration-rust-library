@@ -108,11 +108,11 @@ impl Integration {
     /// A handle to act on the running driver. Handles are cheap to clone and can be used from
     /// any task, also before the driver runs.
     pub fn handle(&self) -> IntegrationHandle {
-        IntegrationHandle {
-            commands: self.commands.clone(),
-            command_timeout: self.command_timeout,
-            discovery: self.discovery.clone(),
-        }
+        IntegrationHandle::new(
+            self.commands.clone(),
+            self.command_timeout,
+            self.discovery.clone(),
+        )
     }
 
     /// The address the driver listens on. If it was configured with port 0, this is the port the
@@ -583,6 +583,23 @@ pub struct IntegrationHandle {
 }
 
 impl IntegrationHandle {
+    pub(crate) fn new(
+        commands: mpsc::Sender<Command>,
+        command_timeout: Duration,
+        discovery: Discovery,
+    ) -> Self {
+        Self {
+            commands,
+            command_timeout,
+            discovery,
+        }
+    }
+
+    /// The queue of the engine.
+    pub(crate) fn sender(&self) -> &mpsc::Sender<Command> {
+        &self.commands
+    }
+
     /// Discovery, to find the devices of the driver in the local network. See
     /// [`discovery`](crate::discovery).
     pub fn discovery(&self) -> Discovery {
