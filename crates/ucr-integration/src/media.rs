@@ -25,7 +25,7 @@ use crate::entity::CommandError;
 const DEFAULT_PAGE: u32 = 1;
 /// The number of items of a page of a request that names none.
 const DEFAULT_LIMIT: u32 = 10;
-/// The largest number of items a Remote may ask for.
+/// The largest number of items of a page; a Remote that asks for more gets this many.
 const MAX_LIMIT: u32 = 100;
 
 /// Answers the requests of a Remote to browse and search the media of a media player.
@@ -46,8 +46,11 @@ const MAX_LIMIT: u32 = 100;
 ///         match request.media_id.as_deref() {
 ///             // The top level: the albums of the requested page.
 ///             None => {
-///                 let page = self.albums.iter().skip(request.paging.offset());
-///                 let albums = page.take(request.paging.limit as usize).enumerate().map(|(n, title)| {
+///                 // The id comes from the position in the whole list, so it does not depend
+///                 // on the page.
+///                 let all = self.albums.iter().enumerate();
+///                 let page = all.skip(request.paging.offset()).take(request.paging.limit as usize);
+///                 let albums = page.map(|(n, title)| {
 ///                     MediaItem::new(format!("album-{n}"), title).media_class("album").playable()
 ///                 });
 ///                 let root = MediaItem::new("root", "Albums").media_class("directory").items(albums);
@@ -87,7 +90,19 @@ pub struct Paging {
     pub limit: u32,
 }
 
+impl Default for Paging {
+    /// The first page of 10 items, what a Remote gets when it names no paging.
+    fn default() -> Self {
+        Self::new(DEFAULT_PAGE, DEFAULT_LIMIT)
+    }
+}
+
 impl Paging {
+    /// A page, starting with 1, of `limit` items, for example to test a [`MediaBrowser`].
+    pub fn new(page: u32, limit: u32) -> Self {
+        Self { page, limit }
+    }
+
     /// The number of items before the page.
     pub fn offset(&self) -> usize {
         (self.page.saturating_sub(1) as usize).saturating_mul(self.limit as usize)
@@ -103,10 +118,31 @@ pub struct BrowseRequest {
     /// The type of the item to browse.
     pub media_type: Option<String>,
     /// Whether the Remote will store the ids of the result, for example in a shortcut. Return
-    /// ids that stay valid, or say with the feature options of the entity that there are none.
+    /// ids that stay valid, or say with
+    /// [`with_stable_ids`](crate::entity::Entity::<crate::entity::MediaPlayer>::with_stable_ids)
+    /// that there are none.
     pub stable_ids: bool,
     /// The part of the children the Remote asks for.
     pub paging: Paging,
+}
+
+impl BrowseRequest {
+    /// A request for the top level with the default paging, for example to test a
+    /// [`MediaBrowser`]. The fields can be changed.
+    pub fn new() -> Self {
+        Self {
+            media_id: None,
+            media_type: None,
+            stable_ids: false,
+            paging: Paging::default(),
+        }
+    }
+}
+
+impl Default for BrowseRequest {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /// A request to search media.
@@ -127,6 +163,21 @@ pub struct SearchRequest {
     pub paging: Paging,
 }
 
+impl SearchRequest {
+    /// A request to search all media with the default paging, for example to test a
+    /// [`MediaBrowser`]. The fields can be changed.
+    pub fn new(query: impl Into<String>) -> Self {
+        Self {
+            query: query.into(),
+            media_id: None,
+            media_type: None,
+            stable_ids: false,
+            media_classes: Vec::new(),
+            paging: Paging::default(),
+        }
+    }
+}
+
 /// A media item: something that can be played, or that contains other items.
 ///
 /// ```
@@ -135,7 +186,7 @@ pub struct SearchRequest {
 /// let album = MediaItem::new("album-7", "Kind of Blue")
 ///     .artist("Miles Davis")
 ///     .media_class("album")
-///     .media_type("ALBUM")
+///     .media_type("album")
 ///     .thumbnail("http://host/covers/7.jpg")
 ///     .browsable()
 ///     .playable();
@@ -219,8 +270,9 @@ impl MediaItem {
         self
     }
 
-    /// Sets the type of the item as the device knows it. It comes back with the id when the
-    /// item is browsed or played.
+    /// Sets the type of the item: one of the content types of the Integration API, such as
+    /// `album`, `music` or `tv_show`, or a type or URI of the device. It comes back with the id
+    /// when the item is browsed or played.
     #[must_use]
     pub fn media_type(mut self, media_type: impl Into<String>) -> Self {
         self.media_type = Some(media_type.into());
@@ -263,7 +315,9 @@ impl MediaItem {
         self
     }
 
-    /// Sets the items the item contains: the page the request asked for.
+    /// Sets the items the item contains: the page the request asked for. Only the browsed item
+    /// has items: the items of a child and of search results are not sent, with a warning. An
+    /// item that can be neither browsed, played nor searched has no use on the Remote.
     #[must_use]
     pub fn items(mut self, items: impl IntoIterator<Item = MediaItem>) -> Self {
         self.items = Some(items.into_iter().collect());
@@ -327,11 +381,12 @@ struct WirePaging {
 }
 
 impl WirePaging {
-    /// The paging with its defaults. `None` if it asks for page 0 or for too many items.
+    /// The paging with its defaults, at most 100 items a page. `None` if it asks for page 0 or
+    /// for no items.
     fn checked(&self) -> Option<Paging> {
         let page = self.page.unwrap_or(DEFAULT_PAGE);
-        let limit = self.limit.unwrap_or(DEFAULT_LIMIT);
-        (page >= 1 && (1..=MAX_LIMIT).contains(&limit)).then_some(Paging { page, limit })
+        let limit = self.limit.unwrap_or(DEFAULT_LIMIT).min(MAX_LIMIT);
+        (page >= 1 && limit >= 1).then_some(Paging { page, limit })
     }
 }
 
@@ -426,6 +481,13 @@ fn pagination(paging: Paging, total: Option<u32>) -> Value {
     pagination
 }
 
+/// Takes away the items of an item that may not have any: the API allows one level of nesting.
+fn drop_items(item: &mut MediaItem, what: &str) {
+    if item.items.take().is_some() {
+        warn!(media_id = %item.media_id, "the items of {what} are not sent");
+    }
+}
+
 type BrowserCall = Pin<Box<dyn Future<Output = Result<MediaAnswer, CommandError>> + Send>>;
 /// A [`MediaBrowser`] of any type.
 pub(crate) type ErasedBrowser = Arc<dyn Fn(MediaQuery) -> BrowserCall + Send + Sync>;
@@ -437,14 +499,20 @@ pub(crate) fn erase(browser: Arc<impl MediaBrowser>) -> ErasedBrowser {
             match query {
                 MediaQuery::Browse(request) => {
                     let paging = request.paging;
-                    let result = browser.browse(request).await?;
+                    let mut result = browser.browse(request).await?;
+                    for child in result.media.items.iter_mut().flatten() {
+                        drop_items(child, "a child of a browsed item");
+                    }
                     let pagination = pagination(paging, result.total);
                     let data = json!({ "media": result.media, "pagination": pagination });
                     Ok(MediaAnswer::Browse(data))
                 }
                 MediaQuery::Search(request) => {
                     let paging = request.paging;
-                    let result = browser.search(request).await?;
+                    let mut result = browser.search(request).await?;
+                    for item in &mut result.items {
+                        drop_items(item, "a search result");
+                    }
                     let pagination = pagination(paging, result.total);
                     let data = json!({ "media": result.items, "pagination": pagination });
                     Ok(MediaAnswer::Search(data))
@@ -543,10 +611,54 @@ mod tests {
             paging(json!({ "page": 2 })),
             Some(Paging { page: 2, limit: 10 })
         );
-        assert_eq!(paging(json!({ "limit": 101 })), None);
+        // More than 100 items a page are 100: the API sets no maximum.
+        assert_eq!(paging(json!({ "limit": 500 })), Some(Paging::new(1, 100)));
         assert_eq!(paging(json!({ "limit": 0 })), None);
         assert_eq!(paging(json!({ "page": 0 })), None);
         assert_eq!(Paging { page: 1, limit: 10 }.offset(), 0);
+    }
+
+    #[test]
+    fn requests_can_be_built_for_tests() {
+        let mut browse = BrowseRequest::new();
+        browse.media_id = Some("album-7".into());
+        assert_eq!(browse.paging, Paging::new(1, 10));
+        assert_eq!(SearchRequest::new("blue").query, "blue");
+    }
+
+    #[tokio::test]
+    async fn only_one_level_of_items_is_sent() {
+        struct Nested;
+        impl MediaBrowser for Nested {
+            async fn browse(&self, _: BrowseRequest) -> Result<BrowseResult, CommandError> {
+                let grandchild = MediaItem::new("t", "Track").playable();
+                let child = MediaItem::new("a", "Album")
+                    .browsable()
+                    .items([grandchild.clone()]);
+                Ok(BrowseResult::new(
+                    MediaItem::new("r", "Root").items([child]),
+                ))
+            }
+            async fn search(&self, _: SearchRequest) -> Result<SearchResult, CommandError> {
+                let item = MediaItem::new("a", "Album").playable();
+                Ok(SearchResult::new([
+                    item.items([MediaItem::new("t", "Track")])
+                ]))
+            }
+        }
+        let browser = erase(Arc::new(Nested));
+        let Ok(MediaAnswer::Browse(browsed)) =
+            browser(MediaQuery::Browse(BrowseRequest::new())).await
+        else {
+            panic!("no browse answer");
+        };
+        assert_eq!(browsed["media"]["items"][0]["media_id"], "a");
+        assert!(browsed["media"]["items"][0].get("items").is_none());
+        let query = MediaQuery::Search(SearchRequest::new("x"));
+        let Ok(MediaAnswer::Search(found)) = browser(query).await else {
+            panic!("no search answer");
+        };
+        assert!(found["media"][0].get("items").is_none());
     }
 
     #[test]

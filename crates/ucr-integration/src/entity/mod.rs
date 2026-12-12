@@ -37,7 +37,7 @@ pub use self::ir_emitter::{IrEmitter, IrEmitterCommand, IrEmitterState, IrEmitte
 pub use self::light::{Light, LightCommand, LightFeature, LightState, LightUpdate};
 pub use self::media_player::{
     MediaPlayer, MediaPlayerCommand, MediaPlayerDeviceClass, MediaPlayerFeature, MediaPlayerState,
-    MediaPlayerUpdate, PlayAction, RepeatMode,
+    MediaPlayerUpdate, PlayAction, RepeatMode, StableIds,
 };
 pub use self::number::{
     Number, NumberCommand, NumberDeviceClass, NumberDisplayMode, NumberFeature, NumberState,
