@@ -24,6 +24,12 @@
         "not_in_list": "Tego wyboru nie ma na liście.",
         "not_stored": "Nie udało się zapisać konfiguracji."
       },
+      "expert": {
+        "default": "Domyślny ({level})",
+        "log_level": "Poziom logowania",
+        "note": "Do wyszukiwania błędów. Poziom logowania inny niż domyślny pozostaje, dopóki nie zostanie przywrócony domyślny. Debug i trace spowalniają sterownik.",
+        "title": "Ustawienia zaawansowane"
+      },
       "menu": {
         "action": "Akcja",
         "add": "Dodaj nowe urządzenie",

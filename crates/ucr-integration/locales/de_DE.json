@@ -24,6 +24,12 @@
         "not_in_list": "Diese Auswahl ist nicht in der Liste.",
         "not_stored": "Die Konfiguration konnte nicht gespeichert werden."
       },
+      "expert": {
+        "default": "Standard ({level})",
+        "log_level": "Log-Level",
+        "note": "Für die Fehlersuche. Ein anderes Log-Level als der Standard bleibt, bis es auf den Standard zurückgesetzt wird. Debug und Trace verlangsamen den Treiber.",
+        "title": "Experteneinstellungen"
+      },
       "menu": {
         "action": "Aktion",
         "add": "Neues Gerät hinzufügen",

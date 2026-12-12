@@ -65,7 +65,7 @@ impl Form {
 /// Every field has an id, by which the flow reads the user's value, and a label shown next to
 /// it.
 #[derive(Debug, Clone)]
-pub struct Field(wire::Setting);
+pub struct Field(pub(crate) wire::Setting);
 
 impl Field {
     fn new(id: impl Into<String>, label: impl Into<Text>, field: wire::Field) -> Self {

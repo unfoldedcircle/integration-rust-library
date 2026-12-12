@@ -24,6 +24,12 @@
         "not_in_list": "Esta opción no está en la lista.",
         "not_stored": "No se ha podido guardar la configuración."
       },
+      "expert": {
+        "default": "Predeterminado ({level})",
+        "log_level": "Nivel de registro",
+        "note": "Para buscar errores. Un nivel de registro distinto del predeterminado se mantiene hasta que se vuelva al predeterminado. Debug y trace ralentizan el controlador.",
+        "title": "Ajustes avanzados"
+      },
       "menu": {
         "action": "Acción",
         "add": "Añadir un dispositivo nuevo",
