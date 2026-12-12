@@ -17,7 +17,9 @@
 
 use std::fmt;
 use std::io::IsTerminal;
+use std::path::PathBuf;
 use std::str::FromStr;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use tracing::level_filters::LevelFilter;
 use tracing::{Event, Subscriber};
@@ -29,10 +31,13 @@ use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{Layer, Registry, reload};
 
 use crate::Text;
+use crate::config::{ConfigError, ConfigStore, config_dir};
 use crate::setup::{DropdownField, Field};
 
 /// The environment variable with the log level.
 const LEVEL_VARIABLE: &str = "UC_LOG_LEVEL";
+/// The file in the configuration directory with the level the user chose.
+const LEVEL_FILE: &str = "log_level.json";
 /// Set by systemd for a service whose output goes to the journal.
 const JOURNAL_VARIABLE: &str = "JOURNAL_STREAM";
 
@@ -106,14 +111,42 @@ impl FromStr for Level {
 /// Changes the log level while the driver runs. Returned by [`init`].
 ///
 /// A user cannot set environment variables for a driver that runs on the Remote. A driver can
-/// offer the debug level as an option of its setup instead, and set it here.
+/// offer the log level as an expert option of its setup instead: the level the user chooses
+/// overrides the default level until the user sets it back (see
+/// [`override_level`](Self::override_level)).
 #[derive(Debug, Clone)]
 pub struct LogHandle {
     filter: reload::Handle<LevelFilter, Registry>,
+    /// The level from the code, `UC_LOG_LEVEL` or info.
+    default: Level,
+    /// The level the user chose instead, as in the file.
+    overridden: Arc<Mutex<Option<Level>>>,
+    /// Where the level the user chose is kept.
+    file: PathBuf,
 }
 
+/// The value of [`LogHandle::override_field`] that sets the level back to the default.
+pub const DEFAULT_LEVEL: &str = "default";
+
+const LEVELS: [Level; 5] = [
+    Level::Error,
+    Level::Warn,
+    Level::Info,
+    Level::Debug,
+    Level::Trace,
+];
+
 impl LogHandle {
-    /// Sets the log level from now on.
+    fn new(filter: reload::Handle<LevelFilter, Registry>, default: Level) -> Self {
+        Self {
+            filter,
+            default,
+            overridden: Arc::default(),
+            file: config_dir().join(LEVEL_FILE),
+        }
+    }
+
+    /// Sets the log level from now on, until the driver ends.
     pub fn set_level(&self, level: Level) {
         // An error means the subscriber is gone, and with it the output.
         let _ = self.filter.reload(level.filter());
@@ -126,6 +159,42 @@ impl LogHandle {
             .into_iter()
             .find(|level| level.filter() == filter)
             .unwrap_or(Level::Error)
+    }
+
+    /// The level the driver has without an override: the one given in code, or else the one
+    /// in `UC_LOG_LEVEL`, or else info.
+    pub fn default_level(&self) -> Level {
+        self.default
+    }
+
+    /// The level the user chose instead of the default, if any.
+    pub fn overridden_level(&self) -> Option<Level> {
+        *self
+            .overridden
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Overrides the default level with `level` from now on, also after the driver starts
+    /// again; `None` sets the default level again. The override is kept in the file
+    /// `log_level.json` of the [configuration directory](crate::config::config_dir), and
+    /// [`init`] starts with it.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError`] if the file cannot be written or removed. The level is set all the
+    /// same, until the driver ends.
+    pub async fn override_level(&self, level: Option<Level>) -> Result<(), ConfigError> {
+        self.set_level(level.unwrap_or(self.default));
+        *self
+            .overridden
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = level;
+        let store = ConfigStore::<String>::at(&self.file);
+        match level {
+            Some(level) => store.store(&level.name().to_owned()).await,
+            None => store.remove().await,
+        }
     }
 
     /// A field for a setup page that lets the user choose the log level, with the current
@@ -142,23 +211,46 @@ impl LogHandle {
     /// # }
     /// ```
     ///
-    /// The level is that of the running driver. To have it after a restart, store it with
-    /// the configuration of the driver and start with [`init_with_level`].
+    /// The level is that of the running driver. To keep it after a restart, use
+    /// [`override_field`](Self::override_field) and [`override_level`](Self::override_level).
     pub fn level_field(&self, id: impl Into<String>, label: impl Into<Text>) -> DropdownField {
-        let levels = [
-            Level::Error,
-            Level::Warn,
-            Level::Info,
-            Level::Debug,
-            Level::Trace,
-        ];
-        let items = levels.map(|level| (level.name(), level.name()));
+        let items = LEVELS.map(|level| (level.name(), level.name()));
         Field::dropdown(id, label, items).selected(self.level().name())
+    }
+
+    /// A field for a setup page that lets the user override the default level: its first
+    /// item, with the value [`DEFAULT_LEVEL`] and the text `default`, means no override, the
+    /// others are the levels by their names. The override is selected, or else the first
+    /// item. Turn the value into an override with [`parse_override`].
+    pub fn override_field(
+        &self,
+        id: impl Into<String>,
+        label: impl Into<Text>,
+        default: impl Into<Text>,
+    ) -> DropdownField {
+        let levels = LEVELS.map(|level| (level.name().to_owned(), Text::from(level.name())));
+        let items = std::iter::once((DEFAULT_LEVEL.to_owned(), default.into())).chain(levels);
+        let selected = self.overridden_level().map_or(DEFAULT_LEVEL, Level::name);
+        Field::dropdown(id, label, items).selected(selected)
+    }
+}
+
+/// The override a value of [`LogHandle::override_field`] stands for: `None` for
+/// [`DEFAULT_LEVEL`], else the level of that name.
+///
+/// # Errors
+///
+/// [`UnknownLevel`] if the value is neither.
+pub fn parse_override(value: &str) -> Result<Option<Level>, UnknownLevel> {
+    match value {
+        DEFAULT_LEVEL => Ok(None),
+        name => name.parse().map(Some),
     }
 }
 
 /// Sets up the log output of the process, with the level of the environment variable
-/// `UC_LOG_LEVEL` (`trace`, `debug`, `info`, `warn` or `error`) or else info.
+/// `UC_LOG_LEVEL` (`trace`, `debug`, `info`, `warn` or `error`), or else info, as the
+/// default. A level the user chose with [`LogHandle::override_level`] overrides it.
 ///
 /// The output goes to standard output. If systemd sends it to the journal, as on the Remote,
 /// every line starts with the priority of its level (`<3>` for an error, for example) and has
@@ -185,26 +277,58 @@ pub fn init() -> LogHandle {
     )
 }
 
-/// Sets up the log output of the process as [`init`] does, with the given level.
+/// The level in the file, if there is one.
+fn stored_level(file: &std::path::Path) -> Result<Option<Level>, String> {
+    let content = match std::fs::read(file) {
+        Ok(content) => content,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("{}: {error}", file.display())),
+    };
+    let name: String = serde_json::from_slice(&content)
+        .map_err(|_| format!("{}: not the name of a level", file.display()))?;
+    name.parse()
+        .map(Some)
+        .map_err(|_| format!("{}: not the name of a level", file.display()))
+}
+
+/// Sets up the log output of the process as [`init`] does, with the given level as the
+/// default. A level the user chose with [`LogHandle::override_level`] overrides it.
 ///
 /// # Panics
 ///
 /// If the process has a log output already.
 pub fn init_with_level(level: Level) -> LogHandle {
+    let log = output(level);
+    match stored_level(&log.file) {
+        Ok(stored) => {
+            if let Some(stored) = stored {
+                log.set_level(stored);
+            }
+            *log.overridden
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = stored;
+        }
+        Err(error) => tracing::warn!(%error, "the chosen log level is ignored"),
+    }
+    log
+}
+
+/// Installs the log output with the level: to the journal, or lines.
+fn output(level: Level) -> LogHandle {
     let journal_stream = std::env::var(JOURNAL_VARIABLE).ok();
     let journal_stream = journal_stream.filter(|stream| !stream.is_empty());
     #[cfg(feature = "journald")]
     if let Some(journal) = journal_stream.as_deref().and_then(journald::layer) {
         let (filter, handle) = reload::Layer::new(level.filter());
         Registry::default().with(filter).with(journal).init();
-        return LogHandle { filter: handle };
+        return LogHandle::new(handle, level);
     }
     let journal = journal_stream.is_some();
     let colours = !journal && std::io::stdout().is_terminal();
-    let (subscriber, handle) = subscriber(level, journal, colours, std::io::stdout);
+    let (subscriber, log) = subscriber(level, journal, colours, std::io::stdout);
     // Also takes the records of the `log` facade.
     subscriber.init();
-    handle
+    log
 }
 
 /// The log output: a level that can be changed, and lines in the format for the journal or for
@@ -227,7 +351,7 @@ where
         lines.with_ansi(colours).boxed()
     };
     let subscriber = Registry::default().with(filter).with(lines);
-    (subscriber, LogHandle { filter: handle })
+    (subscriber, LogHandle::new(handle, level))
 }
 
 /// Records sent to the journal over its socket.
@@ -359,6 +483,49 @@ mod tests {
         let (subscriber, handle) = subscriber(level, journal, false, output.clone());
         tracing::subscriber::with_default(subscriber, || log(&handle));
         output.lines()
+    }
+
+    #[tokio::test]
+    async fn an_override_is_kept_until_it_is_set_back() {
+        let dir = std::env::temp_dir().join(format!("ucr-log-level-{}", std::process::id()));
+        let (_subscriber, mut log) = subscriber(Level::Info, false, false, io::sink);
+        log.file = dir.join(LEVEL_FILE);
+        assert_eq!(stored_level(&log.file), Ok(None));
+        let selected = |log: &LogHandle| {
+            let field = Field::from(log.override_field("log_level", "Log level", "Default"));
+            serde_json::to_value(field.0).unwrap()["field"]["dropdown"]["value"].clone()
+        };
+        assert_eq!(selected(&log), "default");
+
+        log.override_level(Some(Level::Debug)).await.unwrap();
+        assert_eq!(
+            (log.level(), log.overridden_level()),
+            (Level::Debug, Some(Level::Debug))
+        );
+        assert_eq!(std::fs::read_to_string(&log.file).unwrap(), "\"debug\"");
+        assert_eq!(stored_level(&log.file), Ok(Some(Level::Debug)));
+        assert_eq!(selected(&log), "debug");
+
+        // Back to the default: the file is gone.
+        log.override_level(None).await.unwrap();
+        assert_eq!((log.level(), log.overridden_level()), (Level::Info, None));
+        assert_eq!(stored_level(&log.file), Ok(None));
+
+        // What the user may have edited by hand.
+        for content in ["\"WARNING\"", "\"loud\"", "debug"] {
+            std::fs::write(&log.file, content).unwrap();
+            let expected = (content == "\"WARNING\"").then_some(Level::Warn);
+            assert_eq!(
+                stored_level(&log.file).ok().flatten(),
+                expected,
+                "{content}"
+            );
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+
+        assert_eq!(parse_override("default"), Ok(None));
+        assert_eq!(parse_override("trace"), Ok(Some(Level::Trace)));
+        assert_eq!(parse_override("loud"), Err(UnknownLevel));
     }
 
     #[test]

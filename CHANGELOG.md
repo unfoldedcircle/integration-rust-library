@@ -11,6 +11,9 @@ _Changes in the next release_
 
 ### Added
 
+- A level the user chooses overrides the default log level (from the code, `UC_LOG_LEVEL` or info) until it is set
+  back, also after a restart: `LogHandle::override_level`, `override_field` and `logging::parse_override`.
+  `DeviceSetupFlow::with_log_level` offers it as an expert setting: a checkbox `expert` in the menu of a later setup.
 - The menu of `DeviceSetupFlow` offers `backup_restore`: the configured devices as JSON text to copy, and a backup
   pasted back replaces them. A text that is not a backup is refused and changes nothing. `DeviceStore::replace` sets
   all devices at once.

@@ -24,6 +24,12 @@
         "not_in_list": "Táto voľba nie je v zozname.",
         "not_stored": "Nastavenie sa nepodarilo uložiť."
       },
+      "expert": {
+        "default": "Predvolená ({level})",
+        "log_level": "Úroveň protokolovania",
+        "note": "Na hľadanie chýb. Iná úroveň protokolovania ako predvolená zostane, kým sa nevráti na predvolenú. Debug a trace spomaľujú ovládač.",
+        "title": "Rozšírené nastavenia"
+      },
       "menu": {
         "action": "Akcia",
         "add": "Pridať nové zariadenie",

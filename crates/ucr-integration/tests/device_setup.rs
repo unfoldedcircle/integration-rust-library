@@ -138,6 +138,13 @@ impl Drop for Setup {
 }
 
 async fn setup_with(stored: &[Tv]) -> Setup {
+    setup_with_flow(stored, |flow| flow).await
+}
+
+async fn setup_with_flow(
+    stored: &[Tv],
+    configure: impl FnOnce(DeviceSetupFlow<TvSetup>) -> DeviceSetupFlow<TvSetup>,
+) -> Setup {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let name = format!(
         "ucr-integration-setup-{}-{}",
@@ -159,7 +166,7 @@ async fn setup_with(stored: &[Tv]) -> Setup {
     // The driver words one text of the pages for its devices.
     let own = r#"{ "setup": { "devices": { "address": { "note": "Leave empty to search for TVs." } } } }"#;
     let own = Catalog::builder().language("en_US", own).build().unwrap();
-    let flow = DeviceSetupFlow::new(tvs.clone(), devices.clone()).with_texts(&own);
+    let flow = configure(DeviceSetupFlow::new(tvs.clone(), devices.clone()).with_texts(&own));
     let driver = Driver::start_with(|builder| builder.setup(flow)).await;
     Setup {
         driver,
@@ -487,6 +494,54 @@ async fn a_text_that_is_not_a_backup_changes_nothing() {
     answer(&mut remote, json!({ "config": "[]" })).await;
     assert_eq!(result(&mut remote).await.to_string(), OK);
     assert_eq!(setup.change().await, DeviceChange::Removed(tv("1")));
+}
+
+#[cfg(feature = "logging")]
+#[tokio::test]
+async fn the_expert_settings_override_the_log_level_and_set_it_back() {
+    use ucr_integration::logging::{self, Level};
+
+    // The override is kept in the configuration directory; what is there before stays.
+    let file = ucr_integration::config::config_dir().join("log_level.json");
+    let before = std::fs::read(&file).ok();
+    let _ = std::fs::remove_file(&file);
+    let log = logging::init_with_level(Level::Info);
+    let setup = setup_with_flow(&[tv("1")], |flow| flow.with_log_level(log.clone())).await;
+    let mut remote = setup.remote().await;
+
+    // The expert page: the default is selected.
+    let mut expert = async |level: &str| {
+        start(&mut remote, true).await;
+        let (_, fields) = page(&mut remote).await;
+        assert_eq!(fields["expert"], Value::Null);
+        // Ticked, the expert settings come instead of the action.
+        let menu = json!({ "choice": "1", "action": "remove", "expert": "true" });
+        answer(&mut remote, menu).await;
+        let event = setup_event(&mut remote).await;
+        let field = event["require_user_action"]["input"]["settings"][1].clone();
+        answer(&mut remote, json!({ "log_level": level })).await;
+        assert_eq!(result(&mut remote).await.to_string(), OK);
+        field
+    };
+    let field = expert("debug").await;
+    assert_eq!(field["id"], "log_level");
+    let dropdown = &field["field"]["dropdown"];
+    assert_eq!(dropdown["value"], "default");
+    assert_eq!(dropdown["items"][0]["label"]["en"], "Default (info)");
+    assert_eq!(log.level(), Level::Debug);
+    let kept = std::fs::read_to_string(&file);
+
+    // Back to the default.
+    let field = expert("default").await;
+    assert_eq!(field["field"]["dropdown"]["value"], "debug");
+    assert_eq!(log.level(), Level::Info);
+    let gone = !file.exists();
+    if let Some(before) = before {
+        std::fs::write(&file, before).unwrap();
+    }
+    assert_eq!(kept.unwrap(), "\"debug\"");
+    assert!(gone);
+    assert_eq!(setup.devices.all(), [tv("1")]);
 }
 
 #[tokio::test]

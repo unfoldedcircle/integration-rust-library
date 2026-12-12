@@ -184,6 +184,9 @@ pub struct DeviceSetupFlow<S: DeviceSetup> {
     setup: S,
     devices: DeviceStore<S::Device>,
     texts: Catalog,
+    /// The log output, whose level the menu offers.
+    #[cfg(feature = "logging")]
+    log: Option<crate::logging::LogHandle>,
 }
 
 impl<S: DeviceSetup> std::fmt::Debug for DeviceSetupFlow<S> {
@@ -200,6 +203,11 @@ const CONFIGURE: &str = "configure";
 const REMOVE: &str = "remove";
 const RESET: &str = "reset";
 const BACKUP_RESTORE: &str = "backup_restore";
+/// The checkbox of the menu for the expert settings, and the field of the log level.
+#[cfg(feature = "logging")]
+const EXPERT: &str = "expert";
+#[cfg(feature = "logging")]
+const LOG_LEVEL: &str = "log_level";
 
 impl<S: DeviceSetup> DeviceSetupFlow<S> {
     /// The flow that sets devices up with `setup` and keeps them in `devices`.
@@ -208,7 +216,28 @@ impl<S: DeviceSetup> DeviceSetupFlow<S> {
             setup,
             devices,
             texts: Catalog::library(),
+            #[cfg(feature = "logging")]
+            log: None,
         }
+    }
+
+    /// Offers the log level as an expert setting. The menu of a later setup then has a
+    /// checkbox `expert`; when the user ticks it, the setup shows the expert settings instead
+    /// of doing the chosen action. There the user can override the default log level, or set
+    /// it back (see [`LogHandle::override_level`](crate::logging::LogHandle::override_level)).
+    ///
+    /// ```no_run
+    /// # use ucr_integration::setup::{DeviceSetup, DeviceSetupFlow};
+    /// # fn example<S: DeviceSetup>(tv_setup: S, devices: ucr_integration::config::DeviceStore<S::Device>) {
+    /// let log = ucr_integration::logging::init();
+    /// let flow = DeviceSetupFlow::new(tv_setup, devices).with_log_level(log);
+    /// # }
+    /// ```
+    #[cfg(feature = "logging")]
+    #[must_use]
+    pub fn with_log_level(mut self, log: crate::logging::LogHandle) -> Self {
+        self.log = Some(log);
+        self
     }
 
     /// Takes the texts of the pages from `texts` where it has their keys, and from the
@@ -250,13 +279,23 @@ impl<S: DeviceSetup> DeviceSetupFlow<S> {
             actions.push((RESET, self.text("menu.reset")));
         }
         actions.push((BACKUP_RESTORE, self.text("menu.backup_restore")));
+
         // The first item of each is selected.
         let choice = Field::dropdown("choice", self.text("menu.devices"), choices);
         let action = Field::dropdown("action", self.text("menu.action"), actions);
         let form = Form::new(self.text("menu.title"))
             .field(choice)
             .field(action);
+        #[cfg(feature = "logging")]
+        let form = match self.log {
+            Some(_) => form.field(Field::checkbox(EXPERT, self.text("expert.title"), false)),
+            None => form,
+        };
         let input = ctx.ask(form).await?;
+        #[cfg(feature = "logging")]
+        if let Some(log) = self.log.as_ref().filter(|_| input.checked(EXPERT)) {
+            return self.expert(ctx, log).await;
+        }
 
         let chosen = || {
             let device = input
@@ -320,6 +359,35 @@ impl<S: DeviceSetup> DeviceSetupFlow<S> {
             };
             input = ctx.ask_again(form(text), error).await?;
         }
+    }
+
+    /// Shows the expert settings: the log level, to override the default level or to set
+    /// it back.
+    #[cfg(feature = "logging")]
+    async fn expert(
+        &self,
+        ctx: &mut SetupContext,
+        log: &crate::logging::LogHandle,
+    ) -> Result<(), SetupError> {
+        let default = self.texts.format(
+            "setup.devices.expert.default",
+            &Args::new().with("level", log.default_level().to_string()),
+        );
+        let level = log.override_field(LOG_LEVEL, self.text("expert.log_level"), default);
+        let note = Field::label("info", self.text("expert.title"), self.text("expert.note"));
+        let form = Form::new(self.text("expert.title"))
+            .field(note)
+            .field(level);
+        let input = ctx.ask(form).await?;
+        let level = crate::logging::parse_override(input.text(LOG_LEVEL)?)
+            .map_err(|_| SetupError::invalid_input(self.text("error.not_in_list")))?;
+        if ctx.abort_token().is_cancelled() {
+            return Err(SetupError::aborted());
+        }
+        log.override_level(level).await.map_err(|error| {
+            error!(%error, "the log level cannot be stored");
+            SetupError::other(self.text("error.not_stored"))
+        })
     }
 
     /// Finds, pairs and stores a device. `to_others`: there are configured devices, which
