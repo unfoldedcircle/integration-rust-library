@@ -339,9 +339,9 @@ async fn audio_belongs_to_the_remote_that_started_the_session() {
     start(&mut speaker).await;
 
     other.voice_data(8, &[5]).await.unwrap();
-    // A frame that is no voice message is answered as malformed.
+    // A frame that is no protobuf counts as malformed, but has no id to answer.
     other.send_binary(b"junk".to_vec()).await.unwrap();
-    assert_eq!(other.next_message().await.unwrap()["code"], 400);
+    other.expect_silence(SILENCE).await.unwrap();
 
     speaker.voice_data(8, &[7]).await.unwrap();
     speaker.voice_end(8).await.unwrap();

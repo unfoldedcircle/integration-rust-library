@@ -24,8 +24,8 @@ use crate::MessageTracing;
 use crate::auth::token_matches;
 use crate::engine::core::{ConnId, Input};
 use crate::engine::{Batch, Command, Link, OUTBOUND_QUEUE, Outbound};
-use crate::protocol::voice::{self, VoiceFrame};
-use crate::protocol::{self, ParseError, trace};
+use crate::protocol::voice::{self, NotProtobuf, VoiceFrame};
+use crate::protocol::{self, trace};
 
 /// The header of the connection request that may carry the token.
 const AUTH_HEADER: &str = "auth-token";
@@ -226,17 +226,17 @@ async fn connection<S>(
                         Message::Binary(data) => {
                             let bytes = data.len();
                             let input = match voice::decode(data) {
-                                Some(frame) => {
+                                Ok(Some(frame)) => {
                                     if config.tracing.incoming() {
                                         trace_voice_frame(&frame, bytes);
                                     }
                                     Input::VoiceFrame { conn, frame }
                                 }
-                                None => {
-                                    let reason = "not a valid binary message";
-                                    let error = ParseError { id: None, reason };
-                                    Input::Invalid { conn, error }
+                                Ok(None) => {
+                                    debug!(bytes, "ignored a binary message of a newer Remote");
+                                    continue;
                                 }
+                                Err(NotProtobuf) => Input::InvalidBinary { conn },
                             };
                             if commands.send(Command::Input(input)).await.is_err() {
                                 break Some(CLOSE_AWAY);

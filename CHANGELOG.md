@@ -122,6 +122,9 @@ _Changes in the next release_
 
 ### Changed
 
+- What a newer Remote adds does not break a message: an unknown `cat` or other field of a message, an extra field of a
+  setup answer and `entity_ids: null` are accepted. A binary message the library does not know is ignored; a binary
+  frame that is not protobuf counts as malformed but is not answered with a JSON `result`.
 - `IntegrationBuilder::bind` rejects settings that would fail in every connection (`Error::InvalidSetting`): a
   heartbeat interval of zero or over a day, a timeout shorter than the interval, a largest message size or a command
   timeout of zero. It also rejects metadata with an empty version or a language key that is not a valid language code.

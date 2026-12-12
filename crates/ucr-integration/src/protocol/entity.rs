@@ -1,7 +1,9 @@
-//! The entity messages on the wire.
+//! The entity messages and the setup answers on the wire.
 //!
-//! `uc_api` has types for them, but with a closed enum for the entity type: a message with an
-//! entity type it does not know could neither be read nor written.
+//! `uc_api` has types for them, but with a closed enum for the entity type, and a setup answer
+//! type that rejects any other field: a message of a newer Remote could not be read.
+
+use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -54,8 +56,23 @@ pub(crate) struct EntityCommand {
 /// The data of `subscribe_events` and `unsubscribe_events`.
 #[derive(Debug, Default, Deserialize)]
 pub(crate) struct EntityIds {
-    #[serde(default)]
+    /// Missing or `null`: no ids, which the requests take as all entities.
+    #[serde(default, deserialize_with = "null_is_empty")]
     pub(crate) entity_ids: Vec<String>,
+}
+
+fn null_is_empty<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<String>, D::Error> {
+    Option::<Vec<String>>::deserialize(deserializer).map(Option::unwrap_or_default)
+}
+
+/// The data of `set_driver_user_data`: input values or a confirmation. Other fields are
+/// ignored, so that a newer Remote that adds one can still answer a setup page.
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct SetupUserData {
+    pub(crate) input_values: Option<HashMap<String, String>>,
+    pub(crate) confirm: Option<bool>,
 }
 
 /// The data of `get_available_entities`.
