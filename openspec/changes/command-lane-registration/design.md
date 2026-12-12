@@ -71,8 +71,8 @@ Current State Analysis, measured at commit `e009348` (`main`), paths relative to
 
 ## Risks / Trade-offs
 
-- [A handler that holds the lane busy delays the forgetting of nothing] → Removals are taken
-  while the handler runs, too.
+- [The lane waits for the cancellation of every handler it holds] → One small future per
+  entity of the lane; it ends when the entity is removed or the lane ends.
 - [An old handle that adds while its device is being removed] → The engine's existing check
   answers `UnknownDevice` if the device is gone; if a device with the same id was added in the
   same moment, the entity lands on the old lane. This is the driver racing itself, and is

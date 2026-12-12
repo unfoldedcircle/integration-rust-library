@@ -14,7 +14,7 @@ use serde_json::{Map, Value};
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
-use tracing::warn;
+use tracing::{debug, warn};
 
 use self::core::{ConnId, Core, Dispatch, Effect, Input};
 use crate::device::Use;
@@ -82,9 +82,11 @@ pub(crate) enum Command {
 
 /// What executes the commands of an entity.
 pub(crate) enum Executor {
-    /// A command lane. `jobs` is its queue; `removed` tells it when the entity is removed.
+    /// A command lane. `jobs` is its queue, `key` the registration of the entity's handler;
+    /// `removed` tells it when the entity is removed or was not added.
     Lane {
         jobs: mpsc::Sender<Job>,
+        key: u64,
         removed: CancellationToken,
     },
     /// The voice handler of a voice assistant, started per voice session.
@@ -118,17 +120,23 @@ impl Links {
         let Some(link) = self.0.get(&conn) else {
             return;
         };
-        if link.outbound.try_send(outbound).is_err() {
-            warn!(conn, "closing: the Remote does not read its messages");
-            link.cancel.cancel();
-            self.0.remove(&conn);
+        match link.outbound.try_send(outbound) {
+            Ok(()) => return,
+            Err(TrySendError::Full(_)) => {
+                warn!(conn, "closing: the Remote does not read its messages");
+            }
+            Err(TrySendError::Closed(_)) => debug!(conn, "the connection is closed"),
         }
+        link.cancel.cancel();
+        self.0.remove(&conn);
     }
 }
 
 /// The engine's side of the lane that executes the commands of an entity.
 struct EntityLink {
     jobs: mpsc::Sender<Job>,
+    /// The registration of the entity's handler in the lane.
+    key: u64,
     /// Tells the lane that the entity was removed.
     removed: CancellationToken,
 }
@@ -148,23 +156,24 @@ impl Workers {
     /// with if the lane cannot take it.
     fn dispatch(&self, dispatch: Dispatch) -> Result<(), (ConnId, u32, CommandError)> {
         let (conn, req_id) = (dispatch.conn, dispatch.req_id);
-        let not_found = || CommandError::NotFound(format!("entity {}", dispatch.entity_id));
+        let not_found = |id: &str| CommandError::NotFound(format!("entity {id}"));
         let Some(link) = self.0.get(&dispatch.entity_id) else {
-            return Err((conn, req_id, not_found()));
+            return Err((conn, req_id, not_found(&dispatch.entity_id)));
         };
         let error = match link.jobs.try_send(Job {
             conn,
             req_id,
-            entity_id: dispatch.entity_id.clone(),
-            cmd_id: dispatch.cmd_id.clone(),
-            params: dispatch.params.clone(),
+            key: link.key,
+            entity_id: dispatch.entity_id,
+            cmd_id: dispatch.cmd_id,
+            params: dispatch.params,
         }) {
             Ok(()) => return Ok(()),
-            Err(TrySendError::Full(_)) => {
-                warn!(entity = dispatch.entity_id, "too many commands are waiting");
+            Err(TrySendError::Full(job)) => {
+                warn!(entity = job.entity_id, "too many commands are waiting");
                 CommandError::ServiceUnavailable("too many commands are waiting".into())
             }
-            Err(TrySendError::Closed(_)) => not_found(),
+            Err(TrySendError::Closed(job)) => not_found(&job.entity_id),
         };
         Err((conn, req_id, error))
     }
@@ -233,13 +242,17 @@ pub(crate) async fn run(
                         browsers.insert(id.clone(), browser);
                     }
                     match executor {
-                        Executor::Lane { jobs, removed } => {
-                            workers.0.insert(id, EntityLink { jobs, removed });
+                        Executor::Lane { jobs, key, removed } => {
+                            let link = EntityLink { jobs, key, removed };
+                            workers.0.insert(id, link);
                         }
                         Executor::Voice(handler) => {
                             voice_handlers.insert(id, handler);
                         }
                     }
+                } else if let Executor::Lane { removed, .. } = executor {
+                    // The lane forgets the handler of an entity that was not added.
+                    removed.cancel();
                 }
                 let _ = reply.send(result);
                 effects
@@ -548,6 +561,7 @@ mod tests {
     fn entity_link(jobs: mpsc::Sender<Job>) -> EntityLink {
         EntityLink {
             jobs,
+            key: 1,
             removed: CancellationToken::new(),
         }
     }

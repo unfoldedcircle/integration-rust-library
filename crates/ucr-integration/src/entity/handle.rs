@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use tokio::sync::{mpsc, oneshot};
 
-use super::worker::Lane;
+use super::worker::{Lane, Registered};
 use super::{CommandError, Entity, EntityKind};
 use crate::Error;
 use crate::engine::core::Input;
@@ -102,7 +102,10 @@ async fn add_with<K: EntityKind>(
     K::validate(&entity.def.features, &entity.def.options).map_err(Error::InvalidEntity)?;
     let handle = EntityHandle::new(entity.id(), commands.clone());
     // The handler first, so that the first command for the entity finds it.
-    let removed = lane.register(handle.clone(), handler).await?;
+    let Registered { key, removed } = lane.register(handle.clone(), handler).await?;
+    // Until the engine has the add, dropping it or failing to send it forgets the handler.
+    // Afterwards the engine decides, and forgets the handler of an add it rejects.
+    let unsent = removed.clone().drop_guard();
 
     let (reply, result) = oneshot::channel();
     let add = Command::AddEntity {
@@ -111,30 +114,25 @@ async fn add_with<K: EntityKind>(
         device,
         executor: Executor::Lane {
             jobs: lane.jobs(),
-            removed: removed.clone(),
+            key,
+            removed,
         },
         browser,
         reply,
     };
-    let added = async {
-        commands.send(add).await.map_err(|_| Error::Stopped)?;
-        result.await.map_err(|_| Error::Stopped)?
-    };
-    match added.await {
-        Ok(()) => Ok(handle),
-        Err(error) => {
-            // The lane forgets the handler.
-            removed.cancel();
-            Err(error)
-        }
-    }
+    commands.send(add).await.map_err(|_| Error::Stopped)?;
+    unsent.disarm();
+    result.await.map_err(|_| Error::Stopped)??;
+    Ok(handle)
 }
 
 /// Executes the commands a Remote sends for an entity.
 ///
 /// The library calls [`command`](Self::command) for one command of the entity at a time, in the
-/// order the commands arrived, on a task of its own: other entities and the connections to the
-/// Remotes are not held up while it runs. A call that takes longer than the command timeout
+/// order the commands arrived, on a task of its own: the connections to the Remotes, entities
+/// without a device and the entities of other devices are not held up while it runs. The
+/// entities of one [device](crate::DeviceHandle) share that task, so their commands wait for
+/// each other. A call that takes longer than the command timeout
 /// (10 seconds unless [configured](crate::IntegrationBuilder::command_timeout)) is dropped and
 /// the Remote is told that the command timed out.
 ///
