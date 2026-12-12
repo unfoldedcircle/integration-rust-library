@@ -24,6 +24,8 @@ mod metadata;
 mod protocol;
 pub mod setup;
 mod state;
+#[cfg(test)]
+mod strategies;
 pub mod supervisor;
 mod text;
 #[cfg(feature = "tls")]

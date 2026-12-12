@@ -127,6 +127,8 @@ _Changes in the next release_
 
 ### Changed
 
+- Message tracing also hides secrets and shortens long strings next to the `cookies` of a web view: before, only
+  the value of each cookie was hidden.
 - Uses `uc_api` 0.24.0. Setup answers are read with its `IntegrationSetup`, which now ignores fields it does not know.
   `NumberField::steps` takes any number, so that a setup field can step by `0.5`.
 - Implements Integration API 0.20.1 (`INTEGRATION_API_VERSION`).
