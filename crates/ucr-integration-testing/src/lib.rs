@@ -251,7 +251,20 @@ impl RemoteSimulator {
         msg_data: Option<Value>,
     ) -> Result<Value, SimulatorError> {
         let id = self.send_request(msg, msg_data).await?;
-        self.expect(&format!("the response to `{msg}`"), |message| {
+        self.expect_response(id).await
+    }
+
+    /// Returns the response to the request with the given id, as
+    /// [`send_request`](Self::send_request) returned it.
+    ///
+    /// Other messages that arrive before it are kept for the following calls.
+    ///
+    /// # Errors
+    ///
+    /// [`SimulatorError::Timeout`] if the response does not arrive in time,
+    /// [`SimulatorError::Closed`] if the driver closes the connection instead.
+    pub async fn expect_response(&mut self, id: u32) -> Result<Value, SimulatorError> {
+        self.expect(&format!("the response to request {id}"), |message| {
             message["kind"] == "resp" && message["req_id"] == id
         })
         .await
@@ -455,7 +468,24 @@ impl RemoteSimulator {
     }
 
     /// Returns the first message that matches, from the kept ones or from the connection.
-    async fn expect(
+    /// `what` names the message in the error of a timeout.
+    ///
+    /// Other messages that arrive before it are kept for the following calls.
+    ///
+    /// ```no_run
+    /// # async fn example(remote: &mut ucr_integration_testing::RemoteSimulator) {
+    /// let response = remote
+    ///     .expect("a response", |message| message["kind"] == "resp")
+    ///     .await
+    ///     .unwrap();
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`SimulatorError::Timeout`] if no such message arrives in time,
+    /// [`SimulatorError::Closed`] if the driver closes the connection instead.
+    pub async fn expect(
         &mut self,
         what: &str,
         matches: impl Fn(&Value) -> bool,
