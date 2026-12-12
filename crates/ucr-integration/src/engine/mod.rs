@@ -173,12 +173,13 @@ impl Workers {
 /// Runs the engine until `shutdown` is cancelled.
 ///
 /// `sender` is the engine's own queue, for the timers and setup flows it starts. `flow` is the
-/// setup flow of the driver, if it has one, and `discovery` what it discovers devices with.
+/// setup flow of the driver, if it has one, with the setup timeout, and `discovery` what it
+/// discovers devices with.
 pub(crate) async fn run(
     mut core: Core,
     mut commands: mpsc::Receiver<Command>,
     sender: mpsc::WeakSender<Command>,
-    flow: Option<ErasedFlow>,
+    flow: Option<(ErasedFlow, Option<Duration>)>,
     discovery: Discovery,
     command_timeout: Duration,
     shutdown: CancellationToken,
@@ -320,9 +321,10 @@ pub(crate) async fn run(
                     });
                 }
                 Effect::StartSetup { setup: id, request } => {
-                    if let (Some(flow), Some(engine)) = (&flow, sender.upgrade()) {
+                    if let (Some((flow, timeout)), Some(engine)) = (&flow, sender.upgrade()) {
                         let discovery = discovery.clone();
-                        setup = Some(setup::spawn(flow, id, request, engine, discovery));
+                        let link = setup::spawn(flow, id, request, engine, discovery, *timeout);
+                        setup = Some(link);
                     }
                 }
                 Effect::SetupReply { setup: id, data } => {
