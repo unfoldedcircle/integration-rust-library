@@ -10,6 +10,7 @@ use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::{CancellationToken, DropGuard};
+use tracing::error;
 
 use crate::device::{DeviceHandle, Use};
 use crate::discovery::{Discovery, MdnsProvider};
@@ -191,8 +192,14 @@ impl Integration {
         // Neither task ends before it is told to, unless it failed.
         let engine_failed = tokio::select! {
             () = shutdown => None,
-            _ = &mut engine => Some(true),
-            _ = &mut server => Some(false),
+            ended = &mut engine => {
+                log_end("engine", ended);
+                Some(true)
+            }
+            ended = &mut server => {
+                log_end("server", ended);
+                Some(false)
+            }
         };
         stop.cancel();
         #[cfg(feature = "mdns")]
@@ -203,7 +210,14 @@ impl Integration {
         match engine_failed {
             None => {
                 let (engine, server) = tokio::join!(engine, server);
-                if engine.is_err() || server.is_err() {
+                let failed = engine.is_err() || server.is_err();
+                if let Err(error) = engine {
+                    log_end::<()>("engine", Err(error));
+                }
+                if let Err(error) = server {
+                    log_end::<()>("server", Err(error));
+                }
+                if failed {
                     return Err(Error::Stopped);
                 }
                 Ok(())
@@ -218,6 +232,16 @@ impl Integration {
                 Err(Error::Stopped)
             }
         }
+    }
+}
+
+/// Logs why a task of the driver ended before it was told to. The panic hook has printed the
+/// message of a panic already; this says which task it was.
+fn log_end<T>(task: &'static str, ended: Result<T, tokio::task::JoinError>) {
+    match ended {
+        Ok(_) => error!(task, "a task of the driver ended unexpectedly"),
+        Err(error) if error.is_panic() => error!(task, "a task of the driver panicked"),
+        Err(error) => error!(task, %error, "a task of the driver was cancelled"),
     }
 }
 
