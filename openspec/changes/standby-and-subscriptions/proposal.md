@@ -23,8 +23,8 @@ Four points from issues #18 and #19, all about what a Remote receives:
 - The standby of a Remote ends with `exit_standby`, `connect` or any request. What it missed is
   sent then, as for `exit_standby`.
 - After answering `subscribe_events`, the driver sends `entity_change` with all kept attributes
-  for each existing entity that was not subscribed before. A Remote in standby gets them when
-  the standby ends.
+  for each existing entity that was not subscribed before. The request has ended a standby
+  before.
 - Entity states and `entity_change` events leave out types the Remote does not support.
 - A changed sensor unit is sent with the kept value.
 

@@ -38,8 +38,7 @@ delivering them.
 
 ### Requirement: A new subscription delivers the current state
 After the response to `subscribe_events`, the driver SHALL send the Remote one `entity_change`
-with all kept attributes for every existing entity the request newly subscribed it to. For a
-Remote in standby it SHALL deliver them when the standby ends.
+with all kept attributes for every existing entity the request newly subscribed it to.
 
 #### Scenario: Subscribing to an entity that exists
 - **WHEN** a Remote subscribes to an existing entity with kept attributes
