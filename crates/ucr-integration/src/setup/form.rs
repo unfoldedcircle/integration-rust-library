@@ -1,8 +1,12 @@
 //! The pages a setup flow shows to the user.
 
+use tracing::warn;
 use uc_api::model::settings as wire;
 
 use crate::Text;
+
+/// The longest image of a confirmation page, in base64 characters.
+const MAX_IMAGE: usize = 32_768;
 
 /// A page with fields for the user to fill in.
 ///
@@ -252,19 +256,35 @@ impl NumberField {
 
 impl From<NumberField> for Field {
     fn from(field: NumberField) -> Self {
-        // A number without decimal places is sent as an integer.
+        // A number without decimal places is sent as an integer. A number the page cannot
+        // carry is left out or limited, with a warning: the setup goes on for the user.
         let whole = field.decimals.unwrap_or(0) == 0;
-        let number = |value: f64| {
-            if whole {
-                wire::IntOrFloat::Int(value.round() as i32)
-            } else {
-                wire::IntOrFloat::Float(value as f32)
+        let id = field.id.as_str();
+        let number = |name: &str, value: f64| {
+            let float = value as f32;
+            if !value.is_finite() || !float.is_finite() {
+                warn!(field = id, name, %value, "a setup field number that cannot be sent is left out");
+                return None;
             }
+            if !whole {
+                return Some(wire::IntOrFloat::Float(float));
+            }
+            let rounded = value.round();
+            if rounded < f64::from(i32::MIN) || rounded > f64::from(i32::MAX) {
+                warn!(field = id, name, %value, "a setup field number is limited to a whole number");
+            }
+            // Saturates at the limits of `i32`.
+            Some(wire::IntOrFloat::Int(rounded as i32))
+        };
+        let zero = if whole {
+            wire::IntOrFloat::Int(0)
+        } else {
+            wire::IntOrFloat::Float(0.0)
         };
         let wire = wire::Number {
-            value: number(field.value),
-            min: field.min.map(number),
-            max: field.max.map(number),
+            value: number("value", field.value).unwrap_or(zero),
+            min: field.min.and_then(|min| number("min", min)),
+            max: field.max.and_then(|max| number("max", max)),
             steps: field.steps,
             decimals: field.decimals,
             unit: field.unit.map(|unit| unit.to_map()),
@@ -338,7 +358,7 @@ impl Confirmation {
     }
 
     /// Sets an image shown below the message: a PNG or JPEG, base64 encoded, at most 32768
-    /// characters.
+    /// characters. A larger image is left out, with a warning.
     #[must_use]
     pub fn image(mut self, base64: impl Into<String>) -> Self {
         self.image = Some(base64.into());
@@ -356,7 +376,16 @@ impl Confirmation {
         wire::ConfirmationPage {
             title: self.title.to_map(),
             message1: self.message.as_ref().map(Text::to_map),
-            image: self.image.clone(),
+            image: self.image.clone().filter(|image| {
+                let fits = image.len() <= MAX_IMAGE;
+                if !fits {
+                    warn!(
+                        bytes = image.len(),
+                        "a setup image over {MAX_IMAGE} characters is left out"
+                    );
+                }
+                fits
+            }),
             message2: self.footer.as_ref().map(Text::to_map),
         }
     }
@@ -419,6 +448,33 @@ mod tests {
                 "unit": { "en": "s", "de": "Sek." }
             } })
         );
+    }
+
+    #[test]
+    fn numbers_a_page_cannot_carry_are_left_out_or_limited() {
+        let odd = Field::number("n", "N", f64::NAN)
+            .min(f64::NEG_INFINITY)
+            .max(1e12);
+        assert_eq!(
+            field(odd)["field"],
+            json!({ "number": { "value": 0, "max": i32::MAX } })
+        );
+        let float = Field::number("n", "N", 1e300).decimals(2);
+        assert_eq!(
+            field(float)["field"],
+            json!({ "number": { "value": 0.0, "decimals": 2 } })
+        );
+    }
+
+    #[test]
+    fn an_image_that_is_too_large_is_left_out() {
+        let fits = "a".repeat(MAX_IMAGE);
+        assert_eq!(
+            Confirmation::new("P").image(fits.clone()).to_wire().image,
+            Some(fits)
+        );
+        let large = Confirmation::new("P").image("a".repeat(MAX_IMAGE + 1));
+        assert_eq!(large.to_wire().image, None);
     }
 
     #[test]
