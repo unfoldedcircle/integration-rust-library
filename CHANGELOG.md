@@ -11,6 +11,9 @@ _Changes in the next release_
 
 ### Added
 
+- A guide for porting a driver from the Python or Node.js library (`docs/porting.md`), and the example `long_command`
+  for a command that takes longer than its deadline. The handler traits say how a panic is handled, `DeviceHandle`
+  that `Connecting` is optional, and the simulator how to test a timeout with Tokio's paused clock.
 - `Entity<Sensor>::with_custom_label` sets the label of the value in a sensor widget.
 - `VoiceSession::aborted()` waits until the session is aborted, as `SetupContext::aborted()` does for a setup.
 - Media player: setters for the image in three sizes, the play media actions, the search media classes and the stable

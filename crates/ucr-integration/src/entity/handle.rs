@@ -174,6 +174,9 @@ async fn add_with<K: EntityKind>(
 /// # fn is_handler(_: impl ucr_integration::entity::CommandHandler<Button>) {}
 /// # is_handler(restart);
 /// ```
+///
+/// A panic in a handler is caught: the Remote gets an error response, and the next command of
+/// the device runs. This needs unwinding: built with `panic = "abort"`, the driver ends instead.
 pub trait CommandHandler<K: EntityKind>: Send + Sync + 'static {
     /// Executes a command for `entity`.
     ///

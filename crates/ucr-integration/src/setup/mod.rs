@@ -89,6 +89,8 @@ const ABORT_GRACE: Duration = Duration::from_secs(5);
 ///
 /// Only one flow runs at a time: when a setup is started while an aborted flow has not
 /// returned yet, the new flow starts after it. Do not block the thread in a flow.
+///
+/// A panic in a flow is caught: the setup ends with an error the user sees. This needs unwinding: built with `panic = "abort"`, the driver ends instead.
 pub trait SetupFlow: Send + Sync + 'static {
     /// Runs a setup from its start to its result.
     fn run(&self, ctx: SetupContext) -> impl Future<Output = Result<(), SetupError>> + Send;

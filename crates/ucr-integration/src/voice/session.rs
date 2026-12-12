@@ -58,6 +58,8 @@ const ABORT_GRACE: Duration = Duration::from_secs(5);
 /// is dropped.
 ///
 /// Do not block the thread in a handler.
+///
+/// A panic in a handler is caught: the Remote gets an error event. This needs unwinding: built with `panic = "abort"`, the driver ends instead.
 pub trait VoiceHandler: Send + Sync + 'static {
     /// Handles one voice command from its start to its result.
     fn session(&self, session: VoiceSession)

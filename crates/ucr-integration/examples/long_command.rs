@@ -1,0 +1,87 @@
+//! A remote entity whose commands take a while. The handler starts the sending in a task of
+//! its own and returns at once, so the Remote gets its answer in time and the next command is
+//! not held up. The next command stops what is still being sent.
+//!
+//! Run it with `cargo run --example long_command` and register it in the Remote as an external
+//! integration with the URL `ws://<address of this computer>:9090`.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use tokio::task::AbortHandle;
+use tracing::info;
+use ucr_integration::entity::{CommandError, EntityHandle, Remote, RemoteCommand, RemoteState};
+use ucr_integration::{DeviceState, DriverMetadata, Error, Integration};
+
+/// The pause between repetitions when the Remote does not say.
+const DEFAULT_DELAY: Duration = Duration::from_millis(200);
+
+/// Sends one command to the device. A real driver talks to its device here.
+async fn send(command: &str) {
+    info!(command, "sent");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Error> {
+    ucr_integration::logging::init();
+
+    let metadata = DriverMetadata::new(
+        "long-command-example",
+        "Long command example",
+        env!("CARGO_PKG_VERSION"),
+    )?;
+    let integration = Integration::builder(metadata).bind().await?;
+    let handle = integration.handle();
+
+    // The sending in progress, if any.
+    let sending: Arc<Mutex<Option<AbortHandle>>> = Arc::default();
+    handle
+        .add_entity(
+            Remote::entity("remote.tv", "TV")
+                .with_simple_commands(["VOLUME_UP", "VOLUME_DOWN", "CHANNEL_UP"])
+                .with_attributes(RemoteState::On),
+            move |_tv: EntityHandle<Remote>, command: RemoteCommand| {
+                let sending = sending.clone();
+                async move {
+                    // A new command stops the one that is still being sent. Commands of a
+                    // device run one at a time, so no other command is between these lines.
+                    if let Some(previous) = sending.lock().unwrap().take() {
+                        previous.abort();
+                    }
+                    let (commands, repeat, delay) = match command {
+                        RemoteCommand::Send {
+                            command,
+                            repeat,
+                            delay,
+                            ..
+                        } => (vec![command], repeat, delay),
+                        RemoteCommand::SendSequence {
+                            sequence,
+                            repeat,
+                            delay,
+                            ..
+                        } => (sequence, repeat, delay),
+                        _ => return Err(CommandError::NotImplemented("only sending".into())),
+                    };
+                    let delay = delay.unwrap_or(DEFAULT_DELAY);
+                    let task = tokio::spawn(async move {
+                        for command in &commands {
+                            for _ in 0..repeat.max(1) {
+                                send(command).await;
+                                tokio::time::sleep(delay).await;
+                            }
+                        }
+                    });
+                    *sending.lock().unwrap() = Some(task.abort_handle());
+                    Ok(())
+                }
+            },
+        )
+        .await?;
+
+    handle.set_device_state(DeviceState::Connected).await?;
+
+    // Until Ctrl-C or SIGTERM.
+    integration.run_until_shutdown().await
+}

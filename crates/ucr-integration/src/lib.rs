@@ -40,5 +40,6 @@ pub use text::Text;
 #[cfg(feature = "tls")]
 pub use tls::TlsConfig;
 
-/// The version of the Integration API the library implements.
+/// The version of the Integration API the library implements, sent to Remotes as `api` in the
+/// driver version. It is not the version of the `uc_api` crate.
 pub const INTEGRATION_API_VERSION: &str = "0.20.1";

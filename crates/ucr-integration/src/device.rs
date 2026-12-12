@@ -55,6 +55,13 @@ impl DeviceConnection {
 /// - Commands for the entities of a device are executed one at a time, in the order they
 ///   arrived.
 ///
+/// [`Connecting`](DeviceConnection::Connecting) is optional: a driver that connects fast can go
+/// from [`Disconnected`](DeviceConnection::Disconnected) to
+/// [`Connected`](DeviceConnection::Connected) directly, and its entities never show as
+/// unavailable when a Remote wakes up. [`Supervisor`](crate::supervisor::Supervisor) always
+/// reports `Connecting`. An entity can also report `Unavailable` as its own state, for example a
+/// zone of a receiver that is switched off at the mains, while the device is connected.
+///
 /// Handles are cheap to clone and can be used from any task. Dropping a handle does not remove
 /// the device.
 ///
