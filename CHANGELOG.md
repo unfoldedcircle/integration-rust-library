@@ -11,6 +11,9 @@ _Changes in the next release_
 
 ### Added
 
+- A cargo-generate template for a new driver (`template/`), with `package.sh`, which builds the static aarch64 binary
+  with cross and packs the archive that installs the driver on the Remote, and a GitHub workflow that attaches it to
+  a release.
 - A guide for porting a driver from the Python or Node.js library (`docs/porting.md`), and the example `long_command`
   for a command that takes longer than its deadline. The handler traits say how a panic is handled, `DeviceHandle`
   that `Connecting` is optional, and the simulator how to test a timeout with Tokio's paused clock.

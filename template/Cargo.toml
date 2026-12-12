@@ -1,0 +1,16 @@
+[package]
+name = "{{project-name}}"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tracing = "0.1"
+ucr-integration = { git = "https://github.com/unfoldedcircle/integration-rust-library" }
+
+[profile.release]
+# Small and fast enough for the Remote.
+codegen-units = 1
+lto = true
+strip = true

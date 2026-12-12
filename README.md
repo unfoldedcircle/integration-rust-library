@@ -64,6 +64,15 @@ async fn main() -> Result<(), Error> {
 
 See [crates/ucr-integration/examples](crates/ucr-integration/examples) for drivers that can be run.
 
+To start a driver of your own, generate it from the [template](template) with
+[cargo-generate](https://github.com/cargo-generate/cargo-generate):
+
+```shell
+cargo generate --git https://github.com/unfoldedcircle/integration-rust-library template
+```
+
+Its `package.sh` builds the archive that installs the driver on the Remote.
+
 Porting a driver from the Python or Node.js library? Read [docs/porting.md](docs/porting.md) first.
 
 ## Development
