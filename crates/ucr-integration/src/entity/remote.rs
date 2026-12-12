@@ -162,10 +162,11 @@ pub enum RemoteCommand {
     Send {
         /// The name of the command.
         command: String,
-        /// How many times to send it; 1 for once.
+        /// How many times to send it; 1 for once. A Remote that sends 0 means once, too.
         repeat: u32,
-        /// The pause between the repetitions.
-        delay: Duration,
+        /// The pause between the repetitions. `None` if the Remote did not say: the driver
+        /// picks a delay that suits the command and the device.
+        delay: Option<Duration>,
         /// How long to hold the command before it is released, for a long press.
         hold: Duration,
     },
@@ -174,18 +175,21 @@ pub enum RemoteCommand {
     SendSequence {
         /// The names of the commands, in order.
         sequence: Vec<String>,
-        /// How many times to send each command; 1 for once.
+        /// How many times to send each command; 1 for once. A Remote that sends 0 means once,
+        /// too.
         repeat: u32,
-        /// The pause between the commands.
-        delay: Duration,
+        /// The pause between the commands. `None` if the Remote did not say: the driver picks a
+        /// delay that suits the commands and the device.
+        delay: Option<Duration>,
         /// How long to hold each command before it is released.
         hold: Duration,
     },
 }
 
-/// The largest repeat count, delay and hold time in milliseconds that are accepted.
-const MAX_REPEAT: i64 = 1000;
-const MAX_MILLIS: i64 = 60_000;
+/// The largest repeat count, delay and hold time in milliseconds that are accepted, in
+/// commands of a Remote and in the commands of buttons and pages alike.
+pub(super) const MAX_REPEAT: i64 = 1000;
+pub(super) const MAX_MILLIS: i64 = 60_000;
 
 impl sealed::Sealed for Remote {}
 
@@ -198,14 +202,17 @@ impl EntityKind for Remote {
         params: Map<String, Value>,
     ) -> Result<Self::Command, CommandError> {
         let params = Params::new(params);
-        let millis = |name| -> Result<Duration, CommandError> {
+        let millis = |name| -> Result<Option<Duration>, CommandError> {
             let millis: Option<u64> = params.integer(name, 0..=MAX_MILLIS)?;
-            Ok(Duration::from_millis(millis.unwrap_or(0)))
+            Ok(millis.map(Duration::from_millis))
         };
+        // The API leaves the hold time at 0 and the delay to the driver when they are missing.
+        let hold = || millis("hold").map(Option::unwrap_or_default);
+        // 0 is what a Remote's editor allows besides 1 for "once".
         let repeat = || {
             params
-                .integer("repeat", 1..=MAX_REPEAT)
-                .map(|r| r.unwrap_or(1))
+                .integer("repeat", 0..=MAX_REPEAT)
+                .map(|r: Option<u32>| r.unwrap_or(1).max(1))
         };
         match IntgRemoteCommand::from_str(cmd_id) {
             Ok(IntgRemoteCommand::On) => Ok(RemoteCommand::On),
@@ -215,7 +222,7 @@ impl EntityKind for Remote {
                 command: params.required_text("command")?.to_owned(),
                 repeat: repeat()?,
                 delay: millis("delay")?,
-                hold: millis("hold")?,
+                hold: hold()?,
             }),
             Ok(IntgRemoteCommand::SendCmdSequence) => {
                 let missing = || CommandError::BadRequest("missing parameter: sequence".into());
@@ -224,7 +231,7 @@ impl EntityKind for Remote {
                     sequence: sequence.ok_or_else(missing)?,
                     repeat: repeat()?,
                     delay: millis("delay")?,
-                    hold: millis("hold")?,
+                    hold: hold()?,
                 })
             }
             // `stop_send` is not a documented command of the entity.
@@ -325,7 +332,17 @@ mod tests {
             Ok(RemoteCommand::Send {
                 command: "HOME".into(),
                 repeat: 1,
-                delay: none,
+                delay: None,
+                hold: none
+            })
+        );
+        // 0 means once; a missing delay is the driver's choice.
+        assert_eq!(
+            parse("send_cmd", json!({ "command": "HOME", "repeat": 0 })),
+            Ok(RemoteCommand::Send {
+                command: "HOME".into(),
+                repeat: 1,
+                delay: None,
                 hold: none
             })
         );
@@ -337,7 +354,7 @@ mod tests {
             Ok(RemoteCommand::Send {
                 command: "VOLUME_UP".into(),
                 repeat: 3,
-                delay: Duration::from_millis(100),
+                delay: Some(Duration::from_millis(100)),
                 hold: Duration::from_millis(500)
             })
         );
@@ -349,7 +366,7 @@ mod tests {
             Ok(RemoteCommand::SendSequence {
                 sequence: vec!["1".into(), "2".into(), "ENTER".into()],
                 repeat: 1,
-                delay: Duration::from_millis(200),
+                delay: Some(Duration::from_millis(200)),
                 hold: none
             })
         );
@@ -357,7 +374,7 @@ mod tests {
             ("send_cmd", json!({}), "missing parameter: command"),
             (
                 "send_cmd",
-                json!({ "command": "HOME", "repeat": 0 }),
+                json!({ "command": "HOME", "repeat": 1001 }),
                 "invalid parameter: repeat",
             ),
             (

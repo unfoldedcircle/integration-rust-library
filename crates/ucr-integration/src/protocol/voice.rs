@@ -44,7 +44,10 @@ impl VoiceStart {
             None => default.sample_format,
         };
         Some(AudioConfig::new(
-            cfg.channels.unwrap_or(default.channels),
+            // 0 channels cannot be meant: the default.
+            cfg.channels
+                .filter(|&channels| channels != 0)
+                .unwrap_or(default.channels),
             cfg.sample_rate.unwrap_or(default.sample_rate),
             sample_format,
         ))
@@ -98,7 +101,9 @@ pub(crate) fn decode(frame: Bytes) -> Result<Option<VoiceFrame>, NotProtobuf> {
                         Ok(ProtoFormat::F32) => Some(SampleFormat::F32),
                         Ok(ProtoFormat::Unknown) | Err(_) => None,
                     };
-                    match (u8::try_from(cfg.channels), format) {
+                    // "Optional. Default: 1": an unset proto3 field arrives as 0.
+                    let channels = if cfg.channels == 0 { 1 } else { cfg.channels };
+                    match (u8::try_from(channels), format) {
                         (Ok(channels), Some(format)) => {
                             Announced::Format(AudioConfig::new(channels, cfg.sample_rate, format))
                         }
@@ -228,6 +233,21 @@ mod tests {
         assert_eq!(
             decode(Bytes::from_static(&[0x1a, 0x02, 0x08, 0x08])),
             Ok(Some(VoiceFrame::End { session_id: 8 }))
+        );
+    }
+
+    #[test]
+    fn no_channels_means_one() {
+        // voice_begin { session_id: 8, configuration { sample_rate: 8000, sample_format: I16 } }
+        let begin = [
+            0x0a, 0x0b, 0x08, 0x08, 0x12, 0x07, 0x10, 0xc0, 0x3e, 0x18, 0x02, 0x20, 0x01,
+        ];
+        assert_eq!(
+            decode(Bytes::copy_from_slice(&begin)),
+            Ok(Some(VoiceFrame::Begin {
+                session_id: 8,
+                audio: Announced::Format(AudioConfig::new(1, 8000, SampleFormat::I16)),
+            }))
         );
     }
 

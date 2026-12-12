@@ -122,6 +122,11 @@ _Changes in the next release_
 
 ### Changed
 
+- `RemoteCommand::Send` and `SendSequence` have `delay: Option<Duration>`: without a delay from the Remote the
+  driver picks one, as the Integration API asks. `repeat: 0` is accepted and taken as 1, and the check of buttons and
+  pages uses the same limits as the command parser.
+- `CommandError::Conflict` answers a command with 409, for example an IR emitter asked to send another code.
+- Voice audio without channels, or with 0, has one channel, the documented default.
 - What a newer Remote adds does not break a message: an unknown `cat` or other field of a message, an extra field of a
   setup answer and `entity_ids: null` are accepted. A binary message the library does not know is ignored; a binary
   frame that is not protobuf counts as malformed but is not answered with a JSON `result`.

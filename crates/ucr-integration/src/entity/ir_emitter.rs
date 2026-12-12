@@ -110,6 +110,12 @@ impl From<IrEmitterState> for IrEmitterUpdate {
 #[non_exhaustive]
 pub enum IrEmitterCommand {
     /// Send an IR code.
+    ///
+    /// A long press sends this command again and again while the button is held, then
+    /// [`Stop`](Self::Stop). While a code is being sent, the same code prolongs it; another
+    /// code is answered with [`CommandError::Conflict`](super::CommandError::Conflict) (409).
+    /// For that, the handler must not wait until the code is sent: it starts the
+    /// transmission, keeps it in its own task, and returns.
     #[non_exhaustive]
     Send {
         /// The code.
