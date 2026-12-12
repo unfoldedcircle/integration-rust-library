@@ -359,10 +359,16 @@ pub(crate) async fn run(
                         setup = Some(setup::spawn(flow, id, request, handle, *timeout));
                     }
                 }
-                Effect::SetupReply { setup: id, data } => {
+                Effect::SetupReply {
+                    setup: id,
+                    page,
+                    data,
+                } => {
                     if let Some(link) = setup.as_ref().filter(|link| link.setup == id) {
-                        // The core accepts one answer per page, so there is room for it.
-                        let _ = link.replies.try_send(data);
+                        // The core accepts one answer per page, and the flow empties the queue
+                        // before it shows a page: there is room for an answer to a page the
+                        // flow gave up and one to the page it shows.
+                        let _ = link.replies.try_send((page, data));
                     }
                 }
                 Effect::AbortSetup { setup: id } => {

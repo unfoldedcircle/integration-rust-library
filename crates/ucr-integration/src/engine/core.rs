@@ -81,9 +81,11 @@ pub(crate) enum Input {
         req_id: u32,
         result: Result<(), CommandError>,
     },
-    /// The setup flow asks the user. `invalid`: what was wrong with the last input.
+    /// The setup flow asks the user. `number` counts the pages of the flow; the answer
+    /// carries it. `invalid`: what was wrong with the last input.
     SetupPage {
         setup: u64,
+        number: u64,
         page: Page,
         invalid: Option<Text>,
     },
@@ -132,8 +134,12 @@ pub(crate) enum Effect {
     Woken { device: String },
     /// Start the setup flow for a setup.
     StartSetup { setup: u64, request: SetupRequest },
-    /// Give the setup flow the answer of the user.
-    SetupReply { setup: u64, data: UserData },
+    /// Give the setup flow the answer of the user to the page with the number `page`.
+    SetupReply {
+        setup: u64,
+        page: u64,
+        data: UserData,
+    },
     /// End the setup flow: its setup was aborted.
     AbortSetup { setup: u64 },
     /// Hand a browse or search request to the media browser of an entity, and report
@@ -383,6 +389,8 @@ struct Setup {
     conn: ConnId,
     /// The kind of page the user is looking at, if any.
     waiting: Option<Waiting>,
+    /// The number of the page the flow showed last.
+    shown: u64,
     /// The request, until the flow of the setup before has ended and this one's flow starts.
     pending: Option<SetupRequest>,
 }
@@ -625,9 +633,10 @@ impl Core {
             }
             Input::SetupPage {
                 setup,
+                number,
                 page,
                 invalid,
-            } => self.setup_page(setup, page, invalid, &mut effects),
+            } => self.setup_page(setup, number, page, invalid, &mut effects),
             Input::SetupProgress { setup } => {
                 // While a page is shown, the user is at work, not the driver.
                 if let Some(current) = self.setup.as_ref().filter(|s| s.id == setup)
@@ -772,6 +781,7 @@ impl Core {
                 id: setup,
                 conn,
                 waiting: None,
+                shown: 0,
                 pending: None,
             });
             let language = self
@@ -822,9 +832,9 @@ impl Core {
                 return send(effects, outgoing::error(id, 400, "BAD_REQUEST", unexpected));
             };
             setup.waiting = None;
-            let setup = setup.id;
+            let (setup, page) = (setup.id, setup.shown);
             send(effects, outgoing::ok(id));
-            effects.push(Effect::SetupReply { setup, data });
+            effects.push(Effect::SetupReply { setup, page, data });
         }
     }
 
@@ -832,6 +842,7 @@ impl Core {
     fn setup_page(
         &mut self,
         setup: u64,
+        number: u64,
         page: Page,
         invalid: Option<Text>,
         effects: &mut Vec<Effect>,
@@ -862,6 +873,7 @@ impl Core {
         };
         if let Some(current) = &mut self.setup {
             current.waiting = Some(waiting);
+            current.shown = number;
         }
         let invalid = invalid.map(|message| message.to_map());
         let message = outgoing::setup_page(page, invalid);
@@ -934,14 +946,26 @@ impl Core {
         let Some(audio) = start.audio() else {
             return send(bad_request());
         };
-        if self
+        let running = self
             .voice
-            .values()
-            .any(|voice| voice.entity_id == entity_id)
-        {
-            let busy = "a voice session is running";
-            return send(outgoing::error(id, 503, "SERVICE_UNAVAILABLE", busy));
+            .iter()
+            .find(|(_, voice)| voice.entity_id == entity_id);
+        if let Some((&old, voice)) = running {
+            if voice.conn != conn {
+                let busy = "a voice session is running";
+                return send(outgoing::error(id, 503, "SERVICE_UNAVAILABLE", busy));
+            }
+            // The Remote should not start a session while one runs, but it may: it has given
+            // the old one up. That one ends without events, as with a disconnect.
+            warn!(
+                conn,
+                session = old,
+                "a new voice session replaces the running one"
+            );
+            self.voice.remove(&old);
+            effects.push(Effect::AbortVoice { session: old });
         }
+        let mut send = |message| effects.push(Effect::Send { conn, message });
 
         self.last_voice_id += 1;
         let session = self.last_voice_id;
@@ -1685,7 +1709,7 @@ mod tests {
                     "language": request.language,
                     "values": request.values.iter().collect::<std::collections::BTreeMap<_, _>>(),
                 }),
-                Effect::SetupReply { setup, data } => match data {
+                Effect::SetupReply { setup, data, .. } => match data {
                     UserData::Input(values) => json!({
                         "setup_reply": setup,
                         "values": values.iter().collect::<std::collections::BTreeMap<_, _>>(),
@@ -3155,6 +3179,7 @@ mod tests {
     fn show(core: &mut Core, setup: u64, page: Page, invalid: Option<&str>) -> Vec<Effect> {
         core.handle(Input::SetupPage {
             setup,
+            number: 1,
             page,
             invalid: invalid.map(Text::en),
         })
@@ -3698,17 +3723,30 @@ mod tests {
         );
         assert_eq!(code(&voice_command(&mut core, 1, "on", json!({}))), 501);
 
-        // One session per entity, whoever asks.
+        // One session per entity: another Remote has to wait.
         start_voice(&mut core);
         let another = |session_id: u32| json!({ "session_id": session_id });
         assert_eq!(
             code(&voice_command(&mut core, 2, "voice_start", another(1))),
             503
         );
-        assert_eq!(
-            code(&voice_command(&mut core, 1, "voice_start", another(9))),
-            503
-        );
+    }
+
+    #[test]
+    fn a_second_voice_start_of_the_same_remote_replaces_the_session() {
+        let mut core = core_with_voice();
+        let old = start_voice(&mut core);
+        let effects = voice_command(&mut core, 1, "voice_start", json!({ "session_id": 9 }));
+        let summary = summary(&effects);
+        assert_eq!(summary[0], json!({ "abort_voice": old }), "{summary:?}");
+        assert_eq!(summary[1]["code"], 200, "{summary:?}");
+        assert!(summary[2].get("start_voice").is_some(), "{summary:?}");
+        // The old session sends nothing more.
+        let late = core.handle(Input::VoiceFinished {
+            session: old,
+            result: Ok(()),
+        });
+        assert!(late.is_empty(), "{late:?}");
     }
 
     #[test]

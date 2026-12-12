@@ -222,15 +222,42 @@ async fn invalid_voice_commands_are_rejected() {
     assert_eq!(response["code"], 501);
     assert!(seen.all().is_empty());
 
-    // A second command while one is running.
+    // Another Remote while a session is running.
     start(&mut remote).await;
+    let mut other = RemoteSimulator::connect(driver.addr).await.unwrap();
     let another = voice_start(json!({ "session_id": 9 }));
-    let response = remote.request("entity_command", another).await.unwrap();
+    let response = other.request("entity_command", another).await.unwrap();
     assert_eq!(response["code"], 503);
     // The running session is not disturbed.
     remote.voice_data(8, &[7]).await.unwrap();
     remote.voice_end(8).await.unwrap();
     assert_eq!(assistant_event(&mut remote).await["type"], "stt_response");
+}
+
+#[tokio::test]
+async fn a_new_session_of_the_same_remote_replaces_the_running_one() {
+    let (driver, seen) = driver().await;
+    let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+    start(&mut remote).await;
+
+    let another = voice_start(json!({ "session_id": 9 }));
+    let response = remote.request("entity_command", another).await.unwrap();
+    assert_eq!(response["code"], 200);
+    // The next event is for the new session: the old one ends without events.
+    let ready = assistant_event(&mut remote).await;
+    assert_eq!(
+        (ready["type"].clone(), ready["session_id"].clone()),
+        (json!("ready"), json!(9))
+    );
+    remote.voice_data(9, &[7]).await.unwrap();
+    remote.voice_end(9).await.unwrap();
+    assert_eq!(assistant_event(&mut remote).await["session_id"], 9);
+    // The old handler's request for audio failed.
+    assert!(
+        seen.all().contains(&"failed Aborted".to_owned()),
+        "{:?}",
+        seen.all()
+    );
 }
 
 #[tokio::test]
