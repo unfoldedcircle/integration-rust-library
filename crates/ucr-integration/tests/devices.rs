@@ -292,6 +292,139 @@ async fn commands_of_a_device_run_in_order_and_devices_run_independently() {
 }
 
 #[tokio::test]
+async fn a_failed_second_add_on_a_device_leaves_the_entity_working() {
+    let driver = Driver::start().await;
+    let bridge = driver.handle.add_device("bridge-1").await.unwrap();
+    let (first, second) = (Recorder::default(), Recorder::default());
+    let entity = || Raw::entity("remote", "a", "a");
+    bridge.add_entity(entity(), first.clone()).await.unwrap();
+
+    let error = bridge
+        .add_entity(entity(), second.clone())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&error, Error::DuplicateEntity(id) if id == "a"),
+        "{error}"
+    );
+
+    let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+    let response = remote
+        .request("entity_command", command("a", "go"))
+        .await
+        .unwrap();
+    assert_eq!(response["code"], 200);
+    assert_eq!(*first.log.lock().unwrap(), ["start a go", "end a go"]);
+    assert!(second.log.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_handler_adds_entities_to_its_own_device() {
+    let driver = Driver::start().await;
+    let bridge = driver.handle.add_device("bridge-1").await.unwrap();
+    let device = bridge.clone();
+    let rescan = move |_: EntityHandle<Raw>, _: RawCommand| {
+        let device = device.clone();
+        async move {
+            for n in 0..20 {
+                add_switch(&device, &format!("found-{n}"), SwitchState::Off).await;
+            }
+            Ok(())
+        }
+    };
+    bridge
+        .add_entity(Raw::entity("remote", "scanner", "Scanner"), rescan)
+        .await
+        .unwrap();
+
+    let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+    let response = remote
+        .request("entity_command", command("scanner", "rescan"))
+        .await
+        .unwrap();
+    assert_eq!(response["code"], 200);
+    let response = remote
+        .request("get_available_entities", None)
+        .await
+        .unwrap();
+    let available = response["msg_data"]["available_entities"]
+        .as_array()
+        .unwrap();
+    assert_eq!(available.len(), 21);
+}
+
+#[tokio::test]
+async fn waiting_commands_do_not_reach_an_entity_added_again() {
+    let driver = Driver::start().await;
+    let bridge = driver.handle.add_device("bridge-1").await.unwrap();
+    let (old, new) = (Recorder::default(), Recorder::default());
+    bridge
+        .add_entity(Raw::entity("remote", "a1", "a1"), old.clone())
+        .await
+        .unwrap();
+    let a2 = bridge
+        .add_entity(Raw::entity("remote", "a2", "a2"), old.clone())
+        .await
+        .unwrap();
+    let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+
+    let busy = remote
+        .send_request("entity_command", command("a1", "wait"))
+        .await
+        .unwrap();
+    let waiting = remote
+        .send_request("entity_command", command("a2", "go"))
+        .await
+        .unwrap();
+    tokio::time::sleep(SILENCE).await;
+    a2.remove().await.unwrap();
+    bridge
+        .add_entity(Raw::entity("remote", "a2", "a2"), new.clone())
+        .await
+        .unwrap();
+    old.release.notify_one();
+
+    let mut codes = Vec::new();
+    for _ in 0..2 {
+        let response = remote.next_message().await.unwrap();
+        if response["kind"] == "resp" {
+            codes.push((response["req_id"].clone(), response["code"].clone()));
+        }
+    }
+    assert_eq!(
+        codes,
+        [(json!(busy), json!(200)), (json!(waiting), json!(404))]
+    );
+    assert!(new.log.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn the_handle_of_a_removed_device_changes_nothing() {
+    let driver = Driver::start().await;
+    let old = driver.handle.add_device("bridge-1").await.unwrap();
+    old.remove().await.unwrap();
+    let bridge = driver.handle.add_device("bridge-1").await.unwrap();
+    add_switch(&bridge, "a", SwitchState::On).await;
+    let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+    subscribe(&mut remote, &["a"]).await;
+
+    let handler = ignore as fn(EntityHandle<Switch>, SwitchCommand) -> _;
+    let error = old
+        .add_entity(Switch::entity("b", "b"), handler)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&error, Error::UnknownDevice(id) if id == "bridge-1"),
+        "{error}"
+    );
+
+    old.set_connection(DeviceConnection::Unreachable)
+        .await
+        .unwrap();
+    remote.expect_silence(SILENCE).await.unwrap();
+}
+
+#[tokio::test]
 async fn a_device_is_woken_each_time_a_remote_starts_to_use_it() {
     let driver = Driver::start().await;
     let bridge = driver.handle.add_device("bridge-1").await.unwrap();

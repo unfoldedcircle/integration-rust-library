@@ -8,9 +8,11 @@ use std::future::Future;
 use std::panic::AssertUnwindSafe;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use futures_util::FutureExt;
+use futures_util::stream::FuturesUnordered;
+use futures_util::{FutureExt, StreamExt};
 use serde_json::{Map, Value};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -24,8 +26,11 @@ use crate::engine::core::{ConnId, Input};
 /// How many commands may wait in one lane.
 pub(crate) const JOB_QUEUE: usize = 32;
 /// How many handlers may wait to be registered in one lane. The task that adds an entity waits
-/// when the queue is full.
+/// when the queue is full; the lane takes registrations also while a handler runs.
 const CONTROL_QUEUE: usize = 8;
+
+/// The number of the next registration, unique in the process.
+static NEXT_KEY: AtomicU64 = AtomicU64::new(1);
 
 /// A command of a Remote for an entity of a lane.
 #[derive(Debug)]
@@ -33,6 +38,8 @@ pub(crate) struct Job {
     /// The connection and request to answer.
     pub(crate) conn: ConnId,
     pub(crate) req_id: u32,
+    /// The registration of the entity the command was dispatched for.
+    pub(crate) key: u64,
     pub(crate) entity_id: String,
     pub(crate) cmd_id: String,
     pub(crate) params: Map<String, Value>,
@@ -44,10 +51,18 @@ type ErasedHandler = Box<dyn Fn(String, Map<String, Value>) -> Call + Send + Syn
 
 /// The handler of an entity for a lane.
 struct Registration {
-    entity_id: String,
+    key: u64,
     handler: ErasedHandler,
-    /// Cancelled by the engine when the entity is removed.
+    /// Cancelled when the entity is removed or was not added after all.
     removed: CancellationToken,
+}
+
+/// A handler registered in a lane.
+pub(crate) struct Registered {
+    /// The number the commands of the entity carry.
+    pub(crate) key: u64,
+    /// Cancel it when the entity is removed or was not added after all.
+    pub(crate) removed: CancellationToken,
 }
 
 /// The way into a lane. The lane ends when all of these and all job queues taken from them
@@ -73,21 +88,23 @@ impl Lane {
         self.jobs.clone()
     }
 
-    /// Registers the handler of an entity. Returns the token to cancel when the entity is
-    /// removed or was not added after all.
+    /// Registers the handler of an entity. Every registration has a number of its own, so a
+    /// second entity with the same id never takes the commands of the first.
     pub(crate) async fn register<K: EntityKind>(
         &self,
         entity: EntityHandle<K>,
         handler: impl CommandHandler<K>,
-    ) -> Result<CancellationToken, Error> {
+    ) -> Result<Registered, Error> {
+        let key = NEXT_KEY.fetch_add(1, Ordering::Relaxed);
         let removed = CancellationToken::new();
         let registration = Registration {
-            entity_id: entity.id().to_owned(),
+            key,
             handler: erase(entity, handler),
             removed: removed.clone(),
         };
         let sent = self.control.send(registration).await;
-        sent.map(|()| removed).map_err(|_| Error::Stopped)
+        sent.map(|()| Registered { key, removed })
+            .map_err(|_| Error::Stopped)
     }
 }
 
@@ -102,28 +119,56 @@ fn erase<K: EntityKind>(entity: EntityHandle<K>, handler: impl CommandHandler<K>
     })
 }
 
+/// The handlers of a lane by registration, and the removals it waits for.
+#[derive(Default)]
+struct Handlers {
+    entries: HashMap<u64, Arc<ErasedHandler>>,
+    removals: FuturesUnordered<Pin<Box<dyn Future<Output = u64> + Send>>>,
+}
+
+impl Handlers {
+    fn accept(&mut self, registration: Registration) {
+        let Registration {
+            key,
+            handler,
+            removed,
+        } = registration;
+        if removed.is_cancelled() {
+            return;
+        }
+        self.entries.insert(key, Arc::new(handler));
+        self.removals.push(Box::pin(async move {
+            removed.cancelled_owned().await;
+            key
+        }));
+    }
+}
+
 /// Executes the jobs of a lane until its job queue is closed. Reports the result of every job
 /// to the engine.
+///
+/// Registrations and removals are taken also while a handler runs: a handler may add entities
+/// to its own device.
 async fn run(
     engine: mpsc::Sender<Command>,
     mut jobs: mpsc::Receiver<Job>,
     mut control: mpsc::Receiver<Registration>,
     deadline: Duration,
 ) {
-    let mut handlers: HashMap<String, (ErasedHandler, CancellationToken)> = HashMap::new();
+    let mut handlers = Handlers::default();
     let mut control_open = true;
     loop {
         let job = tokio::select! {
             // Handlers first: an entity is registered here before the engine knows it, so its
             // first command must find the handler.
             biased;
+            Some(key) = handlers.removals.next() => {
+                handlers.entries.remove(&key);
+                continue;
+            }
             registration = control.recv(), if control_open => {
                 match registration {
-                    Some(registration) => {
-                        handlers.retain(|_, (_, removed)| !removed.is_cancelled());
-                        let entry = (registration.handler, registration.removed);
-                        handlers.insert(registration.entity_id, entry);
-                    }
+                    Some(registration) => handlers.accept(registration),
                     None => control_open = false,
                 }
                 continue;
@@ -134,15 +179,26 @@ async fn run(
             },
         };
 
-        let result = match handlers.get(&job.entity_id) {
-            Some((handler, removed)) if !removed.is_cancelled() => {
-                execute(handler, &job.entity_id, job.cmd_id, job.params, deadline).await
+        let result = match handlers.entries.get(&job.key).cloned() {
+            Some(handler) => {
+                let call = execute(handler, &job.entity_id, job.cmd_id, job.params, deadline);
+                tokio::pin!(call);
+                loop {
+                    tokio::select! {
+                        biased;
+                        result = &mut call => break result,
+                        Some(key) = handlers.removals.next() => {
+                            handlers.entries.remove(&key);
+                        }
+                        registration = control.recv(), if control_open => match registration {
+                            Some(registration) => handlers.accept(registration),
+                            None => control_open = false,
+                        },
+                    }
+                }
             }
-            // The entity was removed while the command waited.
-            _ => {
-                handlers.remove(&job.entity_id);
-                Err(CommandError::NotFound(format!("entity {}", job.entity_id)))
-            }
+            // The entity was removed while the command waited, or added again since.
+            None => Err(CommandError::NotFound(format!("entity {}", job.entity_id))),
         };
         let finished = Input::CommandFinished {
             conn: job.conn,
@@ -156,7 +212,7 @@ async fn run(
 }
 
 async fn execute(
-    handler: &ErasedHandler,
+    handler: Arc<ErasedHandler>,
     entity_id: &str,
     cmd_id: String,
     params: Map<String, Value>,
@@ -203,7 +259,8 @@ mod tests {
         engine: mpsc::Receiver<Command>,
         engine_tx: mpsc::Sender<Command>,
         handled: Arc<Mutex<Vec<String>>>,
-        removed: HashMap<&'static str, CancellationToken>,
+        /// The live registration of each entity.
+        registered: HashMap<&'static str, Registered>,
         next_req_id: u32,
     }
 
@@ -217,7 +274,7 @@ mod tests {
                 engine,
                 engine_tx,
                 handled: Arc::default(),
-                removed: HashMap::new(),
+                registered: HashMap::new(),
                 next_req_id: 0,
             };
             fixture.register("a").await;
@@ -243,15 +300,18 @@ mod tests {
                 }
             };
             let entity = EntityHandle::<Switch>::new(id, self.engine_tx.clone());
-            let removed = self.lane.register(entity, handler).await.unwrap();
-            self.removed.insert(id, removed);
+            let registered = self.lane.register(entity, handler).await.unwrap();
+            self.registered.insert(id, registered);
         }
 
         async fn send(&mut self, entity_id: &str, cmd_id: &str) -> u32 {
             self.next_req_id += 1;
+            // An entity that was never registered has a number no registration has.
+            let key = self.registered.get(entity_id).map_or(0, |r| r.key);
             let job = Job {
                 conn: 7,
                 req_id: self.next_req_id,
+                key,
                 entity_id: entity_id.to_owned(),
                 cmd_id: cmd_id.to_owned(),
                 params: Map::new(),
@@ -328,7 +388,8 @@ mod tests {
             Ok(())
         };
         let entity = EntityHandle::<Switch>::new("fragile", lane.engine_tx.clone());
-        lane.lane.register(entity, handler).await.unwrap();
+        let registered = lane.lane.register(entity, handler).await.unwrap();
+        lane.registered.insert("fragile", registered);
 
         let off = lane.send("fragile", "off").await;
         let on = lane.send("fragile", "on").await;
@@ -349,12 +410,70 @@ mod tests {
         let waiting = lane.send("a", "on").await;
         let other = lane.send("b", "on").await;
         // The engine cancels the token when the entity is removed.
-        lane.removed["a"].cancel();
+        lane.registered["a"].removed.cancel();
 
         // The first command may have started before the removal.
         assert_eq!(lane.result().await.0, running);
         assert_eq!(lane.result().await, (waiting, not_found("a")));
         assert_eq!(lane.result().await, (other, Ok(())));
+    }
+
+    #[tokio::test]
+    async fn a_failed_second_registration_leaves_the_first_one_working() {
+        let mut lane = Fixture::start().await;
+        let first = lane.registered.remove("a").unwrap();
+        // The second add of `a` registers and is rejected by the engine, which cancels it.
+        lane.register("a").await;
+        lane.registered["a"].removed.cancel();
+        lane.registered.insert("a", first);
+
+        let on = lane.send("a", "on").await;
+        assert_eq!(lane.result().await, (on, Ok(())));
+        assert_eq!(*lane.handled.lock().unwrap(), ["a"]);
+    }
+
+    #[tokio::test]
+    async fn waiting_commands_do_not_reach_an_entity_added_again() {
+        let mut lane = Fixture::start().await;
+        let running = lane.send("b", "on").await;
+        let waiting = lane.send("a", "on").await;
+        // Removed and added again while the command waits.
+        lane.registered["a"].removed.cancel();
+        lane.register("a").await;
+        let new = lane.send("a", "on").await;
+
+        assert_eq!(lane.result().await, (running, Ok(())));
+        assert_eq!(lane.result().await, (waiting, not_found("a")));
+        assert_eq!(lane.result().await, (new, Ok(())));
+        assert_eq!(*lane.handled.lock().unwrap(), ["b", "a"]);
+    }
+
+    #[tokio::test]
+    async fn a_handler_registers_more_handlers_than_the_queue_holds() {
+        let mut lane = Fixture::start().await;
+        let (inner, engine_tx) = (lane.lane.clone(), lane.engine_tx.clone());
+        let added = Arc::new(Mutex::new(Vec::new()));
+        let keep = added.clone();
+        let rescan = move |_: EntityHandle<Switch>, _: SwitchCommand| {
+            let (lane, engine_tx, added) = (inner.clone(), engine_tx.clone(), keep.clone());
+            async move {
+                for n in 0..CONTROL_QUEUE * 3 {
+                    let entity =
+                        EntityHandle::<Switch>::new(&format!("found-{n}"), engine_tx.clone());
+                    let handler = |_: EntityHandle<Switch>, _: SwitchCommand| async { Ok(()) };
+                    let registered = lane.register(entity, handler).await.unwrap();
+                    added.lock().unwrap().push(registered);
+                }
+                Ok(())
+            }
+        };
+        let entity = EntityHandle::<Switch>::new("scanner", lane.engine_tx.clone());
+        let registered = lane.lane.register(entity, rescan).await.unwrap();
+        lane.registered.insert("scanner", registered);
+
+        let scan = lane.send("scanner", "on").await;
+        assert_eq!(lane.result().await, (scan, Ok(())));
+        assert_eq!(added.lock().unwrap().len(), CONTROL_QUEUE * 3);
     }
 
     #[tokio::test]
@@ -375,6 +494,7 @@ mod tests {
         let job = Job {
             conn: 7,
             req_id: 1,
+            key: 0,
             entity_id: "a".to_owned(),
             cmd_id: "on".to_owned(),
             params: Map::new(),

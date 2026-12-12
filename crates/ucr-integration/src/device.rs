@@ -117,20 +117,38 @@ impl DeviceHandle {
         &self.id
     }
 
+    /// Whether the device of this handle was removed. The engine closes the `wanted` channel
+    /// of a device it removes; a device added later with the same id has a channel of its own.
+    fn removed(&self) -> bool {
+        self.wanted.has_changed().is_err()
+    }
+
+    /// The id of the device for an entity to add, unless the device was removed.
+    fn device(&self) -> Result<Option<String>, Error> {
+        if self.commands.is_closed() {
+            Err(Error::Stopped)
+        } else if self.removed() {
+            Err(Error::UnknownDevice(self.id.to_string()))
+        } else {
+            Ok(Some(self.id.to_string()))
+        }
+    }
+
     /// Adds an entity that belongs to the device. See
     /// [`IntegrationHandle::add_entity`](crate::IntegrationHandle::add_entity).
     ///
     /// # Errors
     ///
     /// [`Error::DuplicateEntity`] if an entity with the same id exists in the driver,
-    /// [`Error::InvalidEntity`] if the id is empty, [`Error::UnknownDevice`] if the device was
-    /// removed, [`Error::Stopped`] if the driver is not running anymore.
+    /// [`Error::InvalidEntity`] if the id is empty, [`Error::UnknownDevice`] if the device of
+    /// this handle was removed, also when a device with the same id was added since,
+    /// [`Error::Stopped`] if the driver is not running anymore.
     pub async fn add_entity<K: EntityKind>(
         &self,
         entity: Entity<K>,
         handler: impl CommandHandler<K>,
     ) -> Result<EntityHandle<K>, Error> {
-        let device = Some(self.id.to_string());
+        let device = self.device()?;
         entity::add(&self.commands, &self.lane, device, entity, handler).await
     }
 
@@ -149,7 +167,7 @@ impl DeviceHandle {
     where
         H: CommandHandler<MediaPlayer> + MediaBrowser,
     {
-        let device = Some(self.id.to_string());
+        let device = self.device()?;
         entity::add_media_player(&self.commands, &self.lane, device, entity, handler).await
     }
 
@@ -164,17 +182,21 @@ impl DeviceHandle {
         entity: Entity<VoiceAssistant>,
         handler: impl VoiceHandler,
     ) -> Result<EntityHandle<VoiceAssistant>, Error> {
-        let device = Some(self.id.to_string());
+        let device = self.device()?;
         entity::add_voice_assistant(&self.commands, device, entity, handler).await
     }
 
     /// Tells the library whether the driver is connected to the device. Setting the connection
-    /// the device already has does nothing, as does setting it for a device that was removed.
+    /// the device already has does nothing, as does setting it for a device that was removed,
+    /// also when a device with the same id was added since.
     ///
     /// # Errors
     ///
     /// [`Error::Stopped`] if the driver is not running anymore.
     pub async fn set_connection(&self, connection: DeviceConnection) -> Result<(), Error> {
+        if self.removed() && !self.commands.is_closed() {
+            return Ok(());
+        }
         let device = self.id.to_string();
         self.commands
             .send(Command::Input(Input::SetConnection { device, connection }))
