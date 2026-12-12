@@ -72,10 +72,18 @@ pub(crate) enum Announced {
     Unknown,
 }
 
-/// Reads a binary frame. The samples are not copied. `None` if the frame is not a voice
-/// message.
-pub(crate) fn decode(frame: Bytes) -> Option<VoiceFrame> {
-    match IntegrationMessage::decode(frame).ok()?.message? {
+/// A binary frame that is not a message of the Integration API.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct NotProtobuf;
+
+/// Reads a binary frame. The samples are not copied. `Ok(None)` for a message this version
+/// does not know, which a newer Remote may send.
+pub(crate) fn decode(frame: Bytes) -> Result<Option<VoiceFrame>, NotProtobuf> {
+    let message = IntegrationMessage::decode(frame).map_err(|_| NotProtobuf)?;
+    let Some(message) = message.message else {
+        return Ok(None);
+    };
+    let frame = match message {
         ProtoMessage::VoiceBegin(begin) => {
             let audio = match begin.configuration {
                 None => Announced::Nothing,
@@ -110,7 +118,8 @@ pub(crate) fn decode(frame: Bytes) -> Option<VoiceFrame> {
         ProtoMessage::VoiceEnd(end) => Some(VoiceFrame::End {
             session_id: end.session_id,
         }),
-    }
+    };
+    Ok(frame)
 }
 
 #[cfg(test)]
@@ -178,36 +187,36 @@ mod tests {
         ];
         assert_eq!(
             decode(Bytes::copy_from_slice(&begin)),
-            Some(VoiceFrame::Begin {
+            Ok(Some(VoiceFrame::Begin {
                 session_id: 8,
                 audio: Announced::Format(AudioConfig::new(1, 8000, SampleFormat::I16)),
-            })
+            }))
         );
         // voice_begin { session_id: 8 }
         assert_eq!(
             decode(Bytes::from_static(&[0x0a, 0x02, 0x08, 0x08])),
-            Some(VoiceFrame::Begin {
+            Ok(Some(VoiceFrame::Begin {
                 session_id: 8,
                 audio: Announced::Nothing,
-            })
+            }))
         );
         // voice_begin { session_id: 8, configuration { channels: 1, sample_format: 9 } }
         assert_eq!(
             decode(Bytes::from_static(&[
                 0x0a, 0x08, 0x08, 0x08, 0x12, 0x04, 0x08, 0x01, 0x18, 0x09
             ])),
-            Some(VoiceFrame::Begin {
+            Ok(Some(VoiceFrame::Begin {
                 session_id: 8,
                 audio: Announced::Unknown,
-            })
+            }))
         );
 
         // voice_data (field 2) { session_id: 8, samples: [1, 2, 3] }
         let data = Bytes::from_static(&[0x12, 0x07, 0x08, 0x08, 0x12, 0x03, 0x01, 0x02, 0x03]);
-        let Some(VoiceFrame::Data {
+        let Ok(Some(VoiceFrame::Data {
             session_id,
             samples,
-        }) = decode(data.clone())
+        })) = decode(data.clone())
         else {
             panic!("a data frame");
         };
@@ -218,15 +227,18 @@ mod tests {
         // voice_end (field 3) { session_id: 8 }
         assert_eq!(
             decode(Bytes::from_static(&[0x1a, 0x02, 0x08, 0x08])),
-            Some(VoiceFrame::End { session_id: 8 })
+            Ok(Some(VoiceFrame::End { session_id: 8 }))
         );
     }
 
     #[test]
     fn frames_that_are_not_voice_messages() {
-        assert_eq!(decode(Bytes::new()), None);
-        assert_eq!(decode(Bytes::from_static(b"not protobuf")), None);
-        // An unknown field only.
-        assert_eq!(decode(Bytes::from_static(&[0x78, 0x01])), None);
+        assert_eq!(
+            decode(Bytes::from_static(b"not protobuf")),
+            Err(NotProtobuf)
+        );
+        // No message, or one of a newer Remote: a field this version does not know.
+        assert_eq!(decode(Bytes::new()), Ok(None));
+        assert_eq!(decode(Bytes::from_static(&[0x78, 0x01])), Ok(None));
     }
 }

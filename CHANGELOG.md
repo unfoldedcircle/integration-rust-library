@@ -122,6 +122,9 @@ _Changes in the next release_
 
 ### Changed
 
+- What a newer Remote adds does not break a message: an unknown `cat` or other field of a message, an extra field of a
+  setup answer and `entity_ids: null` are accepted. A binary message the library does not know is ignored; a binary
+  frame that is not protobuf counts as malformed but is not answered with a JSON `result`.
 - The minimum supported Rust version is 1.92 (was 1.88), which the message formatter of the new translation
   catalogs needs.
 - A setup flow starts only after the flow of the setup before it has returned. A setup started over while an aborted
