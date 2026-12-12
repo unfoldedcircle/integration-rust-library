@@ -268,14 +268,10 @@ async fn a_running_command_holds_up_nothing_else() {
     );
 }
 
-/// The next response, skipping events such as `entity_removed`.
+/// The next response, keeping events such as `entity_removed`.
 async fn next_response(remote: &mut RemoteSimulator) -> Value {
-    loop {
-        let message = remote.next_message().await.unwrap();
-        if message["kind"] == "resp" {
-            return message;
-        }
-    }
+    let response = remote.expect("a response", |message| message["kind"] == "resp");
+    response.await.unwrap()
 }
 
 #[tokio::test]

@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use tracing::warn;
 
 pub use self::devices::{DeviceChange, DeviceChanges, DeviceConfig, DeviceStore};
 
@@ -46,14 +47,27 @@ pub enum ConfigError {
         source: io::Error,
     },
     /// The file is not JSON of the expected shape, or the value cannot be written as JSON.
-    #[error("invalid configuration in {path}: {source}")]
+    ///
+    /// It names where the problem is, not what was found there: the content may contain
+    /// credentials, and errors end up in logs.
+    #[error("invalid configuration in {path}{}", location(*line, *column))]
     Format {
         /// The file.
         path: PathBuf,
-        /// What is wrong with the content.
-        #[source]
-        source: serde_json::Error,
+        /// The line of the problem, from 1; 0 if the value could not be written.
+        line: usize,
+        /// The column of the problem, from 1; 0 if the value could not be written.
+        column: usize,
     },
+}
+
+/// Where in a file a problem is, for the message of [`ConfigError::Format`].
+fn location(line: usize, column: usize) -> String {
+    if line == 0 {
+        String::new()
+    } else {
+        format!(" at line {line}, column {column}")
+    }
 }
 
 /// A value kept as a JSON file, such as the devices and credentials of a driver.
@@ -143,7 +157,7 @@ where
     /// # Errors
     ///
     /// [`ConfigError::Io`] if the file cannot be written; what was stored before is then
-    /// still there.
+    /// still there. Once the new content has replaced the file, the store succeeds.
     pub async fn store(&self, value: &T) -> Result<(), ConfigError> {
         let content = serde_json::to_vec_pretty(value);
         let content = content.map_err(|source| format_error(&self.path, source))?;
@@ -183,7 +197,8 @@ fn io_error(path: &Path, source: io::Error) -> ConfigError {
 
 fn format_error(path: &Path, source: serde_json::Error) -> ConfigError {
     let path = path.to_owned();
-    ConfigError::Format { path, source }
+    let (line, column) = (source.line(), source.column());
+    ConfigError::Format { path, line, column }
 }
 
 /// Writes a file so that it has its old or its new content at any moment: the content goes to
@@ -195,8 +210,13 @@ fn write_atomic(path: &Path, content: &[u8]) -> io::Result<()> {
 
     let mut temporary = path.as_os_str().to_owned();
     temporary.push(".tmp");
+    // A leftover of an interrupted store would keep its mode: a new file gets the one below.
+    match fs::remove_file(&temporary) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
     let mut options = OpenOptions::new();
-    options.write(true).create(true).truncate(true);
+    options.write(true).create_new(true);
     #[cfg(unix)]
     {
         // The configuration may contain credentials.
@@ -209,9 +229,12 @@ fn write_atomic(path: &Path, content: &[u8]) -> io::Result<()> {
     file.sync_all()?;
     drop(file);
     fs::rename(&temporary, path)?;
-    // And the rename itself, which is an entry of the directory.
+    // And the rename itself, which is an entry of the directory. The new content is in place
+    // already, so a failure here is no failure of the store.
     #[cfg(unix)]
-    File::open(dir)?.sync_all()?;
+    if let Err(error) = File::open(dir).and_then(|dir| dir.sync_all()) {
+        warn!(dir = %dir.display(), %error, "the configuration directory could not be synced");
+    }
     Ok(())
 }
 
@@ -325,6 +348,35 @@ mod tests {
             assert!(matches!(error, ConfigError::Format { .. }), "{error}");
             assert!(error.to_string().contains("config.json"), "{error}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_format_error_does_not_quote_the_content() {
+        let dir = TestDir::new();
+        let store = dir.store();
+        fs::write(
+            store.path(),
+            r#"{ "address": "10.0.0.5", "port": "secret-token" }"#,
+        )
+        .unwrap();
+        let error = store.load().await.unwrap_err();
+        let message = error.to_string();
+        assert!(!message.contains("secret-token"), "{message}");
+        assert!(message.ends_with("at line 1, column 47"), "{message}");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_leftover_temporary_file_does_not_keep_its_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TestDir::new();
+        let store = dir.store();
+        let temporary = dir.0.join("config.json.tmp");
+        fs::write(&temporary, "{}").unwrap();
+        fs::set_permissions(&temporary, fs::Permissions::from_mode(0o644)).unwrap();
+        store.store(&config()).await.unwrap();
+        let mode = fs::metadata(store.path()).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 
     #[tokio::test]

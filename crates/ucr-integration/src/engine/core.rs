@@ -196,8 +196,6 @@ pub(crate) struct Dispatch {
 
 /// What a Remote reported about itself.
 #[derive(Debug, Default, PartialEq)]
-// The language is read by the change that adds setup flows.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) struct RemoteInfo {
     pub(crate) api_version: Option<String>,
     pub(crate) supported_entity_types: Option<Vec<String>>,

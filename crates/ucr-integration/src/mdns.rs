@@ -12,10 +12,12 @@ const SERVICE_TYPE: &str = "_uc-integration._tcp.local.";
 /// How long the withdrawal of the advertisement may take at shutdown.
 const WITHDRAW_TIMEOUT: Duration = Duration::from_millis(500);
 
-/// The driver, advertised. Withdraw it when the driver stops.
+/// The driver, advertised. Withdraw it when the driver stops; dropping it withdraws it too,
+/// without waiting.
 pub(crate) struct Advertisement {
     daemon: ServiceDaemon,
     fullname: String,
+    withdrawn: bool,
 }
 
 /// Whether the driver serves secure WebSocket.
@@ -118,7 +120,11 @@ pub(crate) fn publish(
         .enable_addr_auto();
         let fullname = service.get_fullname().to_owned();
         daemon.register(service)?;
-        Ok::<_, mdns_sd::Error>(Advertisement { daemon, fullname })
+        Ok::<_, mdns_sd::Error>(Advertisement {
+            daemon,
+            fullname,
+            withdrawn: false,
+        })
     };
     match register() {
         Ok(advertisement) => {
@@ -138,15 +144,35 @@ pub(crate) fn publish(
 impl Advertisement {
     /// Tells the network that the driver is gone and stops the mDNS daemon. Blocks for a
     /// moment.
-    pub(crate) fn withdraw(self) {
+    pub(crate) fn withdraw(mut self) {
+        self.end(true);
+    }
+
+    /// Sends the goodbye and stops the daemon, which handles both in order, and waits for
+    /// them if `wait`.
+    fn end(&mut self, wait: bool) {
+        if std::mem::replace(&mut self.withdrawn, true) {
+            return;
+        }
         // Errors mean the daemon is gone already.
-        if let Ok(done) = self.daemon.unregister(&self.fullname) {
+        if let Ok(done) = self.daemon.unregister(&self.fullname)
+            && wait
+        {
             let _ = done.recv_timeout(WITHDRAW_TIMEOUT);
         }
-        if let Ok(done) = self.daemon.shutdown() {
+        if let Ok(done) = self.daemon.shutdown()
+            && wait
+        {
             let _ = done.recv_timeout(WITHDRAW_TIMEOUT);
         }
         debug!(service = self.fullname, "mDNS advertisement withdrawn");
+    }
+}
+
+impl Drop for Advertisement {
+    /// A driver whose `run` future is dropped still says goodbye, and its daemon thread stops.
+    fn drop(&mut self) {
+        self.end(false);
     }
 }
 
