@@ -1,0 +1,14 @@
+[template]
+cargo_generate_version = ">=0.21.0"
+# Copied as they are: GitHub expressions look like the placeholders of the template.
+exclude = [".github/workflows/build.yml"]
+
+[placeholders.driver_name]
+type = "string"
+prompt = "Name of the driver, as users see it"
+default = "My driver"
+
+[placeholders.developer]
+type = "string"
+prompt = "Developer name"
+default = "Me"

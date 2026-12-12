@@ -1,0 +1,14 @@
+{
+  "driver_id": "{{project-name | snake_case}}",
+  "version": "",
+  "name": {
+    "en": "{{driver_name}}"
+  },
+  "icon": "uc:integration",
+  "description": {
+    "en": "{{driver_name}} integration for the Unfolded Circle Remote."
+  },
+  "developer": {
+    "name": "{{developer}}"
+  }
+}
