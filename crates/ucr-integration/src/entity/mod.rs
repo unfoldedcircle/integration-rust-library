@@ -11,6 +11,7 @@ mod number;
 mod params;
 mod raw;
 mod remote;
+mod rules;
 mod select;
 mod sensor;
 mod switch;

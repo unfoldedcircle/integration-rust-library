@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value};
 
-use super::{CommandError, Entity, EntityKind, STATE, UNAVAILABLE, UNKNOWN, sealed};
+use super::{CommandError, Entity, EntityKind, STATE, UNAVAILABLE, UNKNOWN, rules, sealed};
 use crate::Text;
 
 /// A value a device measures or reports: a temperature, a battery level, a status text.
@@ -220,6 +220,10 @@ impl EntityKind for Sensor {
     type Command = std::convert::Infallible;
     type Update = SensorUpdate;
 
+    fn validate(_features: &[String], options: &Map<String, Value>) -> Result<(), String> {
+        rules::integer_in(options, uc_api::SensorOptionField::Decimals.as_ref(), 0..=6)
+    }
+
     fn parse_command(
         cmd_id: &str,
         _params: Map<String, Value>,
@@ -238,13 +242,15 @@ impl EntityKind for Sensor {
             attributes.insert(STATE.to_owned(), state.into());
         }
         if let Some(value) = update.value {
-            let value = match value {
-                Some(SensorValue::Number(number)) => number.into(),
-                Some(SensorValue::Text(text)) => text.into(),
-                None => Value::Null,
-            };
             let attribute = uc_api::SensorAttribute::Value.as_ref();
-            attributes.insert(attribute.to_owned(), value);
+            let value = match value {
+                Some(SensorValue::Number(number)) => rules::attribute_number(attribute, number),
+                Some(SensorValue::Text(text)) => Some(text.into()),
+                None => Some(Value::Null),
+            };
+            if let Some(value) = value {
+                attributes.insert(attribute.to_owned(), value);
+            }
         }
         if let Some(unit) = update.unit {
             let attribute = uc_api::SensorAttribute::Unit.as_ref();

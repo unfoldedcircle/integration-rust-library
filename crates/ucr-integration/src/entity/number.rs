@@ -5,7 +5,7 @@ use std::str::FromStr;
 use serde_json::{Map, Value};
 
 use super::params::Params;
-use super::{CommandError, Entity, EntityKind, STATE, UNAVAILABLE, UNKNOWN, sealed};
+use super::{CommandError, Entity, EntityKind, STATE, UNAVAILABLE, UNKNOWN, rules, sealed};
 use crate::Text;
 
 /// A numeric setting of a device: a volume offset, a timer, a threshold.
@@ -74,15 +74,16 @@ impl Entity<Number> {
     /// defaults are 0 and 100.
     #[must_use]
     pub fn with_range(self, min: Option<f64>, max: Option<f64>) -> Self {
-        self.option(uc_api::NumberOptionField::Min, min)
-            .option(uc_api::NumberOptionField::Max, max)
+        let limit = |limit: Option<f64>| limit.map_or(Value::Null, rules::option_number);
+        self.option(uc_api::NumberOptionField::Min, limit(min))
+            .option(uc_api::NumberOptionField::Max, limit(max))
     }
 
     /// Sets the distance between two values, which is also by how much the Remote increments
     /// and decrements. It must be greater than 0; the default is 1.
     #[must_use]
     pub fn with_step(self, step: f64) -> Self {
-        self.option(uc_api::NumberOptionField::Step, step)
+        self.option(uc_api::NumberOptionField::Step, rules::option_number(step))
     }
 
     /// Sets how many decimal places the Remote shows, from 0 to 6.
@@ -258,6 +259,19 @@ impl EntityKind for Number {
     type Command = NumberCommand;
     type Update = NumberUpdate;
 
+    fn validate(_features: &[String], options: &Map<String, Value>) -> Result<(), String> {
+        use uc_api::NumberOptionField as Option;
+        let (min, max, step) = (
+            Option::Min.as_ref(),
+            Option::Max.as_ref(),
+            Option::Step.as_ref(),
+        );
+        rules::numbers(options, &[min, max, step])?;
+        // The documentation: "must be greater than 0. Smallest step size: 0.000001".
+        rules::at_least(options, step, 0.000_001)?;
+        rules::integer_in(options, Option::Decimals.as_ref(), 0..=6)
+    }
+
     fn parse_command(
         cmd_id: &str,
         params: Map<String, Value>,
@@ -290,7 +304,13 @@ impl EntityKind for Number {
         }
         if let Some(value) = update.value {
             let attribute = uc_api::NumberAttribute::Value.as_ref();
-            attributes.insert(attribute.to_owned(), value.into());
+            let value = match value {
+                Some(number) => rules::attribute_number(attribute, number),
+                None => Some(Value::Null),
+            };
+            if let Some(value) = value {
+                attributes.insert(attribute.to_owned(), value);
+            }
         }
         attributes
     }

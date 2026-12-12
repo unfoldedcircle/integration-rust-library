@@ -5,7 +5,7 @@ use std::str::FromStr;
 use serde_json::{Map, Value};
 
 use super::params::Params;
-use super::{CommandError, Entity, EntityKind, STATE, UNAVAILABLE, UNKNOWN, sealed};
+use super::{CommandError, Entity, EntityKind, STATE, UNAVAILABLE, UNKNOWN, rules, sealed};
 use crate::Text;
 
 /// A light source that can be switched, and possibly dimmed and coloured.
@@ -189,6 +189,11 @@ impl sealed::Sealed for Light {}
 impl EntityKind for Light {
     type Command = LightCommand;
     type Update = LightUpdate;
+
+    fn validate(_features: &[String], options: &Map<String, Value>) -> Result<(), String> {
+        let steps = uc_api::LightOptionField::ColorTemperatureSteps.as_ref();
+        rules::integer_in(options, steps, 2..=100)
+    }
 
     fn parse_command(
         cmd_id: &str,
