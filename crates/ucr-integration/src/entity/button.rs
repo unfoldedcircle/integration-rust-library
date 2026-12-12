@@ -4,7 +4,7 @@ use std::str::FromStr;
 
 use serde_json::{Map, Value};
 
-use super::{CommandError, Entity, EntityKind, STATE, UNAVAILABLE, sealed};
+use super::{CommandError, Entity, EntityKind, STATE, UNAVAILABLE, UNKNOWN, sealed};
 use crate::Text;
 
 /// Something that starts an action which cannot be controlled further once started: running a
@@ -42,6 +42,8 @@ pub enum ButtonState {
     Available,
     /// The button cannot be pushed at the moment. The Remote shows it as inactive.
     Unavailable,
+    /// The driver does not know whether the button can be pushed.
+    Unknown,
 }
 
 /// A change of the attributes of a button. A button has one attribute, its state, so a
@@ -101,6 +103,7 @@ impl EntityKind for Button {
             let state = match state {
                 ButtonState::Available => "AVAILABLE",
                 ButtonState::Unavailable => UNAVAILABLE,
+                ButtonState::Unknown => UNKNOWN,
             };
             attributes.insert(STATE.to_owned(), state.into());
         }
@@ -139,6 +142,10 @@ mod tests {
         assert_eq!(
             attributes(ButtonState::Unavailable.into()),
             json!({ "state": "UNAVAILABLE" })
+        );
+        assert_eq!(
+            attributes(ButtonState::Unknown.into()),
+            json!({ "state": "UNKNOWN" })
         );
     }
 

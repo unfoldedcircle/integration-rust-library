@@ -224,7 +224,7 @@ async fn browsing_fails_cleanly() {
         (json!({ "entity_id": "mp.plain" }), 501),
         (json!({}), 400),
         (
-            json!({ "entity_id": "mp.living", "paging": { "limit": 500 } }),
+            json!({ "entity_id": "mp.living", "paging": { "page": 0 } }),
             400,
         ),
         (

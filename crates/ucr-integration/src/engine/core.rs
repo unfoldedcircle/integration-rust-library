@@ -3951,7 +3951,7 @@ mod tests {
             ("search_media", json!({ "entity_id": "mp" }), 400),
             (
                 "browse_media",
-                json!({ "entity_id": "mp", "paging": { "limit": 500 } }),
+                json!({ "entity_id": "mp", "paging": { "page": 0 } }),
                 400,
             ),
         ];

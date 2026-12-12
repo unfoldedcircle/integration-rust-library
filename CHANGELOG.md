@@ -11,6 +11,9 @@ _Changes in the next release_
 
 ### Added
 
+- Media player: setters for the image in three sizes, the play media actions, the search media classes and the stable
+  id support (`with_stable_ids`). `Paging::new`, `BrowseRequest::new` and `SearchRequest::new` let a driver test its
+  `MediaBrowser`. `ButtonState::Unknown`.
 - `ucr-integration`: the WebSocket server of a driver (`Integration`, `IntegrationBuilder`, `IntegrationHandle`).
   It serves several Remotes, detects idle connections, bounds message sizes and queues, and shuts down gracefully.
 - Authentication of Remotes with a token, in the `auth-token` header or with an `auth` message.
@@ -122,6 +125,8 @@ _Changes in the next release_
 
 ### Changed
 
+- A browse or search request for more than 100 items a page gets 100 instead of an error. Children of children and
+  of search results are left out with a warning: the Integration API allows one level.
 - `RemoteCommand::Send` and `SendSequence` have `delay: Option<Duration>`: without a delay from the Remote the
   driver picks one, as the Integration API asks. `repeat: 0` is accepted and taken as 1, and the check of buttons and
   pages uses the same limits as the command parser.

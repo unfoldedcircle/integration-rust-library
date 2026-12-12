@@ -97,6 +97,40 @@ impl Entity<MediaPlayer> {
         self.def.options.insert(option.to_owned(), steps.into());
         self
     }
+
+    /// Sets whether the ids that browsing and searching return stay valid, so that the Remote
+    /// can store them, for example in a shortcut. Without it, both always return stable ids.
+    #[must_use]
+    pub fn with_stable_ids(mut self, browse: StableIds, search: StableIds) -> Self {
+        let option = uc_api::MediaPlayerOptionField::StableIdSupport.as_ref();
+        let bits = browse.bits() | search.bits() << 2;
+        self.def.options.insert(option.to_owned(), bits.into());
+        self
+    }
+}
+
+/// Whether the media ids of browsing or searching stay valid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum StableIds {
+    /// The ids always stay valid.
+    Always,
+    /// The ids stay valid when the request asks for it with
+    /// [`stable_ids`](crate::media::BrowseRequest::stable_ids), which may cost time.
+    OnRequest,
+    /// The ids may change.
+    Never,
+}
+
+impl StableIds {
+    /// The bits of the option for browsing; searching uses them two bits higher.
+    fn bits(self) -> u8 {
+        match self {
+            Self::Always => 0b01,
+            Self::OnRequest => 0b10,
+            Self::Never => 0,
+        }
+    }
 }
 
 /// Defines the features with their documentation, and their names from the `uc_api` enum.
@@ -292,6 +326,17 @@ pub enum PlayAction {
     Other(String),
 }
 
+impl PlayAction {
+    fn name(&self) -> &str {
+        match self {
+            Self::PlayNow => "PLAY_NOW",
+            Self::PlayNext => "PLAY_NEXT",
+            Self::AddToQueue => "ADD_TO_QUEUE",
+            Self::Other(name) => name,
+        }
+    }
+}
+
 /// A change of attributes of a media player. Only what is set is reported.
 ///
 /// ```
@@ -403,17 +448,58 @@ impl MediaPlayerUpdate {
         self.set(Attribute::MediaId, id.into())
     }
 
-    /// Sets the type of the media, for example `MUSIC`, `VIDEO` or `TVSHOW`.
+    /// Sets the type of the media: one of the content types of the Integration API, such as
+    /// `music`, `video`, `movie` or `tv_show`, or a type of the driver.
     #[must_use]
     pub fn media_type(self, media_type: impl Into<String>) -> Self {
         self.set(Attribute::MediaType, media_type.into())
     }
 
     /// Sets the image of the media: a URL the Remote can fetch, or a data URI with a base64
-    /// image. Prefer a URL: an image in the message makes every update large.
+    /// image. Prefer a URL: an image in the message makes every update large. The Remote
+    /// scales it; a device that has the image in several sizes sets them with
+    /// [`image_url_small`](Self::image_url_small), [`image_url_medium`](Self::image_url_medium)
+    /// and [`image_url_large`](Self::image_url_large) instead.
     #[must_use]
     pub fn image_url(self, url: impl Into<String>) -> Self {
         self.set(Attribute::MediaImageUrl, url.into())
+    }
+
+    /// Sets the small size of the image of the media.
+    #[must_use]
+    pub fn image_url_small(self, url: impl Into<String>) -> Self {
+        self.set(Attribute::MediaImageUrlSmall, url.into())
+    }
+
+    /// Sets the medium size of the image of the media.
+    #[must_use]
+    pub fn image_url_medium(self, url: impl Into<String>) -> Self {
+        self.set(Attribute::MediaImageUrlMedium, url.into())
+    }
+
+    /// Sets the large size of the image of the media.
+    #[must_use]
+    pub fn image_url_large(self, url: impl Into<String>) -> Self {
+        self.set(Attribute::MediaImageUrlLarge, url.into())
+    }
+
+    /// Sets the actions [`PlayMedia`](MediaPlayerCommand::PlayMedia) supports. A player with
+    /// the feature [`PlayMediaAction`](MediaPlayerFeature::PlayMediaAction) must report them.
+    #[must_use]
+    pub fn play_media_actions(self, actions: impl IntoIterator<Item = PlayAction>) -> Self {
+        let actions: Vec<String> = actions.into_iter().map(|a| a.name().to_owned()).collect();
+        self.set(Attribute::PlayMediaAction, actions)
+    }
+
+    /// Sets the media classes a search can be limited to, such as `album` or `track`. For the
+    /// feature [`SearchMediaClasses`](MediaPlayerFeature::SearchMediaClasses).
+    #[must_use]
+    pub fn search_media_classes<S: Into<String>>(
+        self,
+        classes: impl IntoIterator<Item = S>,
+    ) -> Self {
+        let classes: Vec<String> = classes.into_iter().map(Into::into).collect();
+        self.set(Attribute::SearchMediaClasses, classes)
     }
 
     /// Sets the title of the playlist that is playing.
@@ -725,7 +811,8 @@ mod tests {
             ])
             .with_device_class(MediaPlayerDeviceClass::SetTopBox)
             .with_simple_commands(["ZONE2_ON"])
-            .with_volume_steps(50);
+            .with_volume_steps(50)
+            .with_stable_ids(StableIds::OnRequest, StableIds::Always);
         let def = serde_json::to_value(&entity.def).unwrap();
         assert_eq!(
             def["features"],
@@ -740,7 +827,7 @@ mod tests {
         assert_eq!(def["device_class"], "set_top_box");
         assert_eq!(
             def["options"],
-            json!({ "simple_commands": ["ZONE2_ON"], "volume_steps": 50 })
+            json!({ "simple_commands": ["ZONE2_ON"], "volume_steps": 50, "stable_id_support": 6 })
         );
 
         for (class, name) in [
@@ -777,8 +864,13 @@ mod tests {
             .artist("Miles Davis")
             .album("Kind of Blue")
             .media_id("track-1")
-            .media_type("MUSIC")
+            .media_type("music")
             .image_url("http://host/cover.jpg")
+            .image_url_small("http://host/s.jpg")
+            .image_url_medium("http://host/m.jpg")
+            .image_url_large("http://host/l.jpg")
+            .play_media_actions([PlayAction::PlayNow, PlayAction::AddToQueue])
+            .search_media_classes(["album", "track"])
             .playlist("Jazz")
             .repeat(RepeatMode::All)
             .shuffle(true)
@@ -793,7 +885,11 @@ mod tests {
                 "media_duration": 562, "media_position": 12,
                 "media_position_updated_at": "2026-12-11T10:00:00Z",
                 "media_title": "So What", "media_artist": "Miles Davis", "media_album": "Kind of Blue",
-                "media_id": "track-1", "media_type": "MUSIC", "media_image_url": "http://host/cover.jpg",
+                "media_id": "track-1", "media_type": "music", "media_image_url": "http://host/cover.jpg",
+                "media_image_url_small": "http://host/s.jpg", "media_image_url_medium": "http://host/m.jpg",
+                "media_image_url_large": "http://host/l.jpg",
+                "play_media_action": ["PLAY_NOW", "ADD_TO_QUEUE"],
+                "search_media_classes": ["album", "track"],
                 "media_playlist": "Jazz", "repeat": "ALL", "shuffle": true,
                 "source": "TV", "source_list": ["TV", "Bluetooth"],
                 "sound_mode": "Stereo", "sound_mode_list": ["Stereo", "Movie"]
