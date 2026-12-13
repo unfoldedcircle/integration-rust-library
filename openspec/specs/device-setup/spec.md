@@ -55,11 +55,11 @@ setup SHALL fail as not found.
 
 ### Requirement: A reconfiguration offers a menu
 When a setup is started as a reconfiguration, the standard flow SHALL show the configured
-devices in a field `choice` and the actions in a field `action`: `add`, `remove` and
-`reset`, and `configure` if the driver can change a configured device. With an empty list it
-SHALL offer `add` only. `remove` SHALL remove the chosen device, `reset` SHALL empty the
+devices in a field `choice` and the actions in a field `action`: `add`, `remove`, `reset`,
+`backup_restore`, and `configure` if the driver can change a device. With an empty list only
+`add` and `backup_restore`. `remove` SHALL remove the chosen device, `reset` SHALL empty the
 list and continue as a first setup, `configure` SHALL have the driver change the chosen
-device and store the result.
+device and store it.
 
 #### Scenario: Remove
 - **WHEN** the user chooses a device and the action `remove`
@@ -98,3 +98,44 @@ replace single texts by their keys.
 #### Scenario: A driver words the address note for its devices
 - **WHEN** a driver gives its own text for the key of the address note
 - **THEN** the address page shows the driver's text, and the texts of the library elsewhere
+
+### Requirement: The configured devices can be backed up
+The action `backup_restore` SHALL show a page with a text field `config` that holds the
+configured devices as JSON, in the form the driver stores them. A text that is sent back
+unchanged SHALL change nothing and complete the setup.
+
+#### Scenario: A backup
+- **WHEN** the user chooses `backup_restore` and confirms the page as it is
+- **THEN** the page showed the configured devices as JSON, the list is unchanged and the setup is complete
+
+### Requirement: A backup can be restored
+When the text field `config` is sent back with a list of devices of the driver, the standard
+flow SHALL replace all configured devices with that list and complete the setup. A text that
+is not such a list, or that has an id more than once, SHALL be refused on the same page,
+which keeps the text, and SHALL change nothing.
+
+#### Scenario: A restore
+- **WHEN** the user replaces the text with a backup of two devices and confirms
+- **THEN** the list has exactly these two devices and the running driver is told of the changes
+
+#### Scenario: Not a backup
+- **WHEN** the user sends a text that is not a list of devices
+- **THEN** the page is shown again with an error and the text, and the list is unchanged
+
+#### Scenario: An id twice
+- **WHEN** the text has two devices with the same id
+- **THEN** the page is shown again with an error, and the list is unchanged
+
+### Requirement: The menu can offer expert settings
+A driver SHALL be able to have the menu of a reconfiguration offer expert settings with a
+checkbox `expert`, unticked. When the user ticks it, the standard flow SHALL show the expert
+settings instead of doing the chosen action: a field `log_level` to override the default log
+level or set it back. The choice SHALL be applied and the setup SHALL complete.
+
+#### Scenario: Debug for a while
+- **WHEN** the user ticks `expert`, chooses any action and then the level debug
+- **THEN** the driver logs at debug, the action was not done, and the setup is complete
+
+#### Scenario: A driver without expert settings
+- **WHEN** the driver does not offer them
+- **THEN** the menu has no checkbox `expert`
