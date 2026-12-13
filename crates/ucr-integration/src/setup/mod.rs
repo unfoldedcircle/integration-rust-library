@@ -134,6 +134,20 @@ pub(crate) enum UserData {
 }
 
 /// The running setup, as its [`SetupFlow`] sees it.
+///
+/// # Cancel safety
+///
+/// [`ask`](Self::ask), [`ask_again`](Self::ask_again) and [`confirm`](Self::confirm) are cancel
+/// safe: a flow can give up a question, for example with a timeout, and ask the next one. The
+/// next question gets the answer to its own page; an answer to the page given up that arrives
+/// while the flow waits for the next one is dropped.
+///
+/// One case remains, because the answer of the Remote does not say which page it answers: an
+/// answer to the page given up that reaches the driver only after the flow sent the next page
+/// counts as the answer to the next page, if both pages are of the same kind. A form then gets
+/// the values of the other form; a confirmation the user's answer to the other confirmation.
+/// An answer of the other kind is refused. Give the user time to answer before giving a
+/// question up, and check the values a form returns.
 #[derive(Debug)]
 pub struct SetupContext {
     setup: u64,
@@ -164,8 +178,10 @@ impl SetupContext {
         &self.integration
     }
 
-    /// Waits until the setup is aborted: by the user, by the Remote, or because the Remote
-    /// disconnected.
+    /// Waits until the setup is aborted: by the user, by the Remote, because the Remote
+    /// disconnected, because the setup took longer than the setup timeout, or because the
+    /// same Remote started another setup. In each case the flow should release what the
+    /// setup holds, such as a pairing mode of the device.
     ///
     /// The questions of the context fail when the setup is aborted. This is for a flow that
     /// waits on something else, such as a search or the pairing of a device, and should end
@@ -182,13 +198,35 @@ impl SetupContext {
     /// # Ok(())
     /// # }
     /// ```
+    ///
+    /// To wait for it while the context is lent to another call, take an
+    /// [`abort_signal`](Self::abort_signal) first.
     pub async fn aborted(&self) {
         self.aborted.cancelled().await;
     }
 
-    /// The signal of [`aborted`](Self::aborted), to hold next to the context.
-    pub(crate) fn abort_token(&self) -> CancellationToken {
-        self.aborted.clone()
+    /// Whether the setup is aborted.
+    pub fn is_aborted(&self) -> bool {
+        self.aborted.is_cancelled()
+    }
+
+    /// The abort of the setup, to wait for or check while the context is lent to another
+    /// call, such as a pairing that asks the user questions:
+    ///
+    /// ```
+    /// # use ucr_integration::setup::{SetupContext, SetupError};
+    /// # async fn pair(_: &mut SetupContext) -> Result<(), SetupError> { Ok(()) }
+    /// # async fn flow(mut ctx: SetupContext) -> Result<(), SetupError> {
+    /// let abort = ctx.abort_signal();
+    /// tokio::select! {
+    ///     () = abort.aborted() => return Err(SetupError::aborted()),
+    ///     paired = pair(&mut ctx) => paired?,
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn abort_signal(&self) -> AbortSignal {
+        AbortSignal(self.aborted.clone())
     }
 
     /// Whether the driver is set up already and the user wants to change its configuration.
@@ -212,6 +250,8 @@ impl SetupContext {
 
     /// Shows the user a form and waits for the values.
     ///
+    /// Cancel safe, see [cancel safety](Self#cancel-safety).
+    ///
     /// # Errors
     ///
     /// A [`SetupError`] of the kind [`Aborted`](SetupErrorKind::Aborted) if the setup was
@@ -222,6 +262,8 @@ impl SetupContext {
 
     /// Shows the user a form again, with a message that says what was wrong with the values,
     /// and waits for the new values.
+    ///
+    /// Cancel safe, see [cancel safety](Self#cancel-safety).
     ///
     /// Use it for input the user can correct, such as a wrong PIN or an address that cannot be
     /// reached, instead of failing the setup.
@@ -239,6 +281,8 @@ impl SetupContext {
     }
 
     /// Shows the user a confirmation page and waits until the user continues.
+    ///
+    /// Cancel safe, see [cancel safety](Self#cancel-safety).
     ///
     /// # Errors
     ///
@@ -293,6 +337,23 @@ impl SetupContext {
                 None => return Err(SetupError::aborted()),
             }
         }
+    }
+}
+
+/// The abort of a setup, to wait for or check next to a [`SetupContext`] that is lent to
+/// another call. Taken with [`SetupContext::abort_signal`]; a clone is the same signal.
+#[derive(Debug, Clone)]
+pub struct AbortSignal(CancellationToken);
+
+impl AbortSignal {
+    /// Waits until the setup is aborted, as [`SetupContext::aborted`] does.
+    pub async fn aborted(&self) {
+        self.0.cancelled().await;
+    }
+
+    /// Whether the setup is aborted.
+    pub fn is_aborted(&self) -> bool {
+        self.0.is_cancelled()
     }
 }
 
@@ -437,6 +498,20 @@ mod tests {
                 }
             }
             "work" => tokio::time::sleep(PROGRESS_INTERVAL * 2 + Duration::from_secs(1)).await,
+            "lend" => {
+                // Waits for the abort while the context is lent to another call.
+                let abort = ctx.abort_signal();
+                let lent = async {
+                    let _ctx = &mut ctx;
+                    std::future::pending::<()>().await;
+                };
+                tokio::select! {
+                    () = abort.aborted() => {}
+                    () = lent => {}
+                }
+                assert!(abort.is_aborted() && ctx.is_aborted());
+                return Err(SetupError::not_found("aborted while lent"));
+            }
             "ignore-abort" => {
                 let _ = ctx.confirm(Confirmation::new("Sure?")).await;
                 std::future::pending::<()>().await;
@@ -597,6 +672,18 @@ mod tests {
         flow.answer_name("panic").await;
         let error = flow.result().await.unwrap_err();
         assert_eq!(error.kind(), SetupErrorKind::Other);
+    }
+
+    #[tokio::test]
+    async fn the_abort_signal_works_while_the_context_is_lent() {
+        let mut flow = Fixture::start();
+        flow.answer_name("lend").await;
+        assert!(!flow.link.aborted.is_cancelled());
+        flow.link.aborted.cancel();
+        assert_eq!(
+            flow.result().await,
+            Err(SetupError::not_found("aborted while lent"))
+        );
     }
 
     #[tokio::test]

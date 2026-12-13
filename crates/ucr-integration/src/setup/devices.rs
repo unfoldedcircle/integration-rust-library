@@ -2,10 +2,9 @@
 
 use std::future::Future;
 
-use tokio_util::sync::CancellationToken;
 use tracing::error;
 
-use super::{Field, Form, SetupContext, SetupError, SetupFlow};
+use super::{AbortSignal, Field, Form, SetupContext, SetupError, SetupFlow};
 use crate::Text;
 use crate::config::{ConfigError, DeviceConfig, DeviceStore};
 use crate::i18n::{Args, Catalog};
@@ -318,9 +317,9 @@ impl<S: DeviceSetup> DeviceSetupFlow<S> {
             }
             CONFIGURE if S::RECONFIGURES => {
                 let device = chosen()?;
-                let aborted = ctx.abort_token();
+                let abort = ctx.abort_signal();
                 let reconfigure = self.setup.reconfigure(ctx, device);
-                let device = unless_aborted(&aborted, reconfigure).await?;
+                let device = unless_aborted(&abort, reconfigure).await?;
                 self.store(ctx, self.devices.add_or_update(device)).await
             }
             _ => Err(SetupError::invalid_input(self.text("error.not_in_list"))),
@@ -381,7 +380,7 @@ impl<S: DeviceSetup> DeviceSetupFlow<S> {
         let input = ctx.ask(form).await?;
         let level = crate::logging::parse_override(input.text(LOG_LEVEL)?)
             .map_err(|_| SetupError::invalid_input(self.text("error.not_in_list")))?;
-        if ctx.abort_token().is_cancelled() {
+        if ctx.is_aborted() {
             return Err(SetupError::aborted());
         }
         log.override_level(level).await.map_err(|error| {
@@ -408,9 +407,9 @@ impl<S: DeviceSetup> DeviceSetupFlow<S> {
             None
         };
 
-        let aborted = ctx.abort_token();
+        let abort = ctx.abort_signal();
         let discover = self.setup.discover(ctx, address.as_deref());
-        let mut candidates = unless_aborted(&aborted, discover).await?;
+        let mut candidates = unless_aborted(&abort, discover).await?;
         if candidates.is_empty() {
             return Err(SetupError::not_found(self.text("error.none_found")));
         }
@@ -435,7 +434,7 @@ impl<S: DeviceSetup> DeviceSetupFlow<S> {
         };
         let found = candidates.swap_remove(chosen).found;
 
-        let device = unless_aborted(&aborted, self.setup.pair(ctx, found)).await?;
+        let device = unless_aborted(&abort, self.setup.pair(ctx, found)).await?;
         self.store(ctx, self.devices.add_or_update(device)).await
     }
 
@@ -445,7 +444,7 @@ impl<S: DeviceSetup> DeviceSetupFlow<S> {
         ctx: &SetupContext,
         change: impl Future<Output = Result<(), ConfigError>>,
     ) -> Result<(), SetupError> {
-        if ctx.abort_token().is_cancelled() {
+        if ctx.is_aborted() {
             return Err(SetupError::aborted());
         }
         change.await.map_err(|error| {
@@ -474,12 +473,12 @@ fn has_an_id_twice<D: DeviceConfig>(devices: &[D]) -> bool {
 
 /// The result of the work, or the error aborted as soon as the setup is aborted.
 async fn unless_aborted<T>(
-    aborted: &CancellationToken,
+    abort: &AbortSignal,
     work: impl Future<Output = Result<T, SetupError>>,
 ) -> Result<T, SetupError> {
     tokio::select! {
         biased;
-        () = aborted.cancelled() => Err(SetupError::aborted()),
+        () = abort.aborted() => Err(SetupError::aborted()),
         result = work => result,
     }
 }
