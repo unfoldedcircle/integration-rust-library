@@ -141,6 +141,8 @@ _Changes in the next release_
 
 ### Changed
 
+- `UC_SETUP_TIMEOUT` overrides the setup timeout set with `IntegrationBuilder::setup_timeout`, which is now the
+  default instead of 5 minutes. Before, the value of the code won, and the variable could not change it.
 - Message tracing also hides secrets and shortens long strings next to the `cookies` of a web view: before, only
   the value of each cookie was hidden.
 - A driver whose `run` future is dropped still withdraws its mDNS advertisement, and the mDNS daemon thread stops.
