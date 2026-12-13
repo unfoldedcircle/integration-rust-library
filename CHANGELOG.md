@@ -103,8 +103,12 @@ _Changes in the next release_
   one function per connection, which gets a `Link`; the supervisor reports each phase of the connection of the device
   (connecting, connected, unreachable, disconnected), tries again with a growing delay while the device cannot be
   reached, at once when a Remote wakes up or with `SupervisorHandle::retry`, and stops trying after refused
-  credentials (`ConnectError::Unauthorized`). The entities of the device are unavailable while it connects.
-- `Wanted::woken` tells each time a Remote starts to use a device, also while the device is wanted already.
+  credentials (`ConnectError::Unauthorized`). The entities of the device are unavailable while it connects. A wake
+  starts the delays over also when it comes after a delay ended while no Remote used the device. A delay counts from
+  the start of an attempt that did not connect, and at least 50 ms pass between two attempts
+  (`Supervisor::backoff` takes no shorter delay).
+- `Wanted::woken` tells each time a Remote starts to use a device, also while the device is wanted already, and when a
+  Remote that uses it sends `connect`. Whether a device is wanted and its wakes change in one step.
 - The position of a media player that plays is counted on by the library when it sends attributes it kept, in
   `entity_states` and after standby, so a Remote that wakes up shows the right position. `media_position` and
   `media_position_updated_at` are always sent together.

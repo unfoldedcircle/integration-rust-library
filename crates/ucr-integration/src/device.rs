@@ -264,6 +264,11 @@ pub(crate) struct Use {
 }
 
 /// Whether a Remote uses a device at the moment. Returned by [`DeviceHandle::wanted`].
+///
+/// A clone remembers on its own what it has seen. To wait for a change and a wake in one
+/// `select!`, wait on two clones: [`changed`](Self::changed) on one, [`woken`](Self::woken)
+/// on the other. The value and the wakes change in one step, so a clone that sees the device
+/// wanted also sees the wake that came with it.
 #[derive(Debug, Clone)]
 pub struct Wanted {
     device: watch::Receiver<Use>,
@@ -277,9 +282,12 @@ impl Wanted {
         (self.device, self.seen)
     }
 
-    /// Takes everything that happened so far as seen.
-    pub(crate) fn catch_up(&mut self) {
+    /// Takes everything that happened so far as seen. Returns whether a Remote started to use
+    /// the device since the last look.
+    pub(crate) fn catch_up(&mut self) -> bool {
+        let seen = self.seen.wakes;
         self.seen = *self.device.borrow();
+        self.seen.wakes != seen
     }
 
     /// Whether the device is wanted now.
@@ -314,8 +322,9 @@ impl Wanted {
         Ok(())
     }
 
-    /// Waits until a Remote starts to use the device: it woke up from standby, connected, or
-    /// subscribed to the first entity of the device. Returns at once if that happened since
+    /// Waits until a Remote starts to use the device: it woke up from standby, asked to
+    /// connect (also when it used the device already), or subscribed to the first entity of
+    /// the device. Returns at once if that happened since
     /// the last call, or since [`DeviceHandle::wanted`] was called.
     ///
     /// Other than a change of the value, this is not lost when the device is already wanted

@@ -209,6 +209,89 @@ async fn a_wake_or_a_retry_ends_the_wait() {
 }
 
 #[tokio::test]
+async fn a_wake_after_the_delay_starts_the_delays_over() {
+    let (driver, tv) = driver().await;
+    let (report, mut reports) = mpsc::unbounded_channel();
+    Supervisor::new(&tv)
+        .backoff(Duration::from_millis(100), Duration::from_secs(2))
+        .run(move |_| {
+            report.send(Instant::now()).unwrap();
+            async { Err(unreachable()) }
+        });
+    let attempt = async |reports: &mut mpsc::UnboundedReceiver<Instant>| {
+        let attempt = tokio::time::timeout(SOON, reports.recv()).await;
+        attempt.expect("an attempt in time").unwrap()
+    };
+
+    // Attempts at once, after 100, 200 and 400 ms: the next waits 800 ms.
+    let mut remote = remote(&driver).await;
+    for _ in 0..4 {
+        attempt(&mut reports).await;
+    }
+    // The Remote sleeps through the end of that delay, and wakes up.
+    remote.send_event("enter_standby", None).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(1_000)).await;
+    remote.send_event("exit_standby", None).await.unwrap();
+    let woken = attempt(&mut reports).await;
+    // The delays start over: 100 ms, not 1.6 s.
+    let next = attempt(&mut reports).await;
+    assert!(
+        next - woken < Duration::from_millis(500),
+        "{:?}",
+        next - woken
+    );
+}
+
+/// Runs a supervisor whose connect function takes `takes` and fails, and returns when each
+/// attempt started and ended.
+async fn timed_attempts(
+    initial: Duration,
+    takes: Duration,
+    count: usize,
+) -> Vec<(Instant, Instant)> {
+    let (driver, tv) = driver().await;
+    let (report, mut reports) = mpsc::unbounded_channel();
+    Supervisor::new(&tv)
+        .backoff(initial, Duration::from_secs(1))
+        .run(move |_| {
+            let report = report.clone();
+            async move {
+                let started = Instant::now();
+                tokio::time::sleep(takes).await;
+                report.send((started, Instant::now())).unwrap();
+                Err(unreachable())
+            }
+        });
+    let _remote = remote(&driver).await;
+    let mut attempts = Vec::new();
+    for _ in 0..count {
+        let attempt = tokio::time::timeout(SOON, reports.recv()).await;
+        attempts.push(attempt.expect("an attempt in time").unwrap());
+    }
+    attempts
+}
+
+#[tokio::test]
+async fn attempts_are_never_made_in_a_tight_loop() {
+    // No delay asked for: 50 ms at least between an attempt and the next.
+    let attempts = timed_attempts(Duration::ZERO, Duration::ZERO, 4).await;
+    for pair in attempts.windows(2) {
+        let gap = pair[1].0 - pair[0].1;
+        assert!(gap >= Duration::from_millis(45), "{gap:?}");
+    }
+}
+
+#[tokio::test]
+async fn the_delay_counts_from_the_start_of_the_attempt() {
+    // A connect that takes 300 ms with a delay of 200 ms: the next attempt follows after
+    // the least gap, not 200 ms after the end.
+    let attempts = timed_attempts(Duration::from_millis(200), Duration::from_millis(300), 2).await;
+    let gap = attempts[1].0 - attempts[0].1;
+    assert!(gap < Duration::from_millis(150), "{gap:?}");
+    assert!(gap >= Duration::from_millis(45), "{gap:?}");
+}
+
+#[tokio::test]
 async fn refused_credentials_end_the_attempts() {
     let (driver, tv) = driver().await;
     let (report, mut reports) = mpsc::unbounded_channel();

@@ -130,10 +130,13 @@ pub(crate) enum Effect {
     StartAuthTimer { conn: ConnId },
     /// Hand a command to the handler of an entity, and report [`Input::CommandFinished`].
     Dispatch(Dispatch),
-    /// Tell the driver whether a device is wanted.
-    Wanted { device: String, wanted: bool },
-    /// Tell the driver that a Remote started to use a device.
-    Woken { device: String },
+    /// Tell the driver how a device is used, in one step: whether it is wanted now, if that
+    /// changed, and whether a Remote started to use it.
+    Use {
+        device: String,
+        wanted: Option<bool>,
+        woken: bool,
+    },
     /// Start the setup flow for a setup.
     StartSetup { setup: u64, request: SetupRequest },
     /// Give the setup flow the answer of the user to the page with the number `page`.
@@ -1193,19 +1196,20 @@ impl Core {
                     session.uses_entities() && entities.any(|e| session.subscriptions.contains(e));
                 if !uses {
                     session.using.remove(id);
-                } else if session.using.insert(id.clone()) {
+                } else if !session.using.contains(id) {
+                    session.using.insert(id.clone());
                     woken = true;
                 }
                 wanted |= uses;
             }
-            if wanted != device.wanted {
-                device.wanted = wanted;
-                let device = id.clone();
-                effects.push(Effect::Wanted { device, wanted });
-            }
-            if woken {
-                let device = id.clone();
-                effects.push(Effect::Woken { device });
+            let changed = wanted != device.wanted;
+            device.wanted = wanted;
+            if changed || woken {
+                effects.push(Effect::Use {
+                    device: id.clone(),
+                    wanted: changed.then_some(wanted),
+                    woken,
+                });
             }
         }
     }
@@ -1578,6 +1582,9 @@ impl Core {
             Ok(R2Event::Disconnect) => session.connected = false,
             Ok(R2Event::Connect) => {
                 session.connected = true;
+                // The Remote asks to connect: each device it uses wakes up, also when it used
+                // it already, so that a device that cannot be reached is tried again at once.
+                session.using.clear();
                 if session.standby {
                     warn!(conn, "connect in standby ends the standby");
                     self.end_standby(conn, effects);
@@ -1749,8 +1756,20 @@ mod tests {
                 }
                 Effect::Close { conn, code } => json!({ "close": conn, "code": code }),
                 Effect::StartAuthTimer { conn } => json!({ "auth_timer": conn }),
-                Effect::Wanted { device, wanted } => json!({ "device": device, "wanted": wanted }),
-                Effect::Woken { device } => json!({ "woken": device }),
+                Effect::Use {
+                    device,
+                    wanted,
+                    woken,
+                } => {
+                    let mut s = json!({ "device": device });
+                    if let Some(wanted) = wanted {
+                        s["wanted"] = json!(wanted);
+                    }
+                    if *woken {
+                        s["woken"] = json!(true);
+                    }
+                    s
+                }
                 Effect::StartSetup { setup, request } => json!({
                     "start_setup": setup,
                     "reconfigure": request.reconfigure,
@@ -2871,8 +2890,7 @@ mod tests {
             without_changes(&effects),
             [
                 json!({ "to": 1, "msg": "result", "req_id": 50, "code": 200 }),
-                json!({ "device": "bridge", "wanted": true }),
-                json!({ "woken": "bridge" })
+                json!({ "device": "bridge", "wanted": true, "woken": true })
             ]
         );
         core
@@ -3110,20 +3128,15 @@ mod tests {
 
     /// The `Wanted` effects among the effects.
     fn wanted(effects: &[Effect]) -> Vec<Value> {
-        let wanted = effects
-            .iter()
-            .filter(|e| matches!(e, Effect::Wanted { .. }));
-        summary(
-            &wanted
-                .map(|e| match e {
-                    Effect::Wanted { device, wanted } => Effect::Wanted {
-                        device: device.clone(),
-                        wanted: *wanted,
-                    },
-                    _ => unreachable!(),
-                })
-                .collect::<Vec<_>>(),
-        )
+        let wanted = effects.iter().filter_map(|e| match e {
+            Effect::Use {
+                device,
+                wanted: Some(wanted),
+                ..
+            } => Some(json!({ "device": device, "wanted": wanted })),
+            _ => None,
+        });
+        wanted.collect()
     }
 
     #[test]
@@ -3177,7 +3190,11 @@ mod tests {
         let ids = |ids: &[&str]| Some(json!({ "entity_ids": ids }));
         let woken = |effects: Vec<Effect>| {
             let woken = effects.into_iter().filter_map(|e| match e {
-                Effect::Woken { device } => Some(device),
+                Effect::Use {
+                    device,
+                    woken: true,
+                    ..
+                } => Some(device),
                 _ => None,
             });
             woken.collect::<Vec<_>>()
@@ -3200,6 +3217,25 @@ mod tests {
         assert!(woken(core.handle(event(1, "exit_standby"))).is_empty());
         assert!(woken(core.handle(event(1, "disconnect"))).is_empty());
         assert_eq!(woken(core.handle(event(1, "connect"))), ["x"]);
+        // A connect while the Remote uses the device already is a wake too, in one step
+        // with nothing else.
+        let effects = core.handle(event(1, "connect"));
+        let used: Vec<_> = effects
+            .iter()
+            .filter(|e| matches!(e, Effect::Use { .. }))
+            .collect();
+        assert_eq!(
+            summary(&effects[effects.len() - used.len()..]),
+            [json!({ "device": "x", "woken": true })]
+        );
+        // The first use of a device is a wake and a change of the value in one step.
+        core.add_device("z".into()).unwrap();
+        add_to(&mut core, "z", Switch::entity("z1", "Z1"));
+        let effects = core.handle(request(1, 3, "subscribe_events", ids(&["z1"])));
+        assert_eq!(
+            summary(&effects[1..]),
+            [json!({ "device": "z", "wanted": true, "woken": true })]
+        );
 
         // A device that is removed and added again starts over.
         core.remove_device("x");
