@@ -189,7 +189,8 @@ _Changes in the next release_
   driver picks one, as the Integration API asks. `repeat: 0` is accepted and taken as 1, and the check of buttons and
   pages uses the same limits as the command parser.
 - `CommandError::Conflict` answers a command with 409, for example an IR emitter asked to send another code.
-- Voice audio without channels, or with 0, has one channel, the documented default.
+- Voice audio without channels, or with 0, has one channel, the documented default. Voice audio announced in another
+  format than PCM ends the session as audio not in the announced format, instead of reaching the handler as PCM.
 - What a newer Remote adds does not break a message: an unknown `cat` or other field of a message, an extra field of a
   setup answer and `entity_ids: null` are accepted. A binary message the library does not know is ignored; a binary
   frame that is not protobuf counts as malformed but is not answered with a JSON `result`.
