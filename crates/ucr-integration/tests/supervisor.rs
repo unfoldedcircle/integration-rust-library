@@ -292,6 +292,68 @@ async fn the_delay_counts_from_the_start_of_the_attempt() {
 }
 
 #[tokio::test]
+async fn a_retry_while_an_attempt_runs_is_not_lost() {
+    let (driver, tv) = driver().await;
+    let (report, mut reports) = mpsc::unbounded_channel();
+    let release = Arc::new(tokio::sync::Notify::new());
+    let attempt_ends = release.clone();
+    let supervisor = Supervisor::new(&tv)
+        .backoff(Duration::from_secs(60), Duration::from_secs(60))
+        .run(move |_| {
+            report.send("attempt").unwrap();
+            let attempt_ends = attempt_ends.clone();
+            // The first attempt fails when the test says so, with the old credentials.
+            async move {
+                attempt_ends.notified().await;
+                Err(ConnectError::Unauthorized("old credentials".into()))
+            }
+        });
+
+    let _remote = remote(&driver).await;
+    assert_eq!(next(&mut reports).await, "attempt");
+    // New credentials while the attempt with the old ones runs.
+    supervisor.retry();
+    release.notify_one();
+    // Refused credentials wait for a wake or a retry: the retry counts.
+    assert_eq!(next(&mut reports).await, "attempt");
+}
+
+#[tokio::test]
+async fn a_connect_that_is_not_up_ends_at_once_on_release() {
+    let (driver, tv) = driver().await;
+    let (report, mut reports) = mpsc::unbounded_channel();
+    struct Ended(mpsc::UnboundedSender<&'static str>);
+    impl Drop for Ended {
+        fn drop(&mut self) {
+            let _ = self.0.send("ended");
+        }
+    }
+    Supervisor::new(&tv).run(move |_| {
+        report.send("attempt").unwrap();
+        let ended = Ended(report.clone());
+        // Hangs while it connects, and does not watch the release.
+        async move {
+            let _ended = ended;
+            std::future::pending::<Result<(), ConnectError>>().await
+        }
+    });
+
+    let mut remote = remote(&driver).await;
+    assert_eq!(next(&mut reports).await, "attempt");
+    // A quick standby: the attempt ends at once, not after the grace of five seconds.
+    remote.send_event("enter_standby", None).await.unwrap();
+    let ended = Instant::now();
+    assert_eq!(next(&mut reports).await, "ended");
+    remote.send_event("exit_standby", None).await.unwrap();
+    assert_eq!(next(&mut reports).await, "attempt");
+    assert!(
+        ended.elapsed() < Duration::from_secs(1),
+        "{:?}",
+        ended.elapsed()
+    );
+}
+
+#[tokio::test]
 async fn refused_credentials_end_the_attempts() {
     let (driver, tv) = driver().await;
     let (report, mut reports) = mpsc::unbounded_channel();

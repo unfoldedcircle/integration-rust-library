@@ -87,7 +87,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -162,7 +162,8 @@ impl Supervisor {
     }
 
     /// How long the connect function has to return after [`Link::released`], before it is
-    /// ended. The default is five seconds.
+    /// ended. The default is five seconds. A function that has not called
+    /// [`Link::connected`] yet is ended at once: it has no connection to close.
     pub fn release_grace(mut self, grace: Duration) -> Self {
         self.release_grace = grace;
         self
@@ -186,7 +187,8 @@ impl Supervisor {
         F: FnMut(Link) -> Fut + Send + 'static,
         Fut: Future<Output = Result<(), ConnectError>> + Send + 'static,
     {
-        let retry = Arc::new(Notify::new());
+        // Counts the retries, so that one that comes while an attempt runs is not lost.
+        let retry = Arc::new(watch::Sender::new(0_u64));
         let handle = SupervisorHandle {
             retry: retry.clone(),
         };
@@ -194,13 +196,15 @@ impl Supervisor {
         handle
     }
 
-    async fn supervise<F, Fut>(self, mut connect: F, retry: Arc<Notify>)
+    async fn supervise<F, Fut>(self, mut connect: F, retry: Arc<watch::Sender<u64>>)
     where
         F: FnMut(Link) -> Fut + Send + 'static,
         Fut: Future<Output = Result<(), ConnectError>> + Send + 'static,
     {
         let id = self.device.id().to_owned();
         let mut wanted = self.device.wanted();
+        // The supervisor holds the sender too, so this never ends.
+        let mut retries = retry.subscribe();
         // The attempts in a row that did not lead to a stable connection.
         let mut failed = 0_u32;
         // What the device is while no attempt runs: disconnected, or unreachable after an
@@ -222,6 +226,9 @@ impl Supervisor {
             let link = Link::new(self.device.clone(), wanted.clone());
             let released = link.released.clone();
             let up = link.up.clone();
+            // A retry asked for before this attempt is answered by it; one that comes while
+            // it runs makes the next attempt at once.
+            retries.borrow_and_update();
             let started = Instant::now();
             let mut attempt = Attempt(tokio::spawn(connect(link)));
             let result = tokio::select! {
@@ -232,7 +239,9 @@ impl Supervisor {
             let result = match result {
                 Some(result) if wanted.get() => result,
                 ended => {
-                    if ended.is_none() {
+                    // A function that never reported the connection up has nothing to close:
+                    // it is ended at once, so that a quick wake does not wait for it.
+                    if ended.is_none() && up.get().is_some() {
                         released.cancel();
                         let returned = tokio::time::timeout(self.release_grace, &mut attempt.0);
                         if returned.await.is_err() {
@@ -296,7 +305,7 @@ impl Supervisor {
             };
             tokio::select! {
                 () = wait => {}
-                () = retry.notified() => failed = 0,
+                _ = retries.changed() => failed = 0,
                 woken = wanted.woken() => match woken {
                     Ok(()) => failed = 0,
                     Err(_) => break 'supervise,
@@ -337,15 +346,20 @@ fn jitter() -> f64 {
 /// What a running [`Supervisor`] can be asked. Cheap to clone.
 #[derive(Debug, Clone)]
 pub struct SupervisorHandle {
-    retry: Arc<Notify>,
+    retry: Arc<watch::Sender<u64>>,
 }
 
 impl SupervisorHandle {
     /// Makes the next attempt at once and starts the delays over. For a driver that has
-    /// reason to believe that the device is back, or that got new credentials. It does
-    /// nothing while an attempt runs or the device is connected.
+    /// reason to believe that the device is back, or that got new credentials.
+    ///
+    /// While the supervisor waits for the next attempt, that attempt is made at once. While
+    /// an attempt runs or the device is connected, the attempt after it is made at once, if
+    /// it is needed: a driver that gets new credentials while an attempt with the old ones
+    /// runs does not wait for the next delay or wake.
     pub fn retry(&self) {
-        self.retry.notify_waiters();
+        self.retry
+            .send_modify(|retries| *retries = retries.wrapping_add(1));
     }
 }
 
@@ -392,7 +406,8 @@ impl Link {
     /// Waits until the connection is not needed anymore: no Remote uses the device, the
     /// device was removed, or the driver stops. The function should then close the
     /// connection and return. It is ended if it takes longer than the
-    /// [grace](Supervisor::release_grace).
+    /// [grace](Supervisor::release_grace). Before [`connected`](Self::connected), it is
+    /// ended at once instead, so this fires only for a connection that is up.
     pub async fn released(&self) {
         self.released.cancelled().await;
     }
