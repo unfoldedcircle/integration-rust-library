@@ -138,7 +138,7 @@ async fn a_panicking_handler_fails_only_that_command() {
     let off = command("switch.fragile", "off");
     let response = remote.request("entity_command", off).await.unwrap();
     assert_eq!(response["code"], 500);
-    assert_eq!(response["msg_data"]["code"], "SERVER_ERROR");
+    assert_eq!(response["msg_data"]["code"], "INTERNAL_ERROR");
 
     let on = command("switch.fragile", "on");
     let response = remote.request("entity_command", on).await.unwrap();

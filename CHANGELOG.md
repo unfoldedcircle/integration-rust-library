@@ -49,9 +49,10 @@ _Changes in the next release_
   `IntegrationHandle::add_entity` and `EntityHandle`. The library keeps their attributes, sends only changes to the
   Remotes that subscribed, and sends a Remote what it missed during standby.
 - Entity commands arrive typed at a `CommandHandler`, in order per entity, with a deadline
-  (`IntegrationBuilder::command_timeout`); errors and panics of a handler become error responses (`CommandError`).
-  The deadline counts from the arrival of the command, the time it waits behind other commands included; a command
-  whose time ran out while it waited is answered as timed out and not run.
+  (`IntegrationBuilder::command_timeout`); errors and panics of a handler become error responses (`CommandError`),
+  500 with the error code `INTERNAL_ERROR` as in the UC API model. The deadline counts from the arrival of the
+  command, the time it waits behind other commands included; a command whose time ran out while it waited is answered
+  as timed out and not run.
 - Entity kinds `Switch` and `Button`, and `Raw` for every other entity type.
 - Devices (`IntegrationHandle::add_device`, `DeviceHandle`, `DeviceConnection`): entities can belong to a device.
   While a device is connecting or unreachable its entities are shown as unavailable and their attributes are kept,
@@ -173,8 +174,9 @@ _Changes in the next release_
 - `ClimateCommand::HvacMode` is a struct variant with the optional target `temperature` a Remote may send with
   `HEAT` or `COOL`. Handlers match `HvacMode { mode, .. }`.
 - Remote commands keep to the limits of the remote entity documentation: `repeat` up to 100, `delay` and `hold` up to
-  10 seconds. A Remote's command with a larger value runs with the limit and a warning; buttons and pages of the
-  driver with a larger value are refused.
+  10 seconds. A Remote's command with a larger value runs with the limit and a warning, however large the value, also
+  beyond the range of an integer or written as a float; buttons and pages of the driver with a larger value are
+  refused. An IR emitter takes `repeat` 0 as 1 and a `repeat` over 100 as 100 with a warning, as a remote does.
 - The `limit` of the pagination of a browse or search answer is the number of items it returns, as the Integration
   API defines, not the requested page size.
 - A setup flow that gives up a question, for example with a timeout, gets the answer to its next question; a late
