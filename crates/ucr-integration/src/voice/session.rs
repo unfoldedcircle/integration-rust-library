@@ -57,6 +57,12 @@ const ABORT_GRACE: Duration = Duration::from_secs(5);
 /// [aborted](super::VoiceErrorKind::Aborted); a handler that has not returned 5 seconds later
 /// is dropped.
 ///
+/// The Remote starts to record only after the driver is ready, and a release of the voice
+/// button before that does not reach the driver. A handler that must not start the assistant
+/// for a command without audio, because a session without audio shows an error on the device,
+/// first waits for the first chunk of [`next_chunk`](VoiceSession::next_chunk) and starts the
+/// assistant only when there is one.
+///
 /// Do not block the thread in a handler.
 ///
 /// A panic in a handler is caught: the Remote gets an error event. This needs unwinding: built with `panic = "abort"`, the driver ends instead.

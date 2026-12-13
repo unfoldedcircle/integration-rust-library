@@ -4,7 +4,9 @@ use bytes::Bytes;
 use prost::Message;
 use serde::Deserialize;
 use uc_api::intg::proto::integration_message::Message as ProtoMessage;
-use uc_api::intg::proto::{IntegrationMessage, SampleFormat as ProtoFormat};
+use uc_api::intg::proto::{
+    AudioFormat as ProtoCodec, IntegrationMessage, SampleFormat as ProtoFormat,
+};
 
 use crate::voice::{AudioConfig, SampleFormat};
 
@@ -103,8 +105,14 @@ pub(crate) fn decode(frame: Bytes) -> Result<Option<VoiceFrame>, NotProtobuf> {
                     };
                     // "Optional. Default: 1": an unset proto3 field arrives as 0.
                     let channels = if cfg.channels == 0 { 1 } else { cfg.channels };
+                    // "Optional. Default: PCM": unset arrives as `Unknown`. Another codec is
+                    // not raw samples, so it must not reach the handler as such.
+                    let pcm = matches!(
+                        ProtoCodec::try_from(cfg.format),
+                        Ok(ProtoCodec::Unknown | ProtoCodec::Pcm)
+                    );
                     match (u8::try_from(channels), format) {
-                        (Ok(channels), Some(format)) => {
+                        (Ok(channels), Some(format)) if pcm => {
                             Announced::Format(AudioConfig::new(channels, cfg.sample_rate, format))
                         }
                         _ => Announced::Unknown,
@@ -234,6 +242,36 @@ mod tests {
             decode(Bytes::from_static(&[0x1a, 0x02, 0x08, 0x08])),
             Ok(Some(VoiceFrame::End { session_id: 8 }))
         );
+    }
+
+    #[test]
+    fn only_pcm_audio_is_known() {
+        use uc_api::intg::proto::{AudioConfiguration, RemoteVoiceBegin};
+        let begin = |format: i32| {
+            let configuration = AudioConfiguration {
+                channels: 1,
+                sample_rate: 8000,
+                sample_format: ProtoFormat::I16.into(),
+                format,
+            };
+            let begin = RemoteVoiceBegin {
+                session_id: 8,
+                configuration: Some(configuration),
+            };
+            let message = IntegrationMessage {
+                message: Some(ProtoMessage::VoiceBegin(begin)),
+            };
+            match decode(Bytes::from(message.encode_to_vec())) {
+                Ok(Some(VoiceFrame::Begin { audio, .. })) => audio,
+                other => panic!("{other:?}"),
+            }
+        };
+        let pcm = Announced::Format(AudioConfig::new(1, 8000, SampleFormat::I16));
+        // Not set, and PCM.
+        assert_eq!(begin(0), pcm);
+        assert_eq!(begin(ProtoCodec::Pcm.into()), pcm);
+        // A codec of a newer Remote.
+        assert_eq!(begin(2), Announced::Unknown);
     }
 
     #[test]
