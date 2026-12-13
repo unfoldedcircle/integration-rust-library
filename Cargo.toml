@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/ucr-integration", "crates/ucr-integration-testing"]
+# The driver template is filled in by cargo-generate, not built here.
+exclude = ["template"]
 
 [workspace.package]
 version = "0.1.0"

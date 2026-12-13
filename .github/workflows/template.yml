@@ -1,0 +1,63 @@
+# Generates a driver from the template, builds it against the library on main and packs its
+# archive for the Remote. It takes several minutes (cargo-generate, cross and a release build
+# in Docker), so it runs on a schedule and on demand, not on pull requests.
+---
+name: "Driver template"
+
+on:
+  schedule:
+    # Mondays, 05:57 UTC
+    - cron: "57 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  TOOLCHAIN_VERSION: "1.93.0"
+
+jobs:
+  template:
+    name: driver template
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install "$TOOLCHAIN_VERSION" --profile minimal --component clippy,rustfmt
+          rustup default "$TOOLCHAIN_VERSION"
+
+      # Tools, not the library: they may need a newer compiler.
+      - name: Install cargo-generate and cross
+        run: |
+          rustup toolchain install stable --profile minimal
+          cargo +stable install --locked cargo-generate cross
+
+      - name: Generate a driver
+        run: |
+          cargo generate --path template --name test-driver --destination "$RUNNER_TEMP" \
+            --define driver_name="Test driver" --define developer="CI" --vcs none --silent
+          # The library of this pull request, not the one on GitHub.
+          {
+            echo
+            echo '[patch."https://github.com/unfoldedcircle/integration-rust-library"]'
+            echo "ucr-integration = { path = \"$GITHUB_WORKSPACE/crates/ucr-integration\" }"
+          } >> "$RUNNER_TEMP/test-driver/Cargo.toml"
+
+      - name: Check the driver
+        working-directory: ${{ runner.temp }}/test-driver
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+
+      - name: Pack the archive for the Remote
+        working-directory: ${{ runner.temp }}/test-driver
+        env:
+          # cross mounts the patched crate but not its workspace, whose manifest it inherits from.
+          CROSS_CONTAINER_OPTS: -v ${{ github.workspace }}:${{ github.workspace }}
+        run: |
+          archive=$(./package.sh | tail -n 1)
+          tar -tzf "$archive"

@@ -4,8 +4,9 @@ This page is for people who move a driver from the Python or Node.js library, or
 `ucr-integration`. Many things a driver did there are done by the library here, and some are done differently on
 purpose. Each section says what a driver did, what to do instead, and why.
 
-The types named here are documented in the crate (`cargo doc --open`); the [examples](../crates/ucr-integration/examples)
-are drivers that can be run.
+To start, generate a new driver from the [template](../template) (see the README), then move the code of the old
+driver into it. The types named here are documented in the crate (`cargo doc --open`); the
+[examples](../crates/ucr-integration/examples) are drivers that can be run.
 
 ## Entity state: report it once
 
