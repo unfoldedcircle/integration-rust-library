@@ -24,6 +24,12 @@
         "not_in_list": "Ez a választás nem szerepel a listában.",
         "not_stored": "A konfigurációt nem sikerült elmenteni."
       },
+      "expert": {
+        "default": "Alapértelmezett ({level})",
+        "log_level": "Naplózási szint",
+        "note": "Hibakereséshez. Az alapértelmezettől eltérő naplózási szint addig marad, amíg vissza nem állítod az alapértelmezettre. A debug és a trace lelassítja az illesztőprogramot.",
+        "title": "Szakértői beállítások"
+      },
       "menu": {
         "action": "Művelet",
         "add": "Új eszköz hozzáadása",

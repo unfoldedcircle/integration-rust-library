@@ -24,6 +24,12 @@
         "not_in_list": "Tämä valinta ei ole luettelossa.",
         "not_stored": "Määritystä ei voitu tallentaa."
       },
+      "expert": {
+        "default": "Oletus ({level})",
+        "log_level": "Lokitaso",
+        "note": "Virheiden etsimiseen. Oletuksesta poikkeava lokitaso pysyy, kunnes se palautetaan oletukseksi. Debug ja trace hidastavat ajuria.",
+        "title": "Asiantuntija-asetukset"
+      },
       "menu": {
         "action": "Toiminto",
         "add": "Lisää uusi laite",

@@ -24,6 +24,12 @@
         "not_in_list": "Questa scelta non è nell'elenco.",
         "not_stored": "Non è stato possibile salvare la configurazione."
       },
+      "expert": {
+        "default": "Predefinito ({level})",
+        "log_level": "Livello di log",
+        "note": "Per cercare gli errori. Un livello di log diverso da quello predefinito resta finché non viene riportato al predefinito. Debug e trace rallentano il driver.",
+        "title": "Impostazioni avanzate"
+      },
       "menu": {
         "action": "Azione",
         "add": "Aggiungi un nuovo dispositivo",

@@ -24,6 +24,12 @@
         "not_in_list": "Det här valet finns inte i listan.",
         "not_stored": "Konfigurationen kunde inte sparas."
       },
+      "expert": {
+        "default": "Standard ({level})",
+        "log_level": "Loggnivå",
+        "note": "För felsökning. En annan loggnivå än standard behålls tills den återställs till standard. Debug och trace gör drivrutinen långsammare.",
+        "title": "Expertinställningar"
+      },
       "menu": {
         "action": "Åtgärd",
         "add": "Lägg till en ny enhet",

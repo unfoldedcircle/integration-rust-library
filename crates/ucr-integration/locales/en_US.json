@@ -24,6 +24,12 @@
         "not_in_list": "This choice is not in the list.",
         "not_stored": "The configuration could not be stored."
       },
+      "expert": {
+        "default": "Default ({level})",
+        "log_level": "Log level",
+        "note": "For finding errors. A log level other than the default stays until it is set back to the default. Debug and trace slow the driver down.",
+        "title": "Expert settings"
+      },
       "menu": {
         "action": "Action",
         "add": "Add a new device",
