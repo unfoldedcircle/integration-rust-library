@@ -98,7 +98,7 @@ Don't carry these over from the old driver:
 |---|---|
 | Its own mDNS daemon, to find devices | `IntegrationHandle::discovery` ([ADR 0008](adr/0008-discovery-and-advertisement-go-through-providers.md)) |
 | Its own JSON configuration file | `config::ConfigStore`, or `config::DeviceStore` for a list of devices |
-| A setup with a menu to add, change and remove devices | `setup::DeviceSetupFlow` with a `setup::DeviceSetup` |
+| A setup with a menu to add, change and remove devices, and to back them up | `setup::DeviceSetupFlow` with a `setup::DeviceSetup` |
 | Its own log setup for the systemd journal | `logging::init` |
 | A test client that plays the Remote | `RemoteSimulator` of the crate `ucr-integration-testing` |
 

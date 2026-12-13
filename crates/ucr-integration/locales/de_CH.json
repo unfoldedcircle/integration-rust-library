@@ -7,18 +7,27 @@
         "search": "Sueche",
         "title": "Setup-Modus"
       },
+      "backup": {
+        "config": "Konfigurierti Grät",
+        "label": "Sicherig",
+        "note": "Kopier dr Text unde, zum e Sicherig vo de konfigurierte Grät z bhalte. Zum e Sicherig widerherzstelle, ersetz dr Text dur si und fahr wiiter: si ersetzt alli konfigurierte Grät.",
+        "title": "Sichere und widerherstelle"
+      },
       "choice": {
         "label": "Grät",
         "title": "Wähl dis Grät us"
       },
       "error": {
+        "id_twice": "Es Grät isch meh als eimal i dr Sicherig.",
         "none_found": "Es isch kes Grät gfunde worde.",
+        "not_a_backup": "Das isch kei Sicherig vo de Grät vo däm Treiber (Zile {line}, Spalte {column}).",
         "not_in_list": "Die Uswahl isch nid i dr Lischte.",
         "not_stored": "D Konfiguration het nid chönne gspicheret wärde."
       },
       "menu": {
         "action": "Aktion",
         "add": "Nöis Grät hinzuefüege",
+        "backup_restore": "Konfiguration sichere oder widerherstelle",
         "configure": "Usgwählts Grät konfiguriere",
         "devices": "Konfigurierti Grät",
         "remove": "Usgwählts Grät entferne",

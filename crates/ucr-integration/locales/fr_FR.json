@@ -7,18 +7,27 @@
         "search": "Recherche",
         "title": "Mode d'installation"
       },
+      "backup": {
+        "config": "Appareils configurés",
+        "label": "Sauvegarde",
+        "note": "Copiez le texte ci-dessous pour conserver une sauvegarde des appareils configurés. Pour restaurer une sauvegarde, remplacez le texte par celle-ci et continuez : elle remplace tous les appareils configurés.",
+        "title": "Sauvegarde et restauration"
+      },
       "choice": {
         "label": "Appareil",
         "title": "Sélectionnez votre appareil"
       },
       "error": {
+        "id_twice": "Un appareil figure plus d'une fois dans la sauvegarde.",
         "none_found": "Aucun appareil n'a été trouvé.",
+        "not_a_backup": "Ce n'est pas une sauvegarde des appareils de ce pilote (ligne {line}, colonne {column}).",
         "not_in_list": "Ce choix ne figure pas dans la liste.",
         "not_stored": "La configuration n'a pas pu être enregistrée."
       },
       "menu": {
         "action": "Action",
         "add": "Ajouter un nouvel appareil",
+        "backup_restore": "Sauvegarder ou restaurer la configuration",
         "configure": "Configurer l'appareil sélectionné",
         "devices": "Appareils configurés",
         "remove": "Supprimer l'appareil sélectionné",

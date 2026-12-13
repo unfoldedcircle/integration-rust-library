@@ -7,18 +7,27 @@
         "search": "Cerca",
         "title": "Modalità di installazione"
       },
+      "backup": {
+        "config": "Dispositivi configurati",
+        "label": "Backup",
+        "note": "Copia il testo qui sotto per conservare un backup dei dispositivi configurati. Per ripristinare un backup, sostituisci il testo con il backup e continua: sostituisce tutti i dispositivi configurati.",
+        "title": "Backup e ripristino"
+      },
       "choice": {
         "label": "Dispositivo",
         "title": "Seleziona il tuo dispositivo"
       },
       "error": {
+        "id_twice": "Un dispositivo compare più di una volta nel backup.",
         "none_found": "Nessun dispositivo trovato.",
+        "not_a_backup": "Questo non è un backup dei dispositivi di questo driver (riga {line}, colonna {column}).",
         "not_in_list": "Questa scelta non è nell'elenco.",
         "not_stored": "Non è stato possibile salvare la configurazione."
       },
       "menu": {
         "action": "Azione",
         "add": "Aggiungi un nuovo dispositivo",
+        "backup_restore": "Esegui il backup o ripristina la configurazione",
         "configure": "Configura il dispositivo selezionato",
         "devices": "Dispositivi configurati",
         "remove": "Rimuovi il dispositivo selezionato",

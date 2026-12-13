@@ -7,18 +7,27 @@
         "search": "Sök",
         "title": "Installationsläge"
       },
+      "backup": {
+        "config": "Konfigurerade enheter",
+        "label": "Säkerhetskopia",
+        "note": "Kopiera texten nedan för att spara en säkerhetskopia av de konfigurerade enheterna. För att återställa en säkerhetskopia ersätter du texten med den och fortsätter: den ersätter alla konfigurerade enheter.",
+        "title": "Säkerhetskopiering och återställning"
+      },
       "choice": {
         "label": "Enhet",
         "title": "Välj din enhet"
       },
       "error": {
+        "id_twice": "En enhet finns mer än en gång i säkerhetskopian.",
         "none_found": "Ingen enhet hittades.",
+        "not_a_backup": "Det här är inte en säkerhetskopia av den här drivrutinens enheter (rad {line}, kolumn {column}).",
         "not_in_list": "Det här valet finns inte i listan.",
         "not_stored": "Konfigurationen kunde inte sparas."
       },
       "menu": {
         "action": "Åtgärd",
         "add": "Lägg till en ny enhet",
+        "backup_restore": "Säkerhetskopiera eller återställ konfigurationen",
         "configure": "Konfigurera den valda enheten",
         "devices": "Konfigurerade enheter",
         "remove": "Ta bort den valda enheten",
