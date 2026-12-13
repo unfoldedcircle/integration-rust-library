@@ -106,7 +106,9 @@ _Changes in the next release_
   credentials (`ConnectError::Unauthorized`). The entities of the device are unavailable while it connects. A wake
   starts the delays over also when it comes after a delay ended while no Remote used the device. A delay counts from
   the start of an attempt that did not connect, and at least 50 ms pass between two attempts
-  (`Supervisor::backoff` takes no shorter delay).
+  (`Supervisor::backoff` takes no shorter delay). A `retry` while an attempt runs makes the attempt after it at once.
+  A connect function that has not reported the connection up is ended at once when the device is not needed anymore,
+  without the grace time.
 - `Wanted::woken` tells each time a Remote starts to use a device, also while the device is wanted already, and when a
   Remote that uses it sends `connect`. Whether a device is wanted and its wakes change in one step.
 - A new `media_position` of a media player without `media_position_updated_at` is sent with the time the library
