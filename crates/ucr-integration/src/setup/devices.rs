@@ -2,7 +2,7 @@
 
 use std::future::Future;
 
-use tracing::error;
+use tracing::{error, warn};
 
 use super::{AbortSignal, Field, Form, SetupContext, SetupError, SetupFlow};
 use crate::Text;
@@ -108,8 +108,9 @@ pub trait DeviceSetup: Send + Sync + 'static {
 
     /// The devices the user can set up: the device at the address the user entered, or
     /// with `None` the devices in the network (see
-    /// [`SetupContext::discovery`]). Devices that are configured already may be among them;
-    /// the flow leaves them out.
+    /// [`SetupContext::discovery`]). Devices that are configured already may be among them:
+    /// when the user adds a device to the configured ones, the flow leaves them out; a first
+    /// setup and a reset offer them, to set the same device up again.
     ///
     /// The call is dropped when the setup is aborted.
     fn discover(
@@ -120,6 +121,12 @@ pub trait DeviceSetup: Send + Sync + 'static {
 
     /// Sets the device up that the user chose, asking the user what it takes, and returns
     /// the device as it is stored.
+    ///
+    /// In a first setup and a reset, the configured devices are replaced only after this
+    /// call, so the running driver is still connected to them meanwhile. A device that
+    /// accepts one connection only, or that shows a PIN only to a new client, may need the
+    /// driver to let go of it first. A device returned with the id of a configured one
+    /// reaches the running driver as [`DeviceChange::Updated`](crate::config::DeviceChange::Updated).
     ///
     /// The call is dropped when the setup is aborted: what has to end with it, such as a
     /// pairing mode of the device, belongs in a value that ends it when dropped.
@@ -132,7 +139,10 @@ pub trait DeviceSetup: Send + Sync + 'static {
     /// Changes a configured device, asking the user for its new settings, and returns the
     /// device as it is stored from now on. Called only with [`RECONFIGURES`](Self::RECONFIGURES).
     ///
-    /// A device that is returned with another id replaces the device with that id.
+    /// The device returned takes the place of the changed one, also with another id. An id
+    /// of another configured device is refused as already configured. The device returned
+    /// is stored as it is: what the running driver stored for this device while the user
+    /// answered is overwritten.
     fn reconfigure(
         &self,
         ctx: &mut SetupContext,
@@ -146,17 +156,20 @@ pub trait DeviceSetup: Send + Sync + 'static {
 /// The setup flow of a driver with a list of devices, made from its [`DeviceSetup`]. Give
 /// it to [`IntegrationBuilder::setup`](crate::IntegrationBuilder::setup).
 ///
-/// - **A first setup** empties the list, asks for an address that may stay empty, lets the
-///   user choose among the devices the driver found, has the driver pair the device and
-///   stores it.
+/// - **A first setup** asks for an address that may stay empty, lets the user choose among
+///   the devices the driver found, has the driver pair the device, and stores it in place of
+///   all devices stored before.
 /// - **A later setup** shows a menu with the configured devices: add a device, change or
-///   remove the chosen one, start over, or back up and restore the devices. The backup is
-///   the list of devices as JSON, in the form [`DeviceStore`] keeps them, shown in a text
-///   field to copy. A list that is pasted back replaces all devices; a text that is not a
-///   list of devices, or has an id twice, is refused and nothing changes.
+///   remove the chosen one, start over as a first setup, or back up and restore the devices.
+///   A device that the driver pairs with the id of another configured device is refused as
+///   already configured. The backup is the list of devices as JSON, in the form
+///   [`DeviceStore`] keeps them, shown in a text field to copy. A list that is pasted back
+///   replaces all devices; a text that is not a list of devices, or has an id twice, is
+///   refused and nothing changes.
 ///
 /// The running driver learns of the result from the store, see
-/// [`DeviceStore::changes`]. Nothing is stored for a setup that is aborted.
+/// [`DeviceStore::changes`]. A setup that is aborted before its result is stored stores
+/// nothing.
 ///
 /// The texts of the pages come from the catalog of the library
 /// ([`Catalog::library`]), in every language it has. Their keys start with
@@ -306,10 +319,7 @@ impl<S: DeviceSetup> DeviceSetupFlow<S> {
         match input.text("action")? {
             ADD => self.add(ctx, true).await,
             BACKUP_RESTORE => self.backup_restore(ctx).await,
-            RESET => {
-                self.store(ctx, self.devices.clear()).await?;
-                self.add(ctx, false).await
-            }
+            RESET => self.add(ctx, false).await,
             REMOVE => {
                 let device = chosen()?;
                 let removed = async { self.devices.remove(device.id()).await.map(|_| ()) };
@@ -317,10 +327,19 @@ impl<S: DeviceSetup> DeviceSetupFlow<S> {
             }
             CONFIGURE if S::RECONFIGURES => {
                 let device = chosen()?;
+                let id = device.id().to_owned();
                 let abort = ctx.abort_signal();
                 let reconfigure = self.setup.reconfigure(ctx, device);
                 let device = unless_aborted(&abort, reconfigure).await?;
-                self.store(ctx, self.devices.add_or_update(device)).await
+                if device.id() != id && self.devices.contains(device.id()) {
+                    warn!(
+                        chosen = id,
+                        returned = device.id(),
+                        "the changed device has the id of another configured device"
+                    );
+                    return Err(SetupError::already_configured());
+                }
+                self.store(ctx, self.devices.replace_one(&id, device)).await
             }
             _ => Err(SetupError::invalid_input(self.text("error.not_in_list"))),
         }
@@ -389,8 +408,8 @@ impl<S: DeviceSetup> DeviceSetupFlow<S> {
         })
     }
 
-    /// Finds, pairs and stores a device. `to_others`: there are configured devices, which
-    /// must not be added again.
+    /// Finds, pairs and stores a device. `to_others`: the device is added to the configured
+    /// devices, which must not be added again; otherwise it replaces them all.
     async fn add(&self, ctx: &mut SetupContext, to_others: bool) -> Result<(), SetupError> {
         let address = if S::ASKS_ADDRESS {
             let form = Form::new(self.text("address.title"))
@@ -432,9 +451,24 @@ impl<S: DeviceSetup> DeviceSetupFlow<S> {
             let chosen = candidates.iter().position(|candidate| candidate.id == id);
             chosen.ok_or_else(|| SetupError::invalid_input(self.text("error.not_in_list")))?
         };
-        let found = candidates.swap_remove(chosen).found;
+        let Candidate {
+            id: candidate,
+            found,
+            ..
+        } = candidates.swap_remove(chosen);
 
         let device = unless_aborted(&abort, self.setup.pair(ctx, found)).await?;
+        if !to_others {
+            return self.store(ctx, self.devices.replace(vec![device])).await;
+        }
+        if self.devices.contains(device.id()) {
+            warn!(
+                chosen = candidate,
+                paired = device.id(),
+                "the paired device has the id of a configured device"
+            );
+            return Err(SetupError::already_configured());
+        }
         self.store(ctx, self.devices.add_or_update(device)).await
     }
 
@@ -459,8 +493,7 @@ impl<S: DeviceSetup> SetupFlow for DeviceSetupFlow<S> {
         if ctx.reconfigure() {
             return self.menu(&mut ctx).await;
         }
-        // A driver that is set up for the first time starts with no devices.
-        self.store(&ctx, self.devices.clear()).await?;
+        // The devices of an earlier setup are replaced once the new one is paired.
         self.add(&mut ctx, false).await
     }
 }

@@ -116,12 +116,13 @@ _Changes in the next release_
   Swedish.
 - `ucr_integration::config`: `DeviceStore` keeps the list of configured devices (`DeviceConfig`) in a file, and
   `DeviceStore::changes` tells the running driver which devices were added, changed and removed, starting with the
-  stored ones.
+  stored ones. A change whose write has started completes even if its caller is dropped.
 - `ucr_integration::setup`: `DeviceSetupFlow` is the standard setup flow of a driver with several devices. The
   driver implements `DeviceSetup` (`discover`, `pair`, optionally `reconfigure`); the flow provides the menu to add,
   change, remove and reset devices, the address page, the choice among found devices (`Candidate`) and the check for
-  devices that are configured already. Its texts come from the catalog of the library, and
-  `DeviceSetupFlow::with_texts` changes single ones.
+  devices that are configured already. A first setup and `reset` replace the stored devices only once a device is
+  paired, and a device that the driver pairs or changes into the id of another configured device is refused. Its
+  texts come from the catalog of the library, and `DeviceSetupFlow::with_texts` changes single ones.
 - `SetupContext::aborted` resolves when the setup is aborted, for a flow that waits on something other than a
   question.
 - `LogHandle::level_field` is a dropdown for a setup page with the log levels; `logging::Level` is written as and

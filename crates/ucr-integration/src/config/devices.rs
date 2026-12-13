@@ -88,6 +88,10 @@ pub enum DeviceChange<D> {
 /// # }
 /// ```
 ///
+/// A change is in the file before the list shows it. Once its write has started, a change
+/// completes even if its future is dropped, for example when a setup flow is ended after an
+/// abort: the file and the list always agree.
+///
 /// A store is cheap to clone; the clones are the same list.
 pub struct DeviceStore<D> {
     shared: Arc<Shared<D>>,
@@ -97,7 +101,7 @@ struct Shared<D> {
     file: ConfigStore<Vec<D>>,
     devices: watch::Sender<Arc<Vec<D>>>,
     /// Held while the list is changed, so that the file and the list agree.
-    writing: Mutex<()>,
+    writing: Arc<Mutex<()>>,
 }
 
 impl<D> Clone for DeviceStore<D> {
@@ -146,7 +150,7 @@ impl<D: DeviceConfig> DeviceStore<D> {
         let shared = Shared {
             file,
             devices: watch::Sender::new(Arc::new(devices)),
-            writing: Mutex::new(()),
+            writing: Arc::new(Mutex::new(())),
         };
         Ok(Self {
             shared: Arc::new(shared),
@@ -233,17 +237,46 @@ impl<D: DeviceConfig> DeviceStore<D> {
         .await
     }
 
+    /// Puts `device` in the place of the device with the id `id`, or adds it if there is
+    /// none. Another device with the id of `device` is removed.
+    pub(crate) async fn replace_one(&self, id: &str, device: D) -> Result<(), ConfigError> {
+        self.change(|devices| {
+            devices.retain(|known| known.id() == id || known.id() != device.id());
+            match devices.iter_mut().find(|known| known.id() == id) {
+                Some(known) => *known = device,
+                None => devices.push(device),
+            }
+        })
+        .await
+    }
+
     /// Changes the list: first in the file, then for everyone.
+    ///
+    /// A change whose write has started always ends, with the file and the list in agreement,
+    /// even if the caller stops waiting for it.
     async fn change(&self, change: impl FnOnce(&mut Vec<D>)) -> Result<(), ConfigError> {
-        let _writing = self.shared.writing.lock().await;
+        let writing = self.shared.writing.clone().lock_owned().await;
         let mut devices = self.all();
         change(&mut devices);
         if devices == **self.shared.devices.borrow() {
             return Ok(());
         }
-        self.shared.file.store(&devices).await?;
-        self.shared.devices.send_replace(Arc::new(devices));
-        Ok(())
+        let shared = self.shared.clone();
+        let write = tokio::spawn(async move {
+            let _writing = writing;
+            shared.file.store(&devices).await?;
+            shared.devices.send_replace(Arc::new(devices));
+            Ok(())
+        });
+        match write.await {
+            Ok(result) => result,
+            Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+            // The runtime is shutting down.
+            Err(error) => Err(ConfigError::Io {
+                path: self.shared.file.path().to_owned(),
+                source: std::io::Error::other(error),
+            }),
+        }
     }
 
     /// Follows the list. The first changes are a [`DeviceChange::Added`] for each device
@@ -310,6 +343,7 @@ impl<D: DeviceConfig> DeviceChanges<D> {
 mod tests {
     use std::time::Duration;
 
+    use futures_util::FutureExt;
     use serde::Deserialize;
 
     use super::super::tests::TestDir;
@@ -484,6 +518,47 @@ mod tests {
         assert!(rest.contains(&DeviceChange::Updated(tv("b", "10.0.0.9"))));
         assert!(rest.contains(&DeviceChange::Added(tv("c", "10.0.0.3"))));
         no_change(&mut changes).await;
+    }
+
+    #[tokio::test]
+    async fn one_device_is_replaced_in_its_place() {
+        let dir = TestDir::new();
+        let devices = open(&dir).await;
+        for id in ["a", "b", "c"] {
+            devices.add_or_update(tv(id, "10.0.0.1")).await.unwrap();
+        }
+
+        devices.replace_one("b", tv("d", "10.0.0.4")).await.unwrap();
+        let expected = [
+            tv("a", "10.0.0.1"),
+            tv("d", "10.0.0.4"),
+            tv("c", "10.0.0.1"),
+        ];
+        assert_eq!(devices.all(), expected);
+        assert_eq!(open(&dir).await.all(), expected);
+
+        // A device with the new id goes; an id that is not there adds the device.
+        devices.replace_one("d", tv("a", "10.0.0.9")).await.unwrap();
+        assert_eq!(devices.all(), [tv("a", "10.0.0.9"), tv("c", "10.0.0.1")]);
+        devices.replace_one("x", tv("e", "10.0.0.5")).await.unwrap();
+        assert_eq!(devices.all().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_started_write_ends_when_the_caller_stops_waiting() {
+        let dir = TestDir::new();
+        let devices = open(&dir).await;
+        let mut changes = devices.changes();
+
+        // Dropped after the write has started: the lock is free, so the first poll starts it.
+        let add = devices.add_or_update(tv("a", "10.0.0.1"));
+        assert!(add.now_or_never().is_none());
+
+        assert_eq!(
+            next(&mut changes).await,
+            DeviceChange::Added(tv("a", "10.0.0.1"))
+        );
+        assert_eq!(open(&dir).await.all(), devices.all());
     }
 
     #[tokio::test]
