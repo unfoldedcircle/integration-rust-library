@@ -50,6 +50,8 @@ _Changes in the next release_
   Remotes that subscribed, and sends a Remote what it missed during standby.
 - Entity commands arrive typed at a `CommandHandler`, in order per entity, with a deadline
   (`IntegrationBuilder::command_timeout`); errors and panics of a handler become error responses (`CommandError`).
+  The deadline counts from the arrival of the command, the time it waits behind other commands included; a command
+  whose time ran out while it waited is answered as timed out and not run.
 - Entity kinds `Switch` and `Button`, and `Raw` for every other entity type.
 - Devices (`IntegrationHandle::add_device`, `DeviceHandle`, `DeviceConnection`): entities can belong to a device.
   While a device is connecting or unreachable its entities are shown as unavailable and their attributes are kept,

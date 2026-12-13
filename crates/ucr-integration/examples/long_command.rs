@@ -1,6 +1,7 @@
 //! A remote entity whose commands take a while. The handler starts the sending in a task of
 //! its own and returns at once, so the Remote gets its answer in time and the next command is
-//! not held up. The next command stops what is still being sent.
+//! not held up. The next command stops what is still being sent, between two sends: stopping
+//! the task in the middle of a send could leave the device with half a command.
 //!
 //! Run it with `cargo run --example long_command` and register it in the Remote as an external
 //! integration with the URL `ws://<address of this computer>:9090`.
@@ -8,7 +9,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tokio::task::AbortHandle;
+use tokio_util::sync::CancellationToken;
 use tracing::info;
 use ucr_integration::entity::{CommandError, EntityHandle, Remote, RemoteCommand, RemoteState};
 use ucr_integration::{DeviceState, DriverMetadata, Error, Integration};
@@ -34,8 +35,8 @@ async fn main() -> Result<(), Error> {
     let integration = Integration::builder(metadata).bind().await?;
     let handle = integration.handle();
 
-    // The sending in progress, if any.
-    let sending: Arc<Mutex<Option<AbortHandle>>> = Arc::default();
+    // Stops the sending in progress, if any.
+    let sending: Arc<Mutex<Option<CancellationToken>>> = Arc::default();
     handle
         .add_entity(
             Remote::entity("remote.tv", "TV")
@@ -47,7 +48,7 @@ async fn main() -> Result<(), Error> {
                     // A new command stops the one that is still being sent. Commands of a
                     // device run one at a time, so no other command is between these lines.
                     if let Some(previous) = sending.lock().unwrap().take() {
-                        previous.abort();
+                        previous.cancel();
                     }
                     let (commands, repeat, delay) = match command {
                         RemoteCommand::Send {
@@ -65,15 +66,23 @@ async fn main() -> Result<(), Error> {
                         _ => return Err(CommandError::NotImplemented("only sending".into())),
                     };
                     let delay = delay.unwrap_or(DEFAULT_DELAY);
-                    let task = tokio::spawn(async move {
+                    let stop = CancellationToken::new();
+                    *sending.lock().unwrap() = Some(stop.clone());
+                    tokio::spawn(async move {
                         for command in &commands {
                             for _ in 0..repeat.max(1) {
+                                // A send runs to its end; the stop is taken before the next.
+                                if stop.is_cancelled() {
+                                    return;
+                                }
                                 send(command).await;
-                                tokio::time::sleep(delay).await;
+                                tokio::select! {
+                                    () = stop.cancelled() => return,
+                                    () = tokio::time::sleep(delay) => {}
+                                }
                             }
                         }
                     });
-                    *sending.lock().unwrap() = Some(task.abort_handle());
                     Ok(())
                 }
             },

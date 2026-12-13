@@ -15,6 +15,7 @@ use futures_util::stream::FuturesUnordered;
 use futures_util::{FutureExt, StreamExt};
 use serde_json::{Map, Value};
 use tokio::sync::mpsc;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tracing::{error, warn};
 
@@ -43,6 +44,8 @@ pub(crate) struct Job {
     pub(crate) entity_id: String,
     pub(crate) cmd_id: String,
     pub(crate) params: Map<String, Value>,
+    /// When the command arrived: its time to be answered counts from here.
+    pub(crate) arrived: Instant,
 }
 
 type Call = Pin<Box<dyn Future<Output = Result<(), CommandError>> + Send>>;
@@ -75,7 +78,7 @@ pub(crate) struct Lane {
 
 impl Lane {
     /// Starts a lane. `engine` receives the results of the commands, `deadline` is how long a
-    /// handler may take.
+    /// command may take from its arrival, waiting included.
     pub(crate) fn spawn(engine: mpsc::Sender<Command>, deadline: Duration) -> Self {
         let (jobs, jobs_rx) = mpsc::channel(JOB_QUEUE);
         let (control, control_rx) = mpsc::channel(CONTROL_QUEUE);
@@ -179,9 +182,20 @@ async fn run(
             },
         };
 
+        let due = job.arrived + deadline;
         let result = match handlers.entries.get(&job.key).cloned() {
+            // The Remote stopped waiting while the command waited behind others: it is not run
+            // late, such as a volume step long after the press.
+            Some(_) if Instant::now() >= due => {
+                warn!(
+                    entity = job.entity_id,
+                    cmd_id = job.cmd_id,
+                    "the command waited too long and is not run"
+                );
+                Err(CommandError::Timeout)
+            }
             Some(handler) => {
-                let call = execute(handler, &job.entity_id, job.cmd_id, job.params, deadline);
+                let call = execute(handler, &job.entity_id, job.cmd_id, job.params, due);
                 tokio::pin!(call);
                 loop {
                     tokio::select! {
@@ -216,13 +230,13 @@ async fn execute(
     entity_id: &str,
     cmd_id: String,
     params: Map<String, Value>,
-    deadline: Duration,
+    due: Instant,
 ) -> Result<(), CommandError> {
     // The handler is driver code: neither a panic nor a hang may stop the lane. Unwind safety:
     // after a panic the handler is only called again, with a new command.
     let name = cmd_id.clone();
     let call = AssertUnwindSafe(async { handler(cmd_id, params).await }).catch_unwind();
-    match tokio::time::timeout(deadline, call).await {
+    match tokio::time::timeout_at(due, call).await {
         Ok(Ok(result)) => result,
         Ok(Err(_)) => {
             error!(
@@ -304,18 +318,24 @@ mod tests {
             self.registered.insert(id, registered);
         }
 
-        async fn send(&mut self, entity_id: &str, cmd_id: &str) -> u32 {
+        /// A job for a command that arrives now.
+        fn job(&mut self, entity_id: &str, cmd_id: &str) -> Job {
             self.next_req_id += 1;
             // An entity that was never registered has a number no registration has.
             let key = self.registered.get(entity_id).map_or(0, |r| r.key);
-            let job = Job {
+            Job {
                 conn: 7,
                 req_id: self.next_req_id,
                 key,
                 entity_id: entity_id.to_owned(),
                 cmd_id: cmd_id.to_owned(),
                 params: Map::new(),
-            };
+                arrived: Instant::now(),
+            }
+        }
+
+        async fn send(&mut self, entity_id: &str, cmd_id: &str) -> u32 {
+            let job = self.job(entity_id, cmd_id);
             self.jobs.send(job).await.unwrap();
             self.next_req_id
         }
@@ -370,14 +390,34 @@ mod tests {
         assert_eq!(lane.result().await, (unknown_entity, not_found("c")));
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_hanging_handler_times_out_and_the_next_command_runs() {
         let mut lane = Fixture::start().await;
         let toggle = lane.send("a", "toggle").await;
-        let on = lane.send("b", "on").await;
-
         assert_eq!(lane.result().await, (toggle, Err(CommandError::Timeout)));
+        let on = lane.send("b", "on").await;
         assert_eq!(lane.result().await, (on, Ok(())));
+        assert_eq!(*lane.handled.lock().unwrap(), ["b"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_time_a_command_waits_counts_toward_its_deadline() {
+        let mut lane = Fixture::start().await;
+        // `toggle` hangs for the whole deadline: `on` behind it waited as long, and is not run.
+        let toggle = lane.send("a", "toggle").await;
+        let late = lane.send("b", "on").await;
+        assert_eq!(lane.result().await, (toggle, Err(CommandError::Timeout)));
+        assert_eq!(lane.result().await, (late, Err(CommandError::Timeout)));
+        assert!(lane.handled.lock().unwrap().is_empty());
+
+        // A command that waited 95 of its 100 ms has 5 ms left: `on` takes 10 ms.
+        let start = Instant::now();
+        let mut job = lane.job("b", "on");
+        job.arrived = start - Duration::from_millis(95);
+        let waited = job.req_id;
+        lane.jobs.send(job).await.unwrap();
+        assert_eq!(lane.result().await, (waited, Err(CommandError::Timeout)));
+        assert_eq!(start.elapsed(), Duration::from_millis(5));
     }
 
     #[tokio::test]
@@ -498,6 +538,7 @@ mod tests {
             entity_id: "a".to_owned(),
             cmd_id: "on".to_owned(),
             params: Map::new(),
+            arrived: Instant::now(),
         };
         jobs.send(job).await.unwrap();
         assert!(engine.recv().await.is_some());
