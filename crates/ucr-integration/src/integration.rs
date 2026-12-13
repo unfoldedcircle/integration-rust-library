@@ -420,9 +420,10 @@ impl IntegrationBuilder {
         self
     }
 
-    /// Sets how long a [`CommandHandler`] may take for one command. A command that takes
-    /// longer is answered as timed out and its handler call is dropped. The default is 10
-    /// seconds. It must be more than 0.
+    /// Sets how long a command may take from its arrival, the time it waits behind other
+    /// commands of its device included. A command that takes longer is answered as timed out:
+    /// its [`CommandHandler`] call is dropped, or not made if the time ran out while it waited.
+    /// The default is 10 seconds. It must be more than 0.
     #[must_use]
     pub fn command_timeout(mut self, timeout: Duration) -> Self {
         self.command_timeout = timeout;

@@ -193,6 +193,7 @@ impl Workers {
             entity_id: dispatch.entity_id,
             cmd_id: dispatch.cmd_id,
             params: dispatch.params,
+            arrived: tokio::time::Instant::now(),
         }) {
             Ok(()) => return Ok(()),
             Err(TrySendError::Full(job)) => {

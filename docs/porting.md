@@ -69,8 +69,9 @@ its time as reported, also to a Remote that asks later or wakes up; it never cha
 **Before:** a command handler sent a long sequence or many repetitions, and answered when it was done.
 
 **Now:** the commands of a device run one at a time, in order, and each has a deadline of 10 seconds by default
-(`IntegrationBuilder::command_timeout`). A command that takes longer holds up the next one, and is answered as
-timed out. Start the sending in a task of its own, answer `Ok` at once, and let the next command stop it. The example
+(`IntegrationBuilder::command_timeout`), counted from its arrival. A command that takes longer holds up the next one,
+and is answered as timed out; a command whose time ran out while it waited is not run. Start the sending in a task of
+its own, answer `Ok` at once, and let the next command stop it between two sends. The example
 [long_command](../crates/ucr-integration/examples/long_command.rs) shows how.
 
 ## Images: a URL the Remote can fetch

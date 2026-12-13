@@ -134,9 +134,15 @@ async fn add_with<K: EntityKind>(
 /// order the commands arrived, on a task of its own: the connections to the Remotes, entities
 /// without a device and the entities of other devices are not held up while it runs. The
 /// entities of one [device](crate::DeviceHandle) share that task, so their commands wait for
-/// each other. A call that takes longer than the command timeout
-/// (10 seconds unless [configured](crate::IntegrationBuilder::command_timeout)) is dropped and
-/// the Remote is told that the command timed out.
+/// each other. A command has the command timeout (10 seconds unless
+/// [configured](crate::IntegrationBuilder::command_timeout)) from its arrival, the time it waits
+/// behind other commands included: a call that is not done by then is dropped, a command whose
+/// time ran out while it waited is not run, and the Remote is told that the command timed out.
+///
+/// Return as soon as the device took the command. For work that takes longer, such as a send
+/// that repeats while a button is held, start a task of its own, return `Ok`, and let the next
+/// command stop it between two steps; the example `long_command` shows how. A handler that waits
+/// for such work holds up every command of its device.
 ///
 /// When the device confirms the command, report the new state with
 /// [`EntityHandle::update`]: the Remote shows what the entity reports, not what was commanded.
