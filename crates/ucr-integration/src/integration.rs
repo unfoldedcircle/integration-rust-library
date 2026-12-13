@@ -410,9 +410,10 @@ impl IntegrationBuilder {
         self
     }
 
-    /// Sets how long a setup may take. A setup that takes longer ends with the error
-    /// `TIMEOUT` at the Remote, and its flow is ended as on an abort. Zero means no limit. The
-    /// default is 5 minutes, or the environment variable `UC_SETUP_TIMEOUT` in seconds.
+    /// Sets the default of how long a setup may take, instead of 5 minutes. A setup that takes
+    /// longer ends with the error `TIMEOUT` at the Remote, and its flow is ended as on an
+    /// abort. Zero means no limit. The environment variable `UC_SETUP_TIMEOUT`, in seconds,
+    /// overrides it.
     #[must_use]
     pub fn setup_timeout(mut self, timeout: Duration) -> Self {
         self.setup_timeout = Some(timeout);
@@ -466,10 +467,10 @@ impl IntegrationBuilder {
         (addr, tracing, mdns)
     }
 
-    /// The setup timeout, `None` for no limit: from the code, or else the environment, or else
+    /// The setup timeout, `None` for no limit: from the environment, or else the code, or else
     /// the default.
     fn resolve_setup_timeout(&self, environment: &Environment) -> Option<Duration> {
-        let timeout = self.setup_timeout.or(environment.setup_timeout);
+        let timeout = environment.setup_timeout.or(self.setup_timeout);
         Some(timeout.unwrap_or(DEFAULT_SETUP_TIMEOUT)).filter(|timeout| !timeout.is_zero())
     }
 
@@ -866,7 +867,7 @@ mod tests {
     }
 
     #[test]
-    fn the_setup_timeout_comes_from_code_environment_or_default() {
+    fn the_setup_timeout_comes_from_environment_code_or_default() {
         let env = |seconds| Environment {
             setup_timeout: Some(Duration::from_secs(seconds)),
             ..Environment::default()
@@ -879,10 +880,18 @@ mod tests {
         );
         assert_eq!(timeout(builder(), env(600)), Some(Duration::from_secs(600)));
         assert_eq!(timeout(builder(), env(0)), None);
-        let in_code = || builder().setup_timeout(Duration::from_secs(60));
-        assert_eq!(timeout(in_code(), env(600)), Some(Duration::from_secs(60)));
+        let in_code = || builder().setup_timeout(Duration::from_secs(3600));
+        assert_eq!(
+            timeout(in_code(), Environment::default()),
+            Some(Duration::from_secs(3600))
+        );
+        assert_eq!(timeout(in_code(), env(600)), Some(Duration::from_secs(600)));
+        assert_eq!(timeout(in_code(), env(0)), None);
         let none_in_code = builder().setup_timeout(Duration::ZERO);
-        assert_eq!(timeout(none_in_code, env(600)), None);
+        assert_eq!(
+            timeout(none_in_code, env(600)),
+            Some(Duration::from_secs(600))
+        );
     }
 
     #[test]
