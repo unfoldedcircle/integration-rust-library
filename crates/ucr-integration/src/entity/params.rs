@@ -3,6 +3,7 @@
 use std::ops::RangeInclusive;
 
 use serde_json::{Map, Value};
+use tracing::warn;
 
 use super::CommandError;
 
@@ -45,6 +46,29 @@ impl Params {
         let in_range = whole.filter(|whole| range.contains(whole));
         let converted = in_range.and_then(|whole| T::try_from(whole).ok());
         converted.map(Some).ok_or_else(|| Self::invalid(name))
+    }
+
+    /// A whole number of at least 0, at most `max`: a larger one, however large, is taken as
+    /// `max` with a warning. A value over a limit is a Remote's mistake, not the user's, so
+    /// the command still runs. A float without a fraction counts as whole.
+    pub(crate) fn at_most(&self, name: &str, max: i64) -> Result<Option<i64>, CommandError> {
+        let Some(value) = self.get(name) else {
+            return Ok(None);
+        };
+        let whole = value
+            .as_f64()
+            .filter(|n| n.is_finite() && n.fract() == 0.0 && *n >= 0.0);
+        let Some(whole) = whole else {
+            return Err(Self::invalid(name));
+        };
+        // The limits are far below where a float loses whole numbers.
+        #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+        if whole > max as f64 {
+            warn!(%value, max, "`{name}` of a command is over the limit");
+            Ok(Some(max))
+        } else {
+            Ok(Some(whole as i64))
+        }
     }
 
     pub(crate) fn number(&self, name: &str) -> Result<Option<f64>, CommandError> {
@@ -119,6 +143,25 @@ pub(crate) mod tests {
 
     fn missing(name: &str) -> CommandError {
         CommandError::BadRequest(format!("missing parameter: {name}"))
+    }
+
+    #[test]
+    fn whole_numbers_up_to_a_limit() {
+        let p = params(json!({
+            "small": 5, "whole": 5.0, "max": 10, "over": 11, "huge": u64::MAX, "float": 1e15,
+            "negative": -1, "fraction": 1.5, "text": "1", "null": null
+        }));
+        assert_eq!(p.at_most("small", 10), Ok(Some(5)));
+        assert_eq!(p.at_most("whole", 10), Ok(Some(5)));
+        assert_eq!(p.at_most("max", 10), Ok(Some(10)));
+        for name in ["over", "huge", "float"] {
+            assert_eq!(p.at_most(name, 10), Ok(Some(10)), "{name}");
+        }
+        assert_eq!(p.at_most("absent", 10), Ok(None));
+        assert_eq!(p.at_most("null", 10), Ok(None));
+        for name in ["negative", "fraction", "text"] {
+            assert_eq!(p.at_most(name, 10), Err(invalid(name)), "{name}");
+        }
     }
 
     #[test]

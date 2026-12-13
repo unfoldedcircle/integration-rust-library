@@ -11,8 +11,8 @@ use crate::Text;
 
 /// The format of an IR code if a command names none.
 const DEFAULT_FORMAT: &str = "PRONTO";
-/// The largest repeat count that is accepted.
-const MAX_REPEAT: i64 = 1000;
+/// The largest repeat count; a larger one runs with it.
+const MAX_REPEAT: i64 = 100;
 
 /// A device that sends infrared codes, which the Remote uses to control IR devices out of its
 /// own reach.
@@ -152,7 +152,12 @@ impl EntityKind for IrEmitter {
                 code: params.required_text("code")?.to_owned(),
                 format: params.text("format")?.unwrap_or(DEFAULT_FORMAT).to_owned(),
                 port: port()?,
-                repeat: params.integer("repeat", 1..=MAX_REPEAT)?.unwrap_or(1),
+                // As for a remote entity: 0 is what a Remote's editor allows besides 1 for
+                // "once", and a value over the limit runs with the limit.
+                repeat: {
+                    let repeat = params.at_most("repeat", MAX_REPEAT)?.unwrap_or(1).max(1);
+                    u32::try_from(repeat).unwrap_or(1)
+                },
             }),
             Ok(IntgIrEmitterCommand::StopIr) => Ok(IrEmitterCommand::Stop { port: port()? }),
             Err(_) => Err(CommandError::unknown_command(cmd_id)),
@@ -244,6 +249,16 @@ mod tests {
                 repeat: 2
             })
         );
+        // 0 means once, and a value over the limit runs with the limit, as for a remote.
+        let repeat =
+            |repeat: Value| match parse("send_ir", json!({ "code": "x", "repeat": repeat })) {
+                Ok(IrEmitterCommand::Send { repeat, .. }) => repeat,
+                other => panic!("{other:?}"),
+            };
+        assert_eq!(repeat(json!(0)), 1);
+        assert_eq!(repeat(json!(100)), 100);
+        assert_eq!(repeat(json!(101)), 100);
+        assert_eq!(repeat(json!(1e20)), 100);
         assert_eq!(
             parse("stop_ir", json!({})),
             Ok(IrEmitterCommand::Stop { port: None })
@@ -258,7 +273,11 @@ mod tests {
             (json!({}), "missing parameter: code"),
             (json!({ "code": 5 }), "invalid parameter: code"),
             (
-                json!({ "code": "x", "repeat": 0 }),
+                json!({ "code": "x", "repeat": -1 }),
+                "invalid parameter: repeat",
+            ),
+            (
+                json!({ "code": "x", "repeat": 1.5 }),
                 "invalid parameter: repeat",
             ),
             (json!({ "code": "x", "port": 2 }), "invalid parameter: port"),

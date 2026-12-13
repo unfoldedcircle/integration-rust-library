@@ -260,7 +260,7 @@ impl CommandError {
             Self::Conflict(_) => "CONFLICT",
             Self::NotImplemented(_) => "NOT_IMPLEMENTED",
             Self::ServiceUnavailable(_) => "SERVICE_UNAVAILABLE",
-            Self::Failed(_) => "SERVER_ERROR",
+            Self::Failed(_) => "INTERNAL_ERROR",
         }
     }
 
@@ -335,7 +335,7 @@ mod tests {
                 "SERVICE_UNAVAILABLE",
                 "service unavailable: x",
             ),
-            (CommandError::Failed("x".into()), 500, "SERVER_ERROR", "x"),
+            (CommandError::Failed("x".into()), 500, "INTERNAL_ERROR", "x"),
         ];
         for (error, status, code, text) in errors {
             assert_eq!(error.status(), status);

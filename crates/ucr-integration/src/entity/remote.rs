@@ -4,7 +4,6 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use serde_json::{Map, Value};
-use tracing::warn;
 use uc_api::intg::{IntgRemoteCommand, IntgRemoteFeature, IntgRemoteOptionField};
 
 use super::params::Params;
@@ -204,25 +203,15 @@ impl EntityKind for Remote {
         params: Map<String, Value>,
     ) -> Result<Self::Command, CommandError> {
         let params = Params::new(params);
-        // A value over the limit is a Remote's mistake, not the user's: the command still runs.
-        let limited = |name: &str, max: i64| -> Result<Option<i64>, CommandError> {
-            let value: Option<i64> = params.integer(name, 0..=i64::MAX)?;
-            Ok(value.map(|value| {
-                if value > max {
-                    warn!(value, max, "`{name}` of a remote command is over the limit");
-                }
-                value.min(max)
-            }))
-        };
         let millis = |name| -> Result<Option<Duration>, CommandError> {
-            let millis = limited(name, MAX_MILLIS)?;
+            let millis = params.at_most(name, MAX_MILLIS)?;
             Ok(millis.map(|millis| Duration::from_millis(millis.unsigned_abs())))
         };
         // The API leaves the hold time at 0 and the delay to the driver when they are missing.
         let hold = || millis("hold").map(Option::unwrap_or_default);
         // 0 is what a Remote's editor allows besides 1 for "once".
         let repeat = || {
-            let repeat = limited("repeat", MAX_REPEAT)?.unwrap_or(1).max(1);
+            let repeat = params.at_most("repeat", MAX_REPEAT)?.unwrap_or(1).max(1);
             Ok::<_, CommandError>(u32::try_from(repeat).unwrap_or(1))
         };
         match IntgRemoteCommand::from_str(cmd_id) {
@@ -386,6 +375,19 @@ mod tests {
             parse(
                 "send_cmd",
                 json!({ "command": "HOME", "repeat": 500, "delay": 20000, "hold": 20000 })
+            ),
+            Ok(RemoteCommand::Send {
+                command: "HOME".into(),
+                repeat: 100,
+                delay: Some(Duration::from_secs(10)),
+                hold: Duration::from_secs(10)
+            })
+        );
+        // However large: beyond `i64`, or written as a float.
+        assert_eq!(
+            parse(
+                "send_cmd",
+                json!({ "command": "HOME", "repeat": u64::MAX, "delay": 1e15, "hold": 1e300 })
             ),
             Ok(RemoteCommand::Send {
                 command: "HOME".into(),
