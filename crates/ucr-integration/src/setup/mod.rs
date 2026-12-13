@@ -35,6 +35,9 @@ use crate::{IntegrationHandle, Text};
 const PROGRESS_INTERVAL: Duration = Duration::from_secs(10);
 /// How long a flow has to return after its setup was aborted.
 const ABORT_GRACE: Duration = Duration::from_secs(5);
+/// How long a flow waits after an answer of the user before it sends the next page, for a
+/// Remote whose web configurator can miss a page that comes at once.
+pub(crate) const SETUP_PAGE_DELAY: Duration = Duration::from_millis(100);
 
 /// The setup of a driver, as a conversation with the user.
 ///
@@ -112,6 +115,8 @@ pub(crate) struct SetupRequest {
     pub(crate) reconfigure: bool,
     pub(crate) values: InputValues,
     pub(crate) language: Option<String>,
+    /// How long to wait after an answer of the user before the next page.
+    pub(crate) page_delay: Duration,
 }
 
 /// A page for the user.
@@ -139,6 +144,8 @@ pub struct SetupContext {
     replies: mpsc::Receiver<(u64, UserData)>,
     /// The number of the page shown last.
     page: u64,
+    /// When the user answered last, or the setup was started.
+    answered: Instant,
     /// Cancelled when the setup is aborted.
     aborted: CancellationToken,
 }
@@ -263,6 +270,10 @@ impl SetupContext {
     async fn show(&mut self, page: Page, invalid: Option<Text>) -> Result<UserData, SetupError> {
         // Answers to pages the flow gave up.
         while self.replies.try_recv().is_ok() {}
+        let delay = self.request.page_delay;
+        if !delay.is_zero() {
+            tokio::time::sleep_until(self.answered + delay).await;
+        }
         self.page += 1;
         let page = Input::SetupPage {
             setup: self.setup,
@@ -274,7 +285,10 @@ impl SetupContext {
         sent.map_err(|_| SetupError::aborted())?;
         loop {
             match self.replies.recv().await {
-                Some((number, data)) if number == self.page => return Ok(data),
+                Some((number, data)) if number == self.page => {
+                    self.answered = Instant::now();
+                    return Ok(data);
+                }
                 Some((number, _)) => debug!(number, "dropped the answer to an earlier page"),
                 None => return Err(SetupError::aborted()),
             }
@@ -322,6 +336,7 @@ pub(crate) fn spawn(
         integration,
         replies: replies_rx,
         page: 0,
+        answered: Instant::now(),
         aborted: aborted.clone(),
     };
     tokio::spawn(run(flow.clone(), ctx, engine, aborted.clone(), timeout));
@@ -440,15 +455,16 @@ mod tests {
 
     impl Fixture {
         fn start() -> Self {
-            Self::start_with(None)
+            Self::start_with(None, Duration::ZERO)
         }
 
-        fn start_with(timeout: Option<Duration>) -> Self {
+        fn start_with(timeout: Option<Duration>, page_delay: Duration) -> Self {
             let (engine_tx, engine) = mpsc::channel(8);
             let request = SetupRequest {
                 reconfigure: true,
                 values: InputValues::new(HashMap::from([("first".to_owned(), "1".to_owned())])),
                 language: Some("de".to_owned()),
+                page_delay,
             };
             let link = spawn(
                 &erase(flow),
@@ -546,6 +562,19 @@ mod tests {
         assert_eq!(flow.result().await, Ok(()));
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn a_page_waits_after_the_answer_when_the_remote_needs_it() {
+        for delay in [Duration::ZERO, SETUP_PAGE_DELAY] {
+            let mut flow = Fixture::start_with(None, delay);
+            let started = Instant::now();
+            flow.answer_name("ok").await;
+            assert_eq!(started.elapsed(), delay, "the first page");
+            let answered = Instant::now();
+            assert_eq!(flow.page().await, ("confirmation", false));
+            assert_eq!(answered.elapsed(), delay, "the page after an answer");
+        }
+    }
+
     #[tokio::test]
     async fn asking_again_carries_the_message() {
         let mut flow = Fixture::start();
@@ -605,7 +634,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn the_timeout_is_reported_once() {
         let timeout = Duration::from_secs(300);
-        let mut flow = Fixture::start_with(Some(timeout));
+        let mut flow = Fixture::start_with(Some(timeout), Duration::ZERO);
         let started = Instant::now();
         assert_eq!(flow.page().await, ("form", false));
         // Progress is reported in between; the engine sends it only while no page is shown.
