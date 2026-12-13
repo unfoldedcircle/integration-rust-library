@@ -14,6 +14,10 @@ _Changes in the next release_
 - `SetupContext::abort_signal()` returns an `AbortSignal`, which waits for or checks the abort of the setup while the
   context is lent to another call, such as a pairing; `SetupContext::is_aborted()`. The docs of `SetupContext` say
   how its questions are cancel safe, and when a late answer can still count for the next page.
+- A setup page, and the result of a setup, wait until 100 ms after the user's last answer for a Remote with core older
+  than 0.88.2 and firmware older than 2.15.0, whose web configurator can miss a page that comes at once. The
+  simulator reports core `0.88.2` and firmware `2.15.0`, and `RemoteSimulatorBuilder::core_version` and `os_version`
+  set others.
 - A cargo-generate template for a new driver (`template/`), with `package.sh`, which builds the static aarch64 binary
   with cross and packs the archive that installs the driver on the Remote, and a GitHub workflow that attaches it to
   a release.
@@ -213,11 +217,5 @@ _Changes in the next release_
 - The queue of messages to a Remote counts the steps of the library, not single messages. The end of standby with
   more than 256 changed entities, or a device with more than 256 entities that changed its connection, closed the
   connection of a Remote that read normally.
-
-### Fixed
-
-- A setup page waits until 100 ms after the user's last answer for a Remote with core older than 0.88.2 and firmware
-  older than 2.15.0, whose web configurator can miss a page that comes at once. The simulator reports core `0.88.2`
-  and firmware `2.15.0`, and `RemoteSimulatorBuilder::core_version` and `os_version` set others.
 
 ---

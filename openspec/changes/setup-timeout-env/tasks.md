@@ -4,6 +4,7 @@
 
 - [x] 1.1 `src/integration.rs`: `resolve_setup_timeout` takes the environment first; rustdoc of `setup_timeout`; the unit test for code, environment and both
 - [x] 1.2 `CHANGELOG.md`
+- [x] 1.3 Review follow-up: the rustdoc of `bind` names the exception in its table of variables
 
 ## 2. Gates
 

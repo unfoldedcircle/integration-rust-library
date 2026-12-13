@@ -158,8 +158,8 @@ pub struct SetupContext {
     replies: mpsc::Receiver<(u64, UserData)>,
     /// The number of the page shown last.
     page: u64,
-    /// When the user answered last, or the setup was started.
-    answered: Instant,
+    /// The wait after an answer of the user, shared with the task that reports the result.
+    pace: Arc<Pace>,
     /// Cancelled when the setup is aborted.
     aborted: CancellationToken,
 }
@@ -312,12 +312,11 @@ impl SetupContext {
     /// next one gets the answer to the next one. A late answer to the page it gave up is
     /// dropped.
     async fn show(&mut self, page: Page, invalid: Option<Text>) -> Result<UserData, SetupError> {
-        // Answers to pages the flow gave up.
-        while self.replies.try_recv().is_ok() {}
-        let delay = self.request.page_delay;
-        if !delay.is_zero() {
-            tokio::time::sleep_until(self.answered + delay).await;
+        // Answers to pages the flow gave up. The user answered all the same.
+        while self.replies.try_recv().is_ok() {
+            self.pace.answered();
         }
+        self.pace.wait().await;
         self.page += 1;
         let page = Input::SetupPage {
             setup: self.setup,
@@ -330,10 +329,13 @@ impl SetupContext {
         loop {
             match self.replies.recv().await {
                 Some((number, data)) if number == self.page => {
-                    self.answered = Instant::now();
+                    self.pace.answered();
                     return Ok(data);
                 }
-                Some((number, _)) => debug!(number, "dropped the answer to an earlier page"),
+                Some((number, _)) => {
+                    self.pace.answered();
+                    debug!(number, "dropped the answer to an earlier page");
+                }
                 None => return Err(SetupError::aborted()),
             }
         }
@@ -354,6 +356,31 @@ impl AbortSignal {
     /// Whether the setup is aborted.
     pub fn is_aborted(&self) -> bool {
         self.0.is_cancelled()
+    }
+}
+
+/// The wait after an answer of the user before the Remote gets the next page or the result,
+/// for a Remote whose web configurator can miss one that comes at once.
+#[derive(Debug)]
+struct Pace {
+    /// Zero for a Remote that needs no wait.
+    delay: Duration,
+    /// When the user answered last, or the setup was started.
+    answered: std::sync::Mutex<Instant>,
+}
+
+impl Pace {
+    fn answered(&self) {
+        *self.answered.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+    }
+
+    /// Waits until the delay has passed since the last answer.
+    async fn wait(&self) {
+        if self.delay.is_zero() {
+            return;
+        }
+        let answered = *self.answered.lock().unwrap_or_else(|e| e.into_inner());
+        tokio::time::sleep_until(answered + self.delay).await;
     }
 }
 
@@ -391,16 +418,21 @@ pub(crate) fn spawn(
     let (replies, replies_rx) = mpsc::channel(2);
     let aborted = CancellationToken::new();
     let engine = integration.sender().clone();
+    let pace = Arc::new(Pace {
+        delay: request.page_delay,
+        answered: std::sync::Mutex::new(Instant::now()),
+    });
     let ctx = SetupContext {
         setup,
         request,
         integration,
         replies: replies_rx,
         page: 0,
-        answered: Instant::now(),
+        pace: pace.clone(),
         aborted: aborted.clone(),
     };
-    tokio::spawn(run(flow.clone(), ctx, engine, aborted.clone(), timeout));
+    let task = run(flow.clone(), ctx, engine, aborted.clone(), timeout, pace);
+    tokio::spawn(task);
     FlowLink {
         setup,
         replies,
@@ -414,6 +446,7 @@ async fn run(
     engine: mpsc::Sender<Command>,
     aborted: CancellationToken,
     timeout: Option<Duration>,
+    pace: Arc<Pace>,
 ) {
     let setup = ctx.setup;
     // The flow is driver code: a panic must not go unanswered. Unwind safety: nothing of the
@@ -464,6 +497,8 @@ async fn run(
             }
         }
     };
+    // The result ends the setup at the Remote, as a page would follow the last answer.
+    pace.wait().await;
     // An error means the engine has stopped.
     let finished = Input::SetupFinished { setup, result };
     let _ = engine.send(Command::Input(finished)).await;
@@ -496,6 +531,15 @@ mod tests {
                 if input.text("name")? != "second" {
                     return Err(SetupError::not_found("the answer to another page"));
                 }
+            }
+            "late" => {
+                // Gives the confirmation up, and the late answer to it waits in the queue
+                // when the next question comes.
+                // The time out includes the wait before the page.
+                let sure = ctx.confirm(Confirmation::new("Sure?"));
+                let _ = tokio::time::timeout(Duration::from_millis(150), sure).await;
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                ctx.ask(Form::new("Name")).await?;
             }
             "work" => tokio::time::sleep(PROGRESS_INTERVAL * 2 + Duration::from_secs(1)).await,
             "lend" => {
@@ -647,7 +691,32 @@ mod tests {
             let answered = Instant::now();
             assert_eq!(flow.page().await, ("confirmation", false));
             assert_eq!(answered.elapsed(), delay, "the page after an answer");
+            let answered = Instant::now();
+            flow.reply(UserData::Confirm(true)).await;
+            assert_eq!(flow.result().await, Ok(()));
+            assert_eq!(answered.elapsed(), delay, "the result after an answer");
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_dropped_late_answer_starts_the_wait_too() {
+        let mut flow = Fixture::start_with(None, SETUP_PAGE_DELAY);
+        flow.answer_name("late").await;
+        // The confirmation is shown 100 ms after the answer and given up 50 ms later; its
+        // answer comes 70 ms after it was shown, and the flow asks the next question 150 ms
+        // after it was shown.
+        assert_eq!(flow.page().await, ("confirmation", false));
+        let shown = Instant::now();
+        let given_up = flow.shown;
+        tokio::time::sleep(Duration::from_millis(70)).await;
+        let late = (given_up, UserData::Confirm(true));
+        flow.link.replies.send(late).await.unwrap();
+        assert_eq!(flow.page().await, ("form", false));
+        // The wait counts from when the flow found the answer, which is safe.
+        assert_eq!(
+            shown.elapsed(),
+            Duration::from_millis(150) + SETUP_PAGE_DELAY
+        );
     }
 
     #[tokio::test]

@@ -142,7 +142,8 @@ impl RemoteSimulatorBuilder {
     }
 
     /// Sets the version of the Integration API the simulator reports when the driver asks for
-    /// its version. The default is `0.20.0`.
+    /// its version. The default is `0.20.0`. See
+    /// [`connect`](Self::connect) for when the driver learns it.
     ///
     /// A driver behaves differently towards a Remote with an older version, for example in a
     /// setup: use this to test that.
@@ -153,7 +154,8 @@ impl RemoteSimulatorBuilder {
     }
 
     /// Sets the version of the core app the simulator reports when the driver asks for its
-    /// version. The default is `0.88.2`.
+    /// version. The default is `0.88.2`. See
+    /// [`connect`](Self::connect) for when the driver learns it.
     #[must_use]
     pub fn core_version(mut self, version: impl Into<String>) -> Self {
         self.core_version = version.into();
@@ -161,7 +163,8 @@ impl RemoteSimulatorBuilder {
     }
 
     /// Sets the version of the firmware the simulator reports when the driver asks for its
-    /// version. The default is `2.15.0`.
+    /// version. The default is `2.15.0`. See
+    /// [`connect`](Self::connect) for when the driver learns it.
     #[must_use]
     pub fn os_version(mut self, version: impl Into<String>) -> Self {
         self.os_version = version.into();
@@ -176,6 +179,12 @@ impl RemoteSimulatorBuilder {
     }
 
     /// Connects to the driver.
+    ///
+    /// The driver asks the Remote for its version and more after the authentication; the
+    /// simulator answers these requests while a later call waits, not here. A test whose
+    /// driver depends on what the Remote reports, such as the versions, sends a few requests
+    /// first, for example `get_driver_version` three times. Until then, the driver treats the
+    /// Remote as one that reported nothing.
     ///
     /// # Errors
     ///
