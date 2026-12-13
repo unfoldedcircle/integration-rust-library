@@ -208,4 +208,10 @@ _Changes in the next release_
   more than 256 changed entities, or a device with more than 256 entities that changed its connection, closed the
   connection of a Remote that read normally.
 
+### Fixed
+
+- A setup page waits until 100 ms after the user's last answer for a Remote with core older than 0.88.2 and firmware
+  older than 2.15.0, whose web configurator can miss a page that comes at once. The simulator reports core `0.88.2`
+  and firmware `2.15.0`, and `RemoteSimulatorBuilder::core_version` and `os_version` set others.
+
 ---

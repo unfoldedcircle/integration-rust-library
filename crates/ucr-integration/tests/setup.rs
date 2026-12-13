@@ -180,6 +180,28 @@ async fn an_older_remote_gets_the_message_on_the_page() {
 }
 
 #[tokio::test]
+async fn an_older_remote_gets_the_next_page_after_a_pause() {
+    let (driver, _) = driver().await;
+    let mut remote = RemoteSimulator::builder(driver.addr)
+        .core_version("0.88.1-bt")
+        .os_version("2.14.3")
+        .connect()
+        .await
+        .unwrap();
+    for _ in 0..3 {
+        remote.request("get_driver_version", None).await.unwrap();
+    }
+
+    start(&mut remote, "10.0.0.5").await;
+    setup_event(&mut remote).await;
+    let answered = std::time::Instant::now();
+    answer(&mut remote, json!({ "input_values": { "pin": "1" } })).await;
+    let page = setup_event(&mut remote).await;
+    assert_eq!(page["state"], "WAIT_USER_ACTION");
+    assert!(answered.elapsed() >= Duration::from_millis(100));
+}
+
+#[tokio::test]
 async fn an_error_of_the_flow_ends_the_setup() {
     let (driver, _) = driver().await;
     let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();

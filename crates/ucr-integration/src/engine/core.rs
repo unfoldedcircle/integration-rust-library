@@ -26,7 +26,9 @@ use crate::media::{MediaAnswer, MediaQuery, WireBrowse, WireSearch};
 use crate::protocol::entity::{self as wire, EntityDef, EntityState};
 use crate::protocol::voice::{Announced, VoiceFrame, VoiceStart};
 use crate::protocol::{Incoming, ParseError, outgoing};
-use crate::setup::{InputValues, Page, SetupError, SetupErrorKind, SetupRequest, UserData};
+use crate::setup::{
+    InputValues, Page, SETUP_PAGE_DELAY, SetupError, SetupErrorKind, SetupRequest, UserData,
+};
 use crate::voice::{AudioConfig, VoiceError, VoiceErrorKind, VoiceReport};
 use crate::{DeviceState, DriverMetadata, Error, Text};
 
@@ -198,6 +200,10 @@ pub(crate) struct Dispatch {
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct RemoteInfo {
     pub(crate) api_version: Option<String>,
+    /// The version of the core app, such as `0.88.2-bt`.
+    pub(crate) core_version: Option<String>,
+    /// The version of the firmware, such as `2.15.0`.
+    pub(crate) os_version: Option<String>,
     pub(crate) supported_entity_types: Option<Vec<String>>,
     pub(crate) language: Option<String>,
 }
@@ -715,6 +721,21 @@ impl Core {
         }
     }
 
+    /// How long the flow waits after an answer of the user before it sends the next page.
+    ///
+    /// The web configurator before core 0.88.2 and firmware 2.15.0 can miss a page that
+    /// follows an answer at once. A Remote that did not report its versions counts as older.
+    fn setup_page_delay(&self, conn: ConnId) -> Duration {
+        let remote = self.sessions.get(&conn).map(|session| &session.remote);
+        let core = remote.and_then(|remote| remote.core_version.as_deref());
+        let os = remote.and_then(|remote| remote.os_version.as_deref());
+        if release_at_least(core, [0, 88, 2]) || release_at_least(os, [2, 15, 0]) {
+            Duration::ZERO
+        } else {
+            SETUP_PAGE_DELAY
+        }
+    }
+
     /// Ends the setup of a Remote, if one is running: the user aborted it or the Remote is
     /// gone. Nothing more is sent for it.
     fn abort_setup_of(&mut self, conn: ConnId, effects: &mut Vec<Effect>) {
@@ -790,6 +811,7 @@ impl Core {
                 reconfigure: request.reconfigure.unwrap_or(false),
                 values: InputValues::new(request.setup_data),
                 language: request.language.or(language),
+                page_delay: self.setup_page_delay(conn),
             };
             info!(conn, reconfigure = request.reconfigure, "setup started");
             send(effects, outgoing::ok(id));
@@ -1497,11 +1519,14 @@ impl Core {
         match request {
             DriverRequest::GetVersion => {
                 session.remote.api_version = text("api");
+                session.remote.core_version = text("core");
+                session.remote.os_version = text("os");
                 info!(
                     conn,
                     model = text("model"),
                     api = session.remote.api_version,
-                    core = text("core"),
+                    core = session.remote.core_version,
+                    os = session.remote.os_version,
                     "Remote version"
                 );
             }
@@ -1606,6 +1631,24 @@ impl Core {
     fn remote(&self, conn: ConnId) -> Option<&RemoteInfo> {
         self.sessions.get(&conn).map(|session| &session.remote)
     }
+}
+
+/// Whether a version such as `0.88.2-bt` is the release `minimum` or a later one. A suffix
+/// after `-` or `+` is ignored, a missing minor or patch number counts as 0, and a version
+/// that is missing or not a release is older.
+fn release_at_least(version: Option<&str>, minimum: [u32; 3]) -> bool {
+    let Some(version) = version else {
+        return false;
+    };
+    let release = version.split(['-', '+']).next().unwrap_or_default();
+    let mut numbers = [0; 3];
+    for (index, part) in release.split('.').enumerate() {
+        match (numbers.get_mut(index), part.parse()) {
+            (Some(number), Ok(value)) => *number = value,
+            _ => return false,
+        }
+    }
+    numbers >= minimum
 }
 
 #[cfg(test)]
@@ -2012,6 +2055,8 @@ mod tests {
             core.remote(1),
             Some(&RemoteInfo {
                 api_version: Some("0.20.0".into()),
+                core_version: Some("2.9.0".into()),
+                os_version: None,
                 supported_entity_types: Some(vec!["light".into(), "switch".into()]),
                 language: Some("de_CH".into()),
             })
@@ -3608,6 +3653,51 @@ mod tests {
         assert!(!at_least_0_19(Some("0.9.2")));
         assert!(!at_least_0_19(Some("nonsense")));
         assert!(!at_least_0_19(None));
+    }
+
+    #[test]
+    fn releases_are_compared_without_their_suffix() {
+        let at_least = |version| release_at_least(version, [0, 88, 2]);
+        assert!(at_least(Some("0.88.2")));
+        assert!(at_least(Some("0.88.2-bt")));
+        assert!(at_least(Some("0.88.10+build.7")));
+        assert!(at_least(Some("0.89")));
+        assert!(at_least(Some("1")));
+        assert!(!at_least(Some("0.88.1-bt")));
+        assert!(!at_least(Some("0.9.3")));
+        assert!(!at_least(Some("0.88.2.1")));
+        assert!(!at_least(Some("v0.88.2")));
+        assert!(!at_least(Some("")));
+        assert!(!at_least(None));
+    }
+
+    #[test]
+    fn setup_pages_wait_after_an_answer_for_an_older_remote() {
+        let delay = |version: Option<Value>| {
+            let mut core = core_with_flow(None);
+            if let Some(version) = version {
+                core.handle(response(1, 1, "version", version));
+            }
+            core.handle(request(
+                1,
+                10,
+                "setup_driver",
+                Some(json!({ "setup_data": {} })),
+            ))
+            .into_iter()
+            .find_map(|effect| match effect {
+                Effect::StartSetup { request, .. } => Some(request.page_delay),
+                _ => None,
+            })
+            .unwrap()
+        };
+        let older = json!({ "api": "0.20.0", "core": "0.88.1-bt", "os": "2.14.3" });
+        assert_eq!(delay(Some(older)), SETUP_PAGE_DELAY);
+        assert_eq!(delay(None), SETUP_PAGE_DELAY);
+        let core = json!({ "core": "0.88.2-bt", "os": "2.14.3" });
+        assert_eq!(delay(Some(core)), Duration::ZERO);
+        let firmware = json!({ "core": "0.88.1", "os": "2.15.0" });
+        assert_eq!(delay(Some(firmware)), Duration::ZERO);
     }
 
     // ---- voice ---------------------------------------------------------------------------

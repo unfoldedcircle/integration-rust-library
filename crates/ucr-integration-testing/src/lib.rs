@@ -107,6 +107,8 @@ pub struct RemoteSimulatorBuilder {
     await_authentication: bool,
     answer_requests: bool,
     api_version: String,
+    core_version: String,
+    os_version: String,
     timeout: Duration,
 }
 
@@ -150,6 +152,22 @@ impl RemoteSimulatorBuilder {
         self
     }
 
+    /// Sets the version of the core app the simulator reports when the driver asks for its
+    /// version. The default is `0.88.2`.
+    #[must_use]
+    pub fn core_version(mut self, version: impl Into<String>) -> Self {
+        self.core_version = version.into();
+        self
+    }
+
+    /// Sets the version of the firmware the simulator reports when the driver asks for its
+    /// version. The default is `2.15.0`.
+    #[must_use]
+    pub fn os_version(mut self, version: impl Into<String>) -> Self {
+        self.os_version = version.into();
+        self
+    }
+
     /// Sets how long a call waits for a message of the driver. The default is 2 seconds.
     #[must_use]
     pub fn timeout(mut self, timeout: Duration) -> Self {
@@ -187,7 +205,11 @@ impl RemoteSimulatorBuilder {
             last_id: 0,
             timeout: self.timeout,
             answer_requests: self.answer_requests,
-            api_version: self.api_version,
+            versions: Versions {
+                api: self.api_version,
+                core: self.core_version,
+                os: self.os_version,
+            },
             inbox: VecDeque::new(),
         };
         if self.await_authentication {
@@ -209,7 +231,7 @@ pub struct RemoteSimulator {
     last_id: u32,
     timeout: Duration,
     answer_requests: bool,
-    api_version: String,
+    versions: Versions,
     /// Messages that were received while a call waited for another one.
     inbox: VecDeque<Value>,
 }
@@ -233,6 +255,8 @@ impl RemoteSimulator {
             await_authentication: true,
             answer_requests: true,
             api_version: "0.20.0".to_owned(),
+            core_version: "0.88.2".to_owned(),
+            os_version: "2.15.0".to_owned(),
             timeout: Duration::from_secs(2),
         }
     }
@@ -527,7 +551,7 @@ impl RemoteSimulator {
             })?;
             if self.answer_requests
                 && message["kind"] == "req"
-                && let Some(answer) = answer(&message, &self.api_version)
+                && let Some(answer) = answer(&message, &self.versions)
             {
                 // An error means the driver is closing; what it sent before is still read.
                 let _ = self.send_text(&answer.to_string()).await;
@@ -538,8 +562,16 @@ impl RemoteSimulator {
     }
 }
 
+/// The versions the simulator reports.
+#[derive(Debug)]
+struct Versions {
+    api: String,
+    core: String,
+    os: String,
+}
+
 /// The answer of a Remote 3 to a request of the driver, for the requests the simulator knows.
-fn answer(request: &Value, api_version: &str) -> Option<Value> {
+fn answer(request: &Value, versions: &Versions) -> Option<Value> {
     let (msg, msg_data) = match request["msg"].as_str()? {
         "get_version" => (
             "version",
@@ -548,10 +580,10 @@ fn answer(request: &Value, api_version: &str) -> Option<Value> {
                 "device_name": "Remote simulator",
                 "hostname": "remote-simulator",
                 "address": "02:00:00:00:00:01",
-                "api": api_version,
-                "core": "2.9.0",
+                "api": versions.api,
+                "core": versions.core,
                 "ui": "2.9.0",
-                "os": "2.9.0"
+                "os": versions.os
             }),
         ),
         "get_supported_entity_types" => (
