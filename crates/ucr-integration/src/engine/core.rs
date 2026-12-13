@@ -34,6 +34,20 @@ use crate::{DeviceState, DriverMetadata, Error, Text};
 /// Identifies a connection for as long as the driver runs.
 pub(crate) type ConnId = u64;
 
+/// One device or entity among those that had the same id: a number no other one gets. The
+/// handle of a device or entity carries it, so that a handle of a removed one changes nothing
+/// of one that was added later with the same id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Instance(pub(crate) u64);
+
+impl Instance {
+    /// A number not given before.
+    pub(crate) fn next() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        Self(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+    }
+}
+
 /// WebSocket close code "policy violation".
 pub(crate) const CLOSE_POLICY: u16 = 1008;
 /// This many malformed messages in a row end a connection.
@@ -65,15 +79,17 @@ pub(crate) enum Input {
     /// The driver set its device state.
     SetDeviceState(DeviceState),
     /// The driver removed an entity.
-    RemoveEntity { id: String },
+    RemoveEntity { id: String, instance: Instance },
     /// The driver set the connection of a device.
     SetConnection {
         device: String,
+        instance: Instance,
         connection: DeviceConnection,
     },
     /// The driver reported attributes of an entity.
     UpdateEntity {
         id: String,
+        instance: Instance,
         attributes: Map<String, Value>,
     },
     /// The handler of an entity finished a command of a Remote.
@@ -328,6 +344,8 @@ impl Session {
 /// An entity of the driver.
 #[derive(Debug)]
 struct EntityRecord {
+    /// Which entity of this id it is: a handle of a removed one has another.
+    instance: Instance,
     def: EntityDef,
     /// The latest value of every attribute the driver reported.
     attributes: Map<String, Value>,
@@ -342,6 +360,8 @@ struct EntityRecord {
 /// A device of the driver.
 #[derive(Debug)]
 struct DeviceRecord {
+    /// Which device of this id it is: a handle of a removed one has another.
+    instance: Instance,
     connection: DeviceConnection,
     entities: BTreeSet<String>,
     /// Whether a Remote uses one of the entities, as the driver was told last.
@@ -452,11 +472,12 @@ impl Core {
     }
 
     /// Adds a device. It is disconnected and has no entities.
-    pub(crate) fn add_device(&mut self, id: String) -> Result<(), Error> {
+    pub(crate) fn add_device(&mut self, id: String, instance: Instance) -> Result<(), Error> {
         if self.devices.contains_key(&id) {
             return Err(Error::DuplicateDevice(id));
         }
         let device = DeviceRecord {
+            instance,
             connection: DeviceConnection::Disconnected,
             entities: BTreeSet::new(),
             wanted: false,
@@ -465,9 +486,28 @@ impl Core {
         Ok(())
     }
 
-    /// Removes a device with its entities. Returns the ids of the entities.
-    pub(crate) fn remove_device(&mut self, id: &str) -> (Vec<String>, Vec<Effect>) {
+    /// Whether `id` is the device `instance`, and not another one with the same id.
+    pub(crate) fn has_device(&self, id: &str, instance: Instance) -> bool {
+        self.devices.get(id).is_some_and(|d| d.instance == instance)
+    }
+
+    /// Whether `id` is the entity `instance`, and not another one with the same id.
+    pub(crate) fn has_entity(&self, id: &str, instance: Instance) -> bool {
+        self.entities
+            .get(id)
+            .is_some_and(|e| e.instance == instance)
+    }
+
+    /// Removes the device `instance` with its entities. Returns the ids of the entities.
+    pub(crate) fn remove_device(
+        &mut self,
+        id: &str,
+        instance: Instance,
+    ) -> (Vec<String>, Vec<Effect>) {
         let mut effects = Vec::new();
+        if !self.has_device(id, instance) {
+            return (Vec::new(), effects);
+        }
         let Some(device) = self.devices.remove(id) else {
             return (Vec::new(), effects);
         };
@@ -480,13 +520,14 @@ impl Core {
         (device.entities.into_iter().collect(), effects)
     }
 
-    /// Adds an entity with its first attributes, to a device or on its own. `voice`: it is a
-    /// voice assistant with a voice handler.
+    /// Adds the entity `instance` with its first attributes, to the device `device` or on its
+    /// own. `voice`: it is a voice assistant with a voice handler.
     pub(crate) fn add_entity(
         &mut self,
         def: EntityDef,
         attributes: Map<String, Value>,
-        device: Option<String>,
+        instance: Instance,
+        device: Option<(String, Instance)>,
         voice: bool,
     ) -> Result<Vec<Effect>, Error> {
         if self.entities.contains_key(&def.entity_id) {
@@ -494,15 +535,23 @@ impl Core {
         }
         let id = def.entity_id.clone();
         let entity_type = def.entity_type.clone();
-        if let Some(device) = &device {
-            let Some(device) = self.devices.get_mut(device) else {
-                return Err(Error::UnknownDevice(device.clone()));
-            };
-            device.entities.insert(id.clone());
-        }
+        let device = match device {
+            Some((device, of)) => {
+                // Also refused: a device of the same id that was added after this one was
+                // removed.
+                let record = self.devices.get_mut(&device).filter(|d| d.instance == of);
+                let Some(record) = record else {
+                    return Err(Error::UnknownDevice(device));
+                };
+                record.entities.insert(id.clone());
+                Some(device)
+            }
+            None => None,
+        };
         let mut attributes = attributes;
         position::stamp(&entity_type, &mut attributes, &Map::new(), self.now);
         let record = EntityRecord {
+            instance,
             def,
             attributes,
             device,
@@ -527,9 +576,14 @@ impl Core {
         }
     }
 
-    /// Replaces the definition of an entity. Its attributes are kept.
-    pub(crate) fn redefine_entity(&mut self, def: EntityDef) -> Result<Vec<Effect>, Error> {
-        let Some(record) = self.entities.get_mut(&def.entity_id) else {
+    /// Replaces the definition of the entity `instance`. Its attributes are kept.
+    pub(crate) fn redefine_entity(
+        &mut self,
+        def: EntityDef,
+        instance: Instance,
+    ) -> Result<Vec<Effect>, Error> {
+        let record = self.entities.get_mut(&def.entity_id);
+        let Some(record) = record.filter(|e| e.instance == instance) else {
             return Err(Error::UnknownEntity(def.entity_id));
         };
         let id = def.entity_id.clone();
@@ -591,12 +645,27 @@ impl Core {
                 }
             }
             Input::SetDeviceState(state) => self.set_device_state(state, &mut effects),
-            Input::RemoveEntity { id } => self.remove_entity(&id, &mut effects),
-            Input::SetConnection { device, connection } => {
-                self.set_connection(&device, connection, &mut effects);
+            Input::RemoveEntity { id, instance } => {
+                if self.has_entity(&id, instance) {
+                    self.remove_entity(&id, &mut effects);
+                }
             }
-            Input::UpdateEntity { id, mut attributes } => {
-                let Some(record) = self.entities.get_mut(&id) else {
+            Input::SetConnection {
+                device,
+                instance,
+                connection,
+            } => {
+                if self.has_device(&device, instance) {
+                    self.set_connection(&device, connection, &mut effects);
+                }
+            }
+            Input::UpdateEntity {
+                id,
+                instance,
+                mut attributes,
+            } => {
+                let record = self.entities.get_mut(&id);
+                let Some(record) = record.filter(|e| e.instance == instance) else {
                     return effects;
                 };
                 let entity_type = &record.def.entity_type;
@@ -1663,6 +1732,9 @@ mod tests {
 
     use super::*;
 
+    /// The instance of every device and entity of the tests.
+    const T: Instance = Instance(0);
+
     const TOKEN: &str = "s3cret";
 
     fn core(token: Option<&str>) -> Core {
@@ -2121,19 +2193,23 @@ mod tests {
     }
 
     fn add<K: EntityKind>(core: &mut Core, entity: Entity<K>) -> Vec<Effect> {
-        core.add_entity(entity.def, entity.attributes, None, false)
+        core.add_entity(entity.def, entity.attributes, T, None, false)
             .unwrap()
     }
 
     fn update(core: &mut Core, id: &str, attributes: Value) -> Vec<Effect> {
         core.handle(Input::UpdateEntity {
             id: id.to_owned(),
+            instance: T,
             attributes: attributes.as_object().unwrap().clone(),
         })
     }
 
     fn remove(core: &mut Core, id: &str) -> Vec<Effect> {
-        core.handle(Input::RemoveEntity { id: id.to_owned() })
+        core.handle(Input::RemoveEntity {
+            id: id.to_owned(),
+            instance: T,
+        })
     }
 
     /// Subscribes and returns what was sent besides the response: the states of the entities
@@ -2213,7 +2289,7 @@ mod tests {
 
         let duplicate = Button::entity("switch.desk", "Other");
         let error = core
-            .add_entity(duplicate.def, duplicate.attributes, None, false)
+            .add_entity(duplicate.def, duplicate.attributes, T, None, false)
             .unwrap_err();
         assert!(matches!(error, Error::DuplicateEntity(id) if id == "switch.desk"));
 
@@ -2286,7 +2362,7 @@ mod tests {
         assert_eq!(data(&effects[0])["entity_id"], "s");
 
         let redefined = Switch::entity("s", "New name");
-        let effects = core.redefine_entity(redefined.def).unwrap();
+        let effects = core.redefine_entity(redefined.def, T).unwrap();
         assert_eq!(
             summary(&effects),
             [json!({ "to": 1, "msg": "entity_available" })]
@@ -2306,7 +2382,7 @@ mod tests {
         // Removed means gone, also for a second removal and for a new definition.
         assert!(remove(&mut core, "s").is_empty());
         let error = core
-            .redefine_entity(Switch::entity("s", "S").def)
+            .redefine_entity(Switch::entity("s", "S").def, T)
             .unwrap_err();
         assert!(matches!(error, Error::UnknownEntity(id) if id == "s"));
         assert!(ids(&core.handle(request(1, 4, "get_available_entities", None))).is_empty());
@@ -2321,7 +2397,7 @@ mod tests {
         );
         subscribe(&mut core, 1, &["s"]);
 
-        core.redefine_entity(Switch::entity("s", "New").def)
+        core.redefine_entity(Switch::entity("s", "New").def, T)
             .unwrap();
         let effects = core.handle(request(1, 4, "get_entity_states", None));
         assert_eq!(
@@ -2834,7 +2910,7 @@ mod tests {
     /// (no state), and the switch `solo` (on) without a device. Remote 1 subscribed to all.
     fn core_with_device() -> Core {
         let mut core = core_with(&[1, 2]);
-        core.add_device("bridge".into()).unwrap();
+        core.add_device("bridge".into(), T).unwrap();
         let on = Switch::entity("a", "A").with_attributes(SwitchState::On);
         add_to(&mut core, "bridge", on);
         add_to(&mut core, "bridge", Switch::entity("b", "B"));
@@ -2855,13 +2931,23 @@ mod tests {
 
     fn add_to<K: EntityKind>(core: &mut Core, device: &str, entity: Entity<K>) -> Vec<Effect> {
         let device = Some(device.to_owned());
-        core.add_entity(entity.def, entity.attributes, device, false)
-            .unwrap()
+        core.add_entity(
+            entity.def,
+            entity.attributes,
+            T,
+            device.map(|d| (d, T)),
+            false,
+        )
+        .unwrap()
     }
 
     fn connection(core: &mut Core, device: &str, connection: DeviceConnection) -> Vec<Effect> {
         let device = device.to_owned();
-        core.handle(Input::SetConnection { device, connection })
+        core.handle(Input::SetConnection {
+            device,
+            instance: T,
+            connection,
+        })
     }
 
     /// The states in the `entity_states` response for Remote 1, by entity id.
@@ -2902,13 +2988,19 @@ mod tests {
     #[test]
     fn device_ids_are_unique_and_entities_need_their_device() {
         let mut core = core(None);
-        core.add_device("bridge".into()).unwrap();
-        let error = core.add_device("bridge".into()).unwrap_err();
+        core.add_device("bridge".into(), T).unwrap();
+        let error = core.add_device("bridge".into(), T).unwrap_err();
         assert!(matches!(error, Error::DuplicateDevice(id) if id == "bridge"));
 
         let entity = Switch::entity("a", "A");
         let error = core
-            .add_entity(entity.def, entity.attributes, Some("nothing".into()), false)
+            .add_entity(
+                entity.def,
+                entity.attributes,
+                T,
+                Some(("nothing".into(), T)),
+                false,
+            )
             .unwrap_err();
         assert!(matches!(error, Error::UnknownDevice(id) if id == "nothing"));
         assert!(core.entities.is_empty());
@@ -2919,7 +3011,7 @@ mod tests {
         let mut core = core_with_device();
         report_types(&mut core, 1, &ALL_TYPES);
 
-        let (entities, effects) = core.remove_device("bridge");
+        let (entities, effects) = core.remove_device("bridge", T);
         assert_eq!(entities, ["a", "b"]);
         assert_eq!(
             summary(&effects),
@@ -2933,12 +3025,18 @@ mod tests {
             ["solo"]
         );
         // Gone: a second removal, a connection, an entity for it.
-        assert!(core.remove_device("bridge").1.is_empty());
+        assert!(core.remove_device("bridge", T).1.is_empty());
         assert!(connection(&mut core, "bridge", Unreachable).is_empty());
         let entity = Switch::entity("c", "C");
         assert!(
-            core.add_entity(entity.def, entity.attributes, Some("bridge".into()), false)
-                .is_err()
+            core.add_entity(
+                entity.def,
+                entity.attributes,
+                T,
+                Some(("bridge".into(), T)),
+                false
+            )
+            .is_err()
         );
     }
 
@@ -3048,8 +3146,8 @@ mod tests {
     #[test]
     fn a_device_connection_does_not_change_the_device_state() {
         let mut core = core_with(&[1]);
-        core.add_device("x".into()).unwrap();
-        core.add_device("y".into()).unwrap();
+        core.add_device("x".into(), T).unwrap();
+        core.add_device("y".into(), T).unwrap();
         let device_state = |core: &mut Core| {
             let effects = core.handle(request(1, 7, "get_device_state", None));
             data(&effects[0])["state"].clone()
@@ -3074,7 +3172,7 @@ mod tests {
             [json!({ "to": 1, "device_state": "ERROR" })]
         );
         assert!(connection_of(&mut core, "x", Connected).is_empty());
-        let (_, effects) = core.remove_device("x");
+        let (_, effects) = core.remove_device("x", T);
         assert!(effects.is_empty());
         assert_eq!(device_state(&mut core), "ERROR");
     }
@@ -3099,8 +3197,8 @@ mod tests {
     #[test]
     fn a_device_is_wanted_while_an_awake_remote_uses_one_of_its_entities() {
         let mut core = core_with(&[1, 2]);
-        core.add_device("x".into()).unwrap();
-        core.add_device("y".into()).unwrap();
+        core.add_device("x".into(), T).unwrap();
+        core.add_device("y".into(), T).unwrap();
         add_to(&mut core, "x", Switch::entity("x1", "X1"));
         add_to(&mut core, "y", Switch::entity("y1", "Y1"));
         let x = |wanted: bool| vec![json!({ "device": "x", "wanted": wanted })];
@@ -3139,8 +3237,8 @@ mod tests {
     #[test]
     fn a_device_is_woken_each_time_a_remote_starts_to_use_it() {
         let mut core = core_with(&[1, 2]);
-        core.add_device("x".into()).unwrap();
-        core.add_device("y".into()).unwrap();
+        core.add_device("x".into(), T).unwrap();
+        core.add_device("y".into(), T).unwrap();
         add_to(&mut core, "x", Switch::entity("x1", "X1"));
         add_to(&mut core, "x", Switch::entity("x2", "X2"));
         add_to(&mut core, "y", Switch::entity("y1", "Y1"));
@@ -3186,7 +3284,7 @@ mod tests {
             [json!({ "device": "x", "woken": true })]
         );
         // The first use of a device is a wake and a change of the value in one step.
-        core.add_device("z".into()).unwrap();
+        core.add_device("z".into(), T).unwrap();
         add_to(&mut core, "z", Switch::entity("z1", "Z1"));
         let effects = core.handle(request(1, 3, "subscribe_events", ids(&["z1"])));
         assert_eq!(
@@ -3195,8 +3293,8 @@ mod tests {
         );
 
         // A device that is removed and added again starts over.
-        core.remove_device("x");
-        core.add_device("x".into()).unwrap();
+        core.remove_device("x", T);
+        core.add_device("x".into(), T).unwrap();
         assert_eq!(
             woken(add_to(&mut core, "x", Switch::entity("x1", "X1"))),
             ["x"]
@@ -3206,7 +3304,7 @@ mod tests {
     #[test]
     fn a_remote_that_did_not_authenticate_wants_nothing() {
         let mut core = core(Some(TOKEN));
-        core.add_device("x".into()).unwrap();
+        core.add_device("x".into(), T).unwrap();
         add_to(&mut core, "x", Switch::entity("x1", "X1"));
         core.handle(Input::Connected {
             conn: 1,
@@ -3214,6 +3312,63 @@ mod tests {
         });
         let effects = core.handle(request(1, 1, "subscribe_events", None));
         assert!(wanted(&effects).is_empty());
+    }
+
+    #[test]
+    fn a_removed_device_or_entity_is_not_changed_through_its_old_instance() {
+        let mut core = core_with(&[1]);
+        let (old, new) = (Instance(1), Instance(2));
+        core.add_device("x".into(), old).unwrap();
+        core.remove_device("x", old);
+        core.add_device("x".into(), new).unwrap();
+        // An add, a connection and a remove of the old device do nothing to the new one.
+        let entity = Switch::entity("x1", "X1");
+        let error = core
+            .add_entity(
+                entity.def,
+                entity.attributes,
+                T,
+                Some(("x".into(), old)),
+                false,
+            )
+            .unwrap_err();
+        assert!(matches!(error, Error::UnknownDevice(_)));
+        let entity = Switch::entity("x1", "X1").with_attributes(SwitchState::On);
+        core.add_entity(
+            entity.def,
+            entity.attributes,
+            old,
+            Some(("x".into(), new)),
+            false,
+        )
+        .unwrap();
+        let connection = core.handle(Input::SetConnection {
+            device: "x".into(),
+            instance: old,
+            connection: Unreachable,
+        });
+        assert!(connection.is_empty());
+        let (entities, effects) = core.remove_device("x", old);
+        assert!(entities.is_empty() && effects.is_empty());
+        assert!(core.has_device("x", new));
+
+        // The entity `x1` is the instance `old`: another instance changes nothing.
+        subscribe(&mut core, 1, &["x1"]);
+        let attributes = json!({ "state": "OFF" }).as_object().unwrap().clone();
+        let update = Input::UpdateEntity {
+            id: "x1".into(),
+            instance: new,
+            attributes,
+        };
+        assert!(core.handle(update).is_empty());
+        let redefined = core.redefine_entity(Switch::entity("x1", "New").def, new);
+        assert!(matches!(redefined, Err(Error::UnknownEntity(_))));
+        let removed = core.handle(Input::RemoveEntity {
+            id: "x1".into(),
+            instance: new,
+        });
+        assert!(removed.is_empty());
+        assert!(core.has_entity("x1", old));
     }
 
     // ---- setup ---------------------------------------------------------------------------
@@ -3753,7 +3908,7 @@ mod tests {
     fn core_with_voice() -> Core {
         let mut core = core_with(&[1, 2]);
         let entity = VoiceAssistant::entity("va", "Assistant");
-        core.add_entity(entity.def, entity.attributes, None, true)
+        core.add_entity(entity.def, entity.attributes, T, None, true)
             .unwrap();
         core
     }

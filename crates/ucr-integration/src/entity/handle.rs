@@ -10,7 +10,7 @@ use tokio::sync::{mpsc, oneshot};
 use super::worker::{Lane, Registered};
 use super::{CommandError, Entity, EntityKind};
 use crate::Error;
-use crate::engine::core::Input;
+use crate::engine::core::{Input, Instance};
 use crate::engine::{Command, Executor};
 use crate::media::{self, ErasedBrowser, MediaBrowser};
 use crate::voice::{self, VoiceHandler};
@@ -32,7 +32,7 @@ impl<K: EntityKind, H: CommandHandler<K>> CommandHandler<K> for Shared<H> {
 pub(crate) async fn add_media_player<H>(
     commands: &mpsc::Sender<Command>,
     lane: &Lane,
-    device: Option<String>,
+    device: Option<(String, Instance)>,
     entity: Entity<super::MediaPlayer>,
     handler: H,
 ) -> Result<EntityHandle<super::MediaPlayer>, Error>
@@ -55,7 +55,7 @@ where
 /// Adds a voice assistant entity to the driver, with its voice handler.
 pub(crate) async fn add_voice_assistant(
     commands: &mpsc::Sender<Command>,
-    device: Option<String>,
+    device: Option<(String, Instance)>,
     entity: Entity<super::VoiceAssistant>,
     handler: impl VoiceHandler,
 ) -> Result<EntityHandle<super::VoiceAssistant>, Error> {
@@ -67,6 +67,7 @@ pub(crate) async fn add_voice_assistant(
     let add = Command::AddEntity {
         def: entity.def,
         attributes: entity.attributes,
+        instance: handle.instance,
         device,
         executor: Executor::Voice(voice::erase(handler)),
         browser: None,
@@ -81,7 +82,7 @@ pub(crate) async fn add_voice_assistant(
 pub(crate) async fn add<K: EntityKind>(
     commands: &mpsc::Sender<Command>,
     lane: &Lane,
-    device: Option<String>,
+    device: Option<(String, Instance)>,
     entity: Entity<K>,
     handler: impl CommandHandler<K>,
 ) -> Result<EntityHandle<K>, Error> {
@@ -91,7 +92,7 @@ pub(crate) async fn add<K: EntityKind>(
 async fn add_with<K: EntityKind>(
     commands: &mpsc::Sender<Command>,
     lane: &Lane,
-    device: Option<String>,
+    device: Option<(String, Instance)>,
     entity: Entity<K>,
     handler: impl CommandHandler<K>,
     browser: Option<ErasedBrowser>,
@@ -111,6 +112,7 @@ async fn add_with<K: EntityKind>(
     let add = Command::AddEntity {
         def: entity.def,
         attributes: entity.attributes,
+        instance: handle.instance,
         device,
         executor: Executor::Lane {
             jobs: lane.jobs(),
@@ -211,6 +213,8 @@ where
 /// the entity.
 pub struct EntityHandle<K: EntityKind> {
     id: Arc<str>,
+    /// Which entity of this id the handle belongs to.
+    instance: Instance,
     commands: mpsc::Sender<Command>,
     kind: PhantomData<fn() -> K>,
 }
@@ -219,6 +223,7 @@ impl<K: EntityKind> EntityHandle<K> {
     pub(crate) fn new(id: &str, commands: mpsc::Sender<Command>) -> Self {
         Self {
             id: id.into(),
+            instance: Instance::next(),
             commands,
             kind: PhantomData,
         }
@@ -235,7 +240,8 @@ impl<K: EntityKind> EntityHandle<K> {
     /// library keeps the attributes and sends what changed to the Remotes that use the entity.
     /// Reporting a value the entity already has sends nothing.
     ///
-    /// An update of an entity that was removed is ignored.
+    /// An update of an entity that was removed is ignored, also when an entity with the same
+    /// id was added since: a handle belongs to the one entity it was returned for.
     ///
     /// # Errors
     ///
@@ -246,8 +252,13 @@ impl<K: EntityKind> EntityHandle<K> {
             return Ok(());
         }
         let id = self.id.to_string();
+        let instance = self.instance;
         self.commands
-            .send(Command::Input(Input::UpdateEntity { id, attributes }))
+            .send(Command::Input(Input::UpdateEntity {
+                id,
+                instance,
+                attributes,
+            }))
             .await
             .map_err(|_| Error::Stopped)
     }
@@ -261,7 +272,8 @@ impl<K: EntityKind> EntityHandle<K> {
     /// # Errors
     ///
     /// [`Error::InvalidEntity`] if `entity` has another id or a definition that cannot be
-    /// used, [`Error::UnknownEntity`] if the entity was removed, [`Error::Stopped`] if the
+    /// used, [`Error::UnknownEntity`] if the entity was removed (also when an entity with the
+    /// same id was added since), [`Error::Stopped`] if the
     /// driver is not running anymore.
     pub async fn redefine(&self, entity: Entity<K>) -> Result<(), Error> {
         if entity.id() != &*self.id {
@@ -274,12 +286,20 @@ impl<K: EntityKind> EntityHandle<K> {
         K::validate(&entity.def.features, &entity.def.options).map_err(Error::InvalidEntity)?;
         let (reply, result) = oneshot::channel();
         let def = entity.def;
-        self.request(Command::RedefineEntity { def, reply }, result)
-            .await
+        let instance = self.instance;
+        self.request(
+            Command::RedefineEntity {
+                def,
+                instance,
+                reply,
+            },
+            result,
+        )
+        .await
     }
 
     /// Removes the entity from the driver. Removing an entity that was removed already does
-    /// nothing.
+    /// nothing, also when an entity with the same id was added since.
     ///
     /// Remotes that support it are told. An entity the user configured stays configured in the
     /// Remote and is shown as unavailable. A command that is running finishes; commands that
@@ -291,8 +311,16 @@ impl<K: EntityKind> EntityHandle<K> {
     pub async fn remove(&self) -> Result<(), Error> {
         let (reply, result) = oneshot::channel();
         let id = self.id.to_string();
-        self.request(Command::RemoveEntity { id, reply }, result)
-            .await
+        let instance = self.instance;
+        self.request(
+            Command::RemoveEntity {
+                id,
+                instance,
+                reply,
+            },
+            result,
+        )
+        .await
     }
 
     /// Sends a command to the engine and waits for its answer.
@@ -313,6 +341,7 @@ impl<K: EntityKind> Clone for EntityHandle<K> {
     fn clone(&self) -> Self {
         Self {
             id: self.id.clone(),
+            instance: self.instance,
             commands: self.commands.clone(),
             kind: PhantomData,
         }
