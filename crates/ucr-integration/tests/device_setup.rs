@@ -138,6 +138,13 @@ impl Drop for Setup {
 }
 
 async fn setup_with(stored: &[Tv]) -> Setup {
+    setup_with_flow(stored, |flow| flow).await
+}
+
+async fn setup_with_flow(
+    stored: &[Tv],
+    configure: impl FnOnce(DeviceSetupFlow<TvSetup>) -> DeviceSetupFlow<TvSetup>,
+) -> Setup {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let name = format!(
         "ucr-integration-setup-{}-{}",
@@ -159,7 +166,7 @@ async fn setup_with(stored: &[Tv]) -> Setup {
     // The driver words one text of the pages for its devices.
     let own = r#"{ "setup": { "devices": { "address": { "note": "Leave empty to search for TVs." } } } }"#;
     let own = Catalog::builder().language("en_US", own).build().unwrap();
-    let flow = DeviceSetupFlow::new(tvs.clone(), devices.clone()).with_texts(&own);
+    let flow = configure(DeviceSetupFlow::new(tvs.clone(), devices.clone()).with_texts(&own));
     let driver = Driver::start_with(|builder| builder.setup(flow)).await;
     Setup {
         driver,
@@ -300,7 +307,10 @@ async fn a_reconfiguration_adds_a_device_that_is_not_configured() {
     assert_eq!(title, "Configuration mode");
     assert_eq!(
         fields,
-        json!({ "choice": ["1"], "action": ["configure", "add", "remove", "reset"] })
+        json!({
+            "choice": ["1"],
+            "action": ["configure", "add", "remove", "reset", "backup_restore"]
+        })
     );
     answer(&mut remote, json!({ "choice": "1", "action": "add" })).await;
     assert_eq!(page(&mut remote).await.0, "Setup mode");
@@ -382,8 +392,156 @@ async fn a_reconfiguration_changes_removes_and_resets() {
     start(&mut remote, true).await;
     assert_eq!(
         page(&mut remote).await.1,
-        json!({ "choice": [""], "action": ["add"] })
+        json!({ "choice": [""], "action": ["add", "backup_restore"] })
     );
+}
+
+/// The page of the backup: the text of its field `config`, and the English error it shows.
+async fn backup_page(remote: &mut RemoteSimulator) -> (String, Value) {
+    let event = setup_event(remote).await;
+    assert_eq!(event["state"], "WAIT_USER_ACTION", "{event}");
+    let input = &event["require_user_action"]["input"];
+    assert_eq!(input["title"]["en"], "Backup and restore");
+    let settings = input["settings"].as_array().unwrap();
+    let ids: Vec<&Value> = settings.iter().map(|field| &field["id"]).collect();
+    assert_eq!(ids, [&json!("info"), &json!("config")]);
+    let text = settings[1]["field"]["textarea"]["value"].as_str().unwrap();
+    (text.to_owned(), event["error_message"]["en"].clone())
+}
+
+async fn open_backup(remote: &mut RemoteSimulator) -> String {
+    start(remote, true).await;
+    assert_eq!(page(remote).await.0, "Configuration mode");
+    answer(remote, json!({ "choice": "", "action": "backup_restore" })).await;
+    let (text, error) = backup_page(remote).await;
+    assert_eq!(error, Value::Null);
+    text
+}
+
+#[tokio::test]
+async fn the_devices_are_backed_up_and_restored() {
+    let mut setup = setup_with(&[tv("1"), tv("2")]).await;
+    let mut remote = setup.remote().await;
+
+    // The backup: the devices as the store keeps them. Sent back as it is, or with other
+    // white space, it changes nothing.
+    let text = open_backup(&mut remote).await;
+    let backup: Vec<Tv> = serde_json::from_str(&text).unwrap();
+    assert_eq!(backup, [tv("1"), tv("2")]);
+    answer(&mut remote, json!({ "config": text })).await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+    open_backup(&mut remote).await;
+    answer(
+        &mut remote,
+        json!({ "config": serde_json::to_string(&backup).unwrap() }),
+    )
+    .await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+    setup.no_change().await;
+
+    // A restore replaces all devices. A backup of an older version, without `volume_step`,
+    // is read as the store reads its file.
+    open_backup(&mut remote).await;
+    let restored = r#"[{ "id": "3", "name": "TV 3", "address": "10.0.0.3" }, "#.to_owned()
+        + &serde_json::to_string(&tv("2")).unwrap()
+        + "]";
+    answer(&mut remote, json!({ "config": restored })).await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+    let three = Tv {
+        volume_step: 0,
+        ..tv("3")
+    };
+    assert_eq!(setup.change().await, DeviceChange::Removed(tv("1")));
+    assert_eq!(setup.change().await, DeviceChange::Added(three.clone()));
+    setup.no_change().await;
+    assert_eq!(setup.devices.all(), [three, tv("2")]);
+}
+
+#[tokio::test]
+async fn a_text_that_is_not_a_backup_changes_nothing() {
+    let mut setup = setup_with(&[tv("1")]).await;
+    let mut remote = setup.remote().await;
+    open_backup(&mut remote).await;
+
+    // Not JSON: the page again, with the text and where it could not be read.
+    let broken = "[{ \"id\": \"1\",\n  \"name\": secret }]";
+    answer(&mut remote, json!({ "config": broken })).await;
+    let (text, error) = backup_page(&mut remote).await;
+    assert_eq!(text, broken);
+    assert_eq!(
+        error,
+        "This is not a backup of the devices of this driver (line 2, column 11)."
+    );
+
+    // JSON, but not a list of TVs; then an id twice.
+    answer(&mut remote, json!({ "config": r#"{ "devices": [] }"# })).await;
+    assert!(
+        backup_page(&mut remote)
+            .await
+            .1
+            .as_str()
+            .unwrap()
+            .starts_with("This is not")
+    );
+    let twice = serde_json::to_string(&[tv("2"), tv("2")]).unwrap();
+    answer(&mut remote, json!({ "config": twice })).await;
+    let (text, error) = backup_page(&mut remote).await;
+    assert_eq!(text, twice);
+    assert_eq!(error, "A device is in the backup more than once.");
+    setup.no_change().await;
+
+    // An empty list is a backup: it removes all devices.
+    answer(&mut remote, json!({ "config": "[]" })).await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+    assert_eq!(setup.change().await, DeviceChange::Removed(tv("1")));
+}
+
+#[cfg(feature = "logging")]
+#[tokio::test]
+async fn the_expert_settings_override_the_log_level_and_set_it_back() {
+    use ucr_integration::logging::{self, Level};
+
+    // The override is kept in the configuration directory; what is there before stays.
+    let file = ucr_integration::config::config_dir().join("log_level.json");
+    let before = std::fs::read(&file).ok();
+    let _ = std::fs::remove_file(&file);
+    let log = logging::init_with_level(Level::Info);
+    let setup = setup_with_flow(&[tv("1")], |flow| flow.with_log_level(log.clone())).await;
+    let mut remote = setup.remote().await;
+
+    // The expert page: the default is selected.
+    let mut expert = async |level: &str| {
+        start(&mut remote, true).await;
+        let (_, fields) = page(&mut remote).await;
+        assert_eq!(fields["expert"], Value::Null);
+        // Ticked, the expert settings come instead of the action.
+        let menu = json!({ "choice": "1", "action": "remove", "expert": "true" });
+        answer(&mut remote, menu).await;
+        let event = setup_event(&mut remote).await;
+        let field = event["require_user_action"]["input"]["settings"][1].clone();
+        answer(&mut remote, json!({ "log_level": level })).await;
+        assert_eq!(result(&mut remote).await.to_string(), OK);
+        field
+    };
+    let field = expert("debug").await;
+    assert_eq!(field["id"], "log_level");
+    let dropdown = &field["field"]["dropdown"];
+    assert_eq!(dropdown["value"], "default");
+    assert_eq!(dropdown["items"][0]["label"]["en"], "Default (info)");
+    assert_eq!(log.level(), Level::Debug);
+    let kept = std::fs::read_to_string(&file);
+
+    // Back to the default.
+    let field = expert("default").await;
+    assert_eq!(field["field"]["dropdown"]["value"], "debug");
+    assert_eq!(log.level(), Level::Info);
+    let gone = !file.exists();
+    if let Some(before) = before {
+        std::fs::write(&file, before).unwrap();
+    }
+    assert_eq!(kept.unwrap(), "\"debug\"");
+    assert!(gone);
+    assert_eq!(setup.devices.all(), [tv("1")]);
 }
 
 #[tokio::test]

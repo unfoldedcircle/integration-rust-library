@@ -14,6 +14,12 @@ _Changes in the next release_
 - A cargo-generate template for a new driver (`template/`), with `package.sh`, which builds the static aarch64 binary
   with cross and packs the archive that installs the driver on the Remote, and a GitHub workflow that attaches it to
   a release.
+- A level the user chooses overrides the default log level (from the code, `UC_LOG_LEVEL` or info) until it is set
+  back, also after a restart: `LogHandle::override_level`, `override_field` and `logging::parse_override`.
+  `DeviceSetupFlow::with_log_level` offers it as an expert setting: a checkbox `expert` in the menu of a later setup.
+- The menu of `DeviceSetupFlow` offers `backup_restore`: the configured devices as JSON text to copy, and a backup
+  pasted back replaces them. A text that is not a backup is refused and changes nothing. `DeviceStore::replace` sets
+  all devices at once.
 - A guide for porting a driver from the Python or Node.js library (`docs/porting.md`), and the example `long_command`
   for a command that takes longer than its deadline. The handler traits say how a panic is handled, `DeviceHandle`
   that `Connecting` is optional, and the simulator how to test a timeout with Tokio's paused clock.
