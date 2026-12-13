@@ -66,8 +66,16 @@
 //!
 //! The first attempt is made at once, as is the one after a connection that was up for a
 //! while. Each further attempt waits: half a second, then twice as long as before, up to 30
-//! seconds. When a Remote starts to use the device (it wakes up, for example), or with
-//! [`SupervisorHandle::retry`], the next attempt is made at once and the delays start over.
+//! seconds ([`Supervisor::backoff`]). The delay counts from the start of the attempt that
+//! failed, so a connect that took long is not followed by the full delay as well; from the
+//! end of a connection that was up. Between the end of an attempt and the start of the next
+//! one there are always at least 50 milliseconds.
+//!
+//! When a Remote starts to use the device (it wakes up, or asks to connect, for example), or
+//! with [`SupervisorHandle::retry`], the next attempt is made at once and the delays start
+//! over. An attempt that runs is not interrupted: if a Remote woke the device meanwhile and
+//! the attempt fails, the next one follows at once. A connect function that waits long for a
+//! device can also wait on [`Link::woken`] and start over itself.
 //!
 //! After [`ConnectError::Unauthorized`] the supervisor does not try again by itself, only at
 //! such a wake or `retry`.
@@ -89,6 +97,9 @@ use crate::device::Use;
 use crate::{DeviceConnection, DeviceHandle, Wanted};
 
 const INITIAL_DELAY: Duration = Duration::from_millis(500);
+/// The least time between the end of an attempt and the start of the next one, and the
+/// shortest delay [`Supervisor::backoff`] takes.
+const MIN_GAP: Duration = Duration::from_millis(50);
 const MAX_DELAY: Duration = Duration::from_secs(30);
 /// How long a connection is up before the delays start over.
 const STABLE_AFTER: Duration = Duration::from_secs(30);
@@ -134,10 +145,11 @@ impl Supervisor {
     }
 
     /// The delay before the second attempt, and the longest delay between attempts. The
-    /// default is half a second and 30 seconds.
+    /// default is half a second and 30 seconds. A delay counts from the start of the attempt
+    /// that failed. Delays below 50 milliseconds are taken as 50 milliseconds.
     pub fn backoff(mut self, initial: Duration, max: Duration) -> Self {
-        self.initial_delay = initial;
-        self.max_delay = max.max(initial);
+        self.initial_delay = initial.max(MIN_GAP);
+        self.max_delay = max.max(self.initial_delay);
         self
     }
 
@@ -198,8 +210,11 @@ impl Supervisor {
             if wanted.wait_for(true).await.is_err() {
                 break;
             }
-            // The wakes so far led to this attempt.
-            wanted.catch_up();
+            // The wakes so far led to this attempt. One that came while the supervisor waited
+            // for a Remote, after the delay was over, starts the delays over too.
+            if wanted.catch_up() {
+                failed = 0;
+            }
             let connecting = DeviceConnection::Connecting;
             if self.device.set_connection(connecting).await.is_err() {
                 break;
@@ -207,6 +222,7 @@ impl Supervisor {
             let link = Link::new(self.device.clone(), wanted.clone());
             let released = link.released.clone();
             let up = link.up.clone();
+            let started = Instant::now();
             let mut attempt = Attempt(tokio::spawn(connect(link)));
             let result = tokio::select! {
                 result = &mut attempt.0 => Some(result),
@@ -255,6 +271,10 @@ impl Supervisor {
                     false
                 }
             };
+            // The delay counts from the start of an attempt that never connected: a connect
+            // that took long has waited already. After a connection, from its end.
+            let ended = Instant::now();
+            let since = if up.get().is_some() { ended } else { started };
             let stable = up.get().is_some_and(|up| up.elapsed() >= self.stable_after);
             failed = if stable { 0 } else { failed + 1 };
             let delay = match (unauthorized, failed) {
@@ -270,7 +290,7 @@ impl Supervisor {
             }
             let wait = async {
                 match delay {
-                    Some(delay) => tokio::time::sleep(delay).await,
+                    Some(delay) => tokio::time::sleep_until(since + delay).await,
                     None => std::future::pending().await,
                 }
             };
@@ -282,6 +302,8 @@ impl Supervisor {
                     Err(_) => break 'supervise,
                 },
             }
+            // Never in a tight loop, also not after a wake or a retry.
+            tokio::time::sleep_until(ended + MIN_GAP).await;
         }
         debug!(device = id, "the supervisor of the device ended");
     }
@@ -375,8 +397,8 @@ impl Link {
         self.released.cancelled().await;
     }
 
-    /// Waits until a Remote starts to use the device: it woke up from standby, connected,
-    /// or subscribed to the first entity of the device. What that Remote shows may be old,
+    /// Waits until a Remote starts to use the device: it woke up from standby, asked to
+    /// connect, or subscribed to the first entity of the device. What that Remote shows may be old,
     /// so it is the moment to read the state of the device again.
     ///
     /// The wake that led to this connection does not count.

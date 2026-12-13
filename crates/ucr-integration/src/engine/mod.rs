@@ -377,17 +377,21 @@ pub(crate) async fn run(
                         link.aborted.cancel();
                     }
                 }
-                Effect::Wanted {
+                Effect::Use {
                     device,
                     wanted: value,
+                    woken,
                 } => {
                     if let Some(sender) = wanted.get(&device) {
-                        sender.send_modify(|device| device.wanted = value);
-                    }
-                }
-                Effect::Woken { device } => {
-                    if let Some(sender) = wanted.get(&device) {
-                        sender.send_modify(|device| device.wakes += 1);
+                        // One change, so that no one sees the value without its wake.
+                        sender.send_modify(|device| {
+                            if let Some(value) = value {
+                                device.wanted = value;
+                            }
+                            if woken {
+                                device.wakes += 1;
+                            }
+                        });
                     }
                 }
                 Effect::Browse {
