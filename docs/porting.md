@@ -58,9 +58,11 @@ entity can still report `Unavailable` as its own state, while its device is conn
 
 **Before:** the driver sent the media position every second, or counted on and filtered what it sent.
 
-**Now:** report the position when it jumps: when playback starts, stops or seeks, and when the track changes. The
-Remote counts on while the state is playing, and so does the library: a Remote that asks later, or wakes up, gets the
-position of that moment. There is no need to read back what was reported.
+**Now:** report the position when it jumps: when playback starts, stops or seeks, and when the track changes. Give
+the time the device measured it with `position_updated_at` if the device reports one. The Remote counts on from that
+time while the state is playing, and so does the library: a Remote that asks later, or wakes up, gets the position of
+that moment. A change of the state alone continues from the position the media reached. There is no need to read back
+what was reported. A track that starts at the same position as the last one needs a new time to count as a report.
 
 ## Long commands: answer, then keep sending
 

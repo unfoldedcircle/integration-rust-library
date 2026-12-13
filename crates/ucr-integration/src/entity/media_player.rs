@@ -371,6 +371,11 @@ impl MediaPlayerUpdate {
     }
 
     /// Sets the state.
+    ///
+    /// A change of the state without a [position](Self::position) continues from the
+    /// position the media reached, as the Remote does: from the counted one when the media
+    /// stops playing, from the kept one when it starts. Report the position with the state
+    /// if it jumped.
     #[must_use]
     pub fn state(self, state: MediaPlayerState) -> Self {
         let state = match state {
@@ -409,16 +414,22 @@ impl MediaPlayerUpdate {
     ///
     /// The library counts on as well: a Remote that asks for the state later, or wakes up
     /// from standby, gets the position of that moment and not the reported one, as long as
-    /// the state is playing. The count starts when the position, its time or the state
-    /// changes, and ends at the duration of the media.
+    /// the state is playing. The count starts at the [time](Self::position_updated_at)
+    /// reported with the position, or when the library received it, and ends at the
+    /// duration of the media, if it has one.
+    ///
+    /// A position that is the same as the last one is not a new report: for new media that
+    /// starts where the last one did, such as at 0, report a new time with it.
     #[must_use]
     pub fn position(self, seconds: u32) -> Self {
         self.set(Attribute::MediaPosition, seconds)
     }
 
-    /// Sets when the position was measured, as a date and time in ISO 8601 format, if the
-    /// device reports it. It is always sent together with the position. With a position that
-    /// the library counted on, the time of that moment is sent instead.
+    /// Sets when the position was measured, as a date and time of RFC 3339 (such as
+    /// `2026-12-11T10:00:00.000Z`), if the device reports it. The Remote counts the position on
+    /// from this time, and so does the library. It is always sent together with the position.
+    /// With a position that the library counted on, the time of that position is sent
+    /// instead.
     #[must_use]
     pub fn position_updated_at(self, timestamp: impl Into<String>) -> Self {
         self.set(Attribute::MediaPositionUpdatedAt, timestamp.into())

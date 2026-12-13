@@ -107,7 +107,9 @@ _Changes in the next release_
 - `Wanted::woken` tells each time a Remote starts to use a device, also while the device is wanted already.
 - The position of a media player that plays is counted on by the library when it sends attributes it kept, in
   `entity_states` and after standby, so a Remote that wakes up shows the right position. `media_position` and
-  `media_position_updated_at` are always sent together.
+  `media_position_updated_at` are always sent together. The count runs from the reported `media_position_updated_at`,
+  or from when the library got the position, by the wall clock, so it also runs while the system is suspended. A
+  change of the state without a position continues from the counted position, as the Remote does.
 - `ucr_integration::i18n`: a `Catalog` gives texts in every language from one JSON document per language
   (`en_US.json`, `de_DE.json`), the form translation services exchange. Values are ICU MessageFormat, with `{name}`
   parameters (`Args`) and plurals by the rules of each language. `Catalog::from_dir` reads a directory, so a language

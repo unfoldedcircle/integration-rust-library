@@ -8,7 +8,6 @@ use std::time::Duration;
 use bytes::Bytes;
 use serde::Deserialize;
 use serde_json::{Map, Value};
-use tokio::time::Instant;
 use tracing::{debug, info, warn};
 use uc_api::intg::ws::{DriverRequest, R2Event, R2Request};
 use uc_api::intg::{
@@ -332,7 +331,7 @@ struct EntityRecord {
     /// Whether the entity is a media player with a media browser.
     browser: bool,
     /// When the position in the media of a media player was right.
-    position_at: Option<Instant>,
+    position_at: Option<position::Mark>,
 }
 
 /// A device of the driver.
@@ -454,7 +453,8 @@ impl Core {
         self
     }
 
-    /// Tells the core the time. It reads no clock itself.
+    /// Tells the core the time of the input it handles next. Other than at its start, it
+    /// reads no clock itself.
     pub(crate) fn set_now(&mut self, now: Now) {
         self.now = now;
     }
@@ -508,7 +508,17 @@ impl Core {
             };
             device.entities.insert(id.clone());
         }
-        let position_at = position::reported(&entity_type, &attributes).then_some(self.now.instant);
+        let mut attributes = attributes;
+        let mut position_at = None;
+        let initial = attributes.clone();
+        position::follow(
+            &entity_type,
+            &initial,
+            &mut attributes,
+            &mut position_at,
+            false,
+            self.now,
+        );
         let record = EntityRecord {
             def,
             attributes,
@@ -607,15 +617,22 @@ impl Core {
                 let Some(record) = self.entities.get_mut(&id) else {
                     return effects;
                 };
+                let entity_type = &record.def.entity_type;
                 let mut changed: Map<String, Value> = attributes
                     .into_iter()
                     .filter(|(name, value)| record.attributes.get(name) != Some(value))
                     .collect();
+                let was_playing =
+                    record.attributes.get(STATE).and_then(Value::as_str) == Some("PLAYING");
                 record.attributes.extend(changed.clone());
-                let entity_type = &record.def.entity_type;
-                if position::reported(entity_type, &changed) {
-                    record.position_at = Some(self.now.instant);
-                }
+                position::follow(
+                    entity_type,
+                    &changed,
+                    &mut record.attributes,
+                    &mut record.position_at,
+                    was_playing,
+                    self.now,
+                );
                 position::keep_pair(entity_type, &mut changed, &record.attributes);
                 keep_sensor_value(entity_type, &mut changed, &record.attributes);
                 self.publish(&id, changed, &mut effects);
@@ -2724,7 +2741,7 @@ mod tests {
         let start = Now::read();
         let at = |seconds: u64| Now {
             instant: start.instant + Duration::from_secs(seconds),
-            ..start
+            wall: start.wall + Duration::from_secs(seconds),
         };
         core.set_now(at(0));
         add(&mut core, MediaPlayer::entity("player", "Player"));

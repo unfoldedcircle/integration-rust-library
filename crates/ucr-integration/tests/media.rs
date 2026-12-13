@@ -301,11 +301,12 @@ async fn a_remote_that_asks_later_gets_the_position_of_that_moment() {
     remote.request("subscribe_events", Some(ids)).await.unwrap();
     common::drain(&mut remote).await;
 
+    // A time that cannot be read: the count starts when the library got the report.
     let playing = MediaPlayerUpdate::new()
         .state(MediaPlayerState::Playing)
         .duration(300)
         .position(100)
-        .position_updated_at("2026-12-11T10:00:00.000Z");
+        .position_updated_at("just now");
     player.update(playing).await.unwrap();
     let change = remote.expect_event("entity_change").await.unwrap();
     assert_eq!(change["msg_data"]["attributes"]["media_position"], 100);
@@ -316,7 +317,7 @@ async fn a_remote_that_asks_later_gets_the_position_of_that_moment() {
     let position = attributes["media_position"].as_u64().unwrap();
     assert!((101..=103).contains(&position), "{attributes}");
     let updated_at = attributes["media_position_updated_at"].as_str().unwrap();
-    assert_ne!(updated_at, "2026-12-11T10:00:00.000Z");
+    assert_ne!(updated_at, "just now");
     assert!(
         updated_at.ends_with('Z') && updated_at.len() == 24,
         "{updated_at}"
@@ -332,4 +333,7 @@ async fn a_remote_that_asks_later_gets_the_position_of_that_moment() {
         change["msg_data"]["attributes"],
         json!({ "media_position": 100, "media_position_updated_at": "2026-12-11T10:00:05.000Z" })
     );
+    // The count runs from the reported time, which is long ago: the end of the media.
+    let response = remote.request("get_entity_states", None).await.unwrap();
+    assert_eq!(response["msg_data"][0]["attributes"]["media_position"], 300);
 }
