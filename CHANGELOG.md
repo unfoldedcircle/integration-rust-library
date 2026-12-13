@@ -211,7 +211,9 @@ _Changes in the next release_
 - A Remote ends its standby also with `connect` or any request, not only with `exit_standby`. A Remote that never sent
   `exit_standby` received no events again on that connection.
 - `subscribe_events` is followed by an `entity_change` with the current attributes of each entity the Remote was not
-  subscribed to before.
+  subscribed to before, once the Remote requested the entity states in the session. Before that, the response to
+  `get_entity_states` brings them: a Remote that subscribes to all entities at the start of a session and then reads
+  them got every state twice, which overloaded it.
 - Entity states and `entity_change` events leave out entity types the Remote did not report as supported.
 - A change of a sensor's unit is sent with its value; the unit alone is not valid for a Remote.
 - The queue of messages to a Remote counts the steps of the library, not single messages. The end of standby with

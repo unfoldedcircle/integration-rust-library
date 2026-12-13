@@ -423,6 +423,9 @@ async fn subscribing_sends_the_current_state() {
     let desk = Switch::entity("switch.desk", "Desk lamp").with_attributes(SwitchState::On);
     add_switch(&driver, desk).await;
     let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+    // Before the Remote read the states, their response brings them.
+    let states = remote.request("get_entity_states", None).await.unwrap();
+    assert_eq!(states["msg_data"], json!([]));
 
     let ids = json!({ "entity_ids": ["switch.desk"] });
     let response = remote
