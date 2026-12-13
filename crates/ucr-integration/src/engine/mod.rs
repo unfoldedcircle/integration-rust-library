@@ -233,7 +233,7 @@ pub(crate) async fn run(
                 None => break,
             },
         };
-        core.set_now(position::Now::read());
+        core.set_now(std::time::SystemTime::now());
         // A failed reply means the caller does not wait for it anymore.
         let effects = match command {
             Command::Open {

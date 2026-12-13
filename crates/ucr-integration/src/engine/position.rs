@@ -1,48 +1,38 @@
 //! The position in the media of a media player.
 //!
-//! A Remote counts the position of a media player that plays on by itself, from the last
-//! `media_position` it received. A position the library kept and sends later is therefore
-//! counted on by the time that passed since the driver reported it.
+//! A Remote shows the position of a media player that plays as `media_position` plus the time
+//! since `media_position_updated_at`. The library keeps both as the driver reported them and
+//! sends them together; it adds only a missing time to a new position.
 //!
 //! This is the one place of the engine that knows attributes of an entity type.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
-use tokio::time::Instant;
 
 const MEDIA_PLAYER: &str = "media_player";
-const STATE: &str = "state";
-const PLAYING: &str = "PLAYING";
 const POSITION: &str = "media_position";
 const UPDATED_AT: &str = "media_position_updated_at";
-const DURATION: &str = "media_duration";
 
-/// The time, as the engine loop reads it for the core.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Now {
-    /// For time spans.
-    pub(crate) instant: Instant,
-    /// For timestamps.
-    pub(crate) wall: SystemTime,
-}
-
-impl Now {
-    pub(crate) fn read() -> Self {
-        Self {
-            instant: Instant::now(),
-            wall: SystemTime::now(),
-        }
+/// Adds the time `now` as `media_position_updated_at` to an update of a media player that
+/// changes the position without a time, so that a Remote does not take the new position
+/// for one of the time it has. `update` is what the driver reports, `kept` the attributes
+/// the entity has so far.
+pub(crate) fn stamp(
+    entity_type: &str,
+    update: &mut Map<String, Value>,
+    kept: &Map<String, Value>,
+    now: SystemTime,
+) {
+    if entity_type != MEDIA_PLAYER || update.contains_key(UPDATED_AT) {
+        return;
     }
-}
-
-/// Whether a change of these attributes of an entity says where its media is now: the
-/// position starts to count from here.
-pub(crate) fn reported(entity_type: &str, changed: &Map<String, Value>) -> bool {
-    entity_type == MEDIA_PLAYER
-        && [STATE, POSITION, UPDATED_AT]
-            .iter()
-            .any(|name| changed.contains_key(*name))
+    let Some(position) = update.get(POSITION).filter(|position| position.is_number()) else {
+        return;
+    };
+    if kept.get(POSITION) != Some(position) {
+        update.insert(UPDATED_AT.to_owned(), timestamp(now).into());
+    }
 }
 
 /// Completes the changed attributes of an entity, so that the position and its time are
@@ -55,47 +45,16 @@ pub(crate) fn keep_pair(
     if entity_type != MEDIA_PLAYER {
         return;
     }
-    let has = |name: &str| changed.contains_key(name);
-    if has(POSITION) == has(UPDATED_AT) {
-        return;
-    }
-    if let (Some(position), Some(updated_at)) =
-        (attributes.get(POSITION), attributes.get(UPDATED_AT))
-    {
-        changed.insert(POSITION.to_owned(), position.clone());
-        changed.insert(UPDATED_AT.to_owned(), updated_at.clone());
-    }
-}
-
-/// Counts the position in attributes that are about to be sent on to now, if the entity
-/// plays. `reported` is when the position was right.
-pub(crate) fn count_on(
-    entity_type: &str,
-    attributes: &mut Map<String, Value>,
-    reported: Option<Instant>,
-    now: Now,
-) {
-    if entity_type != MEDIA_PLAYER || attributes.get(STATE).and_then(Value::as_str) != Some(PLAYING)
-    {
-        return;
-    }
-    let (Some(position), Some(reported)) =
-        (attributes.get(POSITION).and_then(Value::as_u64), reported)
-    else {
-        return;
+    let missing = match (
+        changed.contains_key(POSITION),
+        changed.contains_key(UPDATED_AT),
+    ) {
+        (true, false) => UPDATED_AT,
+        (false, true) => POSITION,
+        _ => return,
     };
-    let elapsed = now.instant.saturating_duration_since(reported).as_secs();
-    if elapsed == 0 {
-        return;
-    }
-    let mut position = position.saturating_add(elapsed);
-    let duration = attributes.get(DURATION).and_then(Value::as_u64);
-    if let Some(duration) = duration.filter(|duration| *duration > 0) {
-        position = position.min(duration);
-    }
-    attributes.insert(POSITION.to_owned(), position.into());
-    if attributes.contains_key(UPDATED_AT) {
-        attributes.insert(UPDATED_AT.to_owned(), timestamp(now.wall).into());
+    if let Some(value) = attributes.get(missing) {
+        changed.insert(missing.to_owned(), value.clone());
     }
 }
 
@@ -139,79 +98,37 @@ mod tests {
         value.as_object().unwrap().clone()
     }
 
-    /// The attributes as they are sent `seconds` after they were reported.
-    fn after(seconds: u64, attributes: Value) -> Value {
-        let reported = Instant::now();
-        let now = Now {
-            instant: reported + Duration::from_secs(seconds),
-            wall: UNIX_EPOCH + Duration::from_millis(1_797_069_600_250),
+    #[test]
+    fn a_new_position_without_its_time_gets_the_time_of_now() {
+        // 2026-12-12T10:00:00.250Z.
+        let now = UNIX_EPOCH + Duration::from_millis(1_797_069_600_250);
+        let kept = map(json!({
+            "media_position": 100, "media_position_updated_at": "2026-12-12T09:00:00.000Z"
+        }));
+        let stamped = |entity_type: &str, update: Value| {
+            let mut update = map(update);
+            stamp(entity_type, &mut update, &kept, now);
+            Value::from(update)
         };
-        let mut attributes = map(attributes);
-        count_on(MEDIA_PLAYER, &mut attributes, Some(reported), now);
-        attributes.into()
-    }
-
-    #[test]
-    fn a_position_is_counted_on_while_the_media_plays() {
         assert_eq!(
-            after(60, json!({ "state": "PLAYING", "media_position": 100 })),
-            json!({ "state": "PLAYING", "media_position": 160 })
+            stamped(MEDIA_PLAYER, json!({ "media_position": 0 })),
+            json!({ "media_position": 0, "media_position_updated_at": "2026-12-12T10:00:00.250Z" })
         );
-        // Up to the duration, if there is one.
-        let playing = |duration: Value| json!({ "state": "PLAYING", "media_position": 100, "media_duration": duration });
-        assert_eq!(after(60, playing(json!(120)))["media_position"], 120);
-        assert_eq!(after(60, playing(json!(0)))["media_position"], 160);
-        assert_eq!(after(60, playing(json!(null)))["media_position"], 160);
-    }
-
-    #[test]
-    fn a_position_that_does_not_run_is_left_alone() {
-        for attributes in [
-            json!({ "state": "PAUSED", "media_position": 100 }),
-            json!({ "state": "UNAVAILABLE", "media_position": 100 }),
-            json!({ "media_position": 100 }),
+        // A position with a time, the same position, no number, no position, another type.
+        for update in [
+            json!({ "media_position": 0, "media_position_updated_at": "2026-12-12T09:59:00.000Z" }),
+            json!({ "media_position": 100, "volume": 20 }),
+            json!({ "media_position": null }),
             json!({ "state": "PLAYING" }),
-            json!({ "state": "PLAYING", "media_position": "100" }),
-            json!({ "state": "PLAYING", "media_position": 12.5 }),
         ] {
-            assert_eq!(after(60, attributes.clone()), attributes);
+            assert_eq!(stamped(MEDIA_PLAYER, update.clone()), update);
         }
-        // Less than a second, another entity type, or a time that is not known.
-        let playing = json!({ "state": "PLAYING", "media_position": 100 });
-        assert_eq!(after(0, playing.clone()), playing);
-        let now = Now::read();
-        let later = Now {
-            instant: now.instant + Duration::from_secs(60),
-            ..now
-        };
-        let mut attributes = map(playing.clone());
-        count_on("light", &mut attributes, Some(now.instant), later);
-        count_on(MEDIA_PLAYER, &mut attributes, None, later);
-        // A report that is ahead of the time.
-        count_on(MEDIA_PLAYER, &mut attributes, Some(later.instant), now);
-        assert_eq!(Value::from(attributes), playing);
-    }
-
-    #[test]
-    fn a_position_that_is_counted_on_has_the_time_of_the_send() {
-        let sent = after(
-            60,
-            json!({
-                "state": "PLAYING", "media_position": 100,
-                "media_position_updated_at": "2026-12-11T09:59:00.000Z"
-            }),
-        );
-        assert_eq!(sent["media_position"], 160);
-        assert_eq!(
-            sent["media_position_updated_at"],
-            "2026-12-12T10:00:00.250Z"
-        );
-        // A position that is not counted on keeps its time.
-        let paused = json!({
-            "state": "PAUSED", "media_position": 100,
-            "media_position_updated_at": "2026-12-11T09:59:00.000Z"
-        });
-        assert_eq!(after(60, paused.clone()), paused);
+        let other = json!({ "media_position": 0 });
+        assert_eq!(stamped("light", other.clone()), other);
+        // The first position of an entity.
+        let mut first = map(json!({ "media_position": 0 }));
+        stamp(MEDIA_PLAYER, &mut first, &Map::new(), now);
+        assert!(first.contains_key(UPDATED_AT));
     }
 
     #[test]
@@ -246,16 +163,6 @@ mod tests {
         assert_eq!(Value::from(changed.clone()), json!({ "media_position": 5 }));
         keep_pair("light", &mut changed, &all);
         assert_eq!(Value::from(changed), json!({ "media_position": 5 }));
-    }
-
-    #[test]
-    fn a_change_of_the_state_or_the_position_is_a_report() {
-        let changed = |value: Value| reported(MEDIA_PLAYER, &map(value));
-        assert!(changed(json!({ "state": "PLAYING" })));
-        assert!(changed(json!({ "media_position": 1 })));
-        assert!(changed(json!({ "media_position_updated_at": "now" })));
-        assert!(!changed(json!({ "volume": 1 })));
-        assert!(!reported("light", &map(json!({ "state": "ON" }))));
     }
 
     #[test]

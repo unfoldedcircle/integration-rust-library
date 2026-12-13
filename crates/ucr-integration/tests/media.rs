@@ -291,12 +291,13 @@ async fn browsing_holds_up_nothing_and_is_bounded() {
 }
 
 #[tokio::test]
-async fn a_remote_that_asks_later_gets_the_position_of_that_moment() {
+async fn the_position_is_sent_as_reported_with_its_time() {
     let driver = Driver::start().await;
     let entity = MediaPlayer::entity("mp.living", "Living room");
     let handler = Player::default();
     let player = driver.handle.add_entity(entity, handler).await.unwrap();
     let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+    remote.request("get_entity_states", None).await.unwrap();
     let ids = json!({ "entity_ids": ["mp.living"] });
     remote.request("subscribe_events", Some(ids)).await.unwrap();
     common::drain(&mut remote).await;
@@ -307,29 +308,40 @@ async fn a_remote_that_asks_later_gets_the_position_of_that_moment() {
         .position(100)
         .position_updated_at("2026-12-11T10:00:00.000Z");
     player.update(playing).await.unwrap();
-    let change = remote.expect_event("entity_change").await.unwrap();
-    assert_eq!(change["msg_data"]["attributes"]["media_position"], 100);
+    remote.expect_event("entity_change").await.unwrap();
 
+    // A Remote that asks later gets what the driver reported.
     tokio::time::sleep(Duration::from_millis(1100)).await;
     let response = remote.request("get_entity_states", None).await.unwrap();
     let attributes = &response["msg_data"][0]["attributes"];
-    let position = attributes["media_position"].as_u64().unwrap();
-    assert!((101..=103).contains(&position), "{attributes}");
+    assert_eq!(attributes["media_position"], 100);
+    assert_eq!(
+        attributes["media_position_updated_at"],
+        "2026-12-11T10:00:00.000Z"
+    );
+
+    // A new position without a time gets the time the library received it.
+    player
+        .update(MediaPlayerUpdate::new().position(0))
+        .await
+        .unwrap();
+    let change = remote.expect_event("entity_change").await.unwrap();
+    let attributes = &change["msg_data"]["attributes"];
+    assert_eq!(attributes["media_position"], 0);
     let updated_at = attributes["media_position_updated_at"].as_str().unwrap();
-    assert_ne!(updated_at, "2026-12-11T10:00:00.000Z");
     assert!(
-        updated_at.ends_with('Z') && updated_at.len() == 24,
+        updated_at.starts_with("20") && updated_at.ends_with('Z') && updated_at.len() == 24,
         "{updated_at}"
     );
 
     // A new time alone is sent with its position.
     let later = MediaPlayerUpdate::new()
-        .position(100)
+        .position(0)
         .position_updated_at("2026-12-11T10:00:05.000Z");
     player.update(later).await.unwrap();
     let change = remote.expect_event("entity_change").await.unwrap();
     assert_eq!(
         change["msg_data"]["attributes"],
-        json!({ "media_position": 100, "media_position_updated_at": "2026-12-11T10:00:05.000Z" })
+        json!({ "media_position": 0, "media_position_updated_at": "2026-12-11T10:00:05.000Z" })
     );
 }
