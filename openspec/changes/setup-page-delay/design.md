@@ -37,6 +37,17 @@ the end of the setup; in the flow, the order stays as the flow wrote it. Measuri
 answer, not from the page, means a flow that works longer than 100 ms after an answer sends
 its page at once.
 
+### The result waits too, and every answer starts the wait
+
+Added after the review of the first pull request. The result of the setup (state `OK` or
+`ERROR`) follows the last answer as a page would; the web configurator of an older Remote
+may miss it in the same way, so the task that reports the result waits as well. The time of
+the last answer is shared between the context and that task (`Pace`).
+
+An answer to a page the flow gave up is dropped, but the user did answer, and the Remote
+moved on: it starts the wait like any answer. For an answer that was waiting in the queue,
+the time is when the flow found it, which can only make the wait longer.
+
 ### Version comparison
 
 `release_at_least(version, [major, minor, patch])` takes the part before the first `-` or `+`,

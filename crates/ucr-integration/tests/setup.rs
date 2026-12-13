@@ -188,6 +188,7 @@ async fn an_older_remote_gets_the_next_page_after_a_pause() {
         .connect()
         .await
         .unwrap();
+    // Let the driver learn the versions; without them, it waits as for an older Remote.
     for _ in 0..3 {
         remote.request("get_driver_version", None).await.unwrap();
     }
@@ -205,6 +206,7 @@ async fn an_older_remote_gets_the_next_page_after_a_pause() {
 async fn an_error_of_the_flow_ends_the_setup() {
     let (driver, _) = driver().await;
     let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+    // Let the driver learn the version of the Remote.
     for _ in 0..3 {
         remote.request("get_driver_version", None).await.unwrap();
     }

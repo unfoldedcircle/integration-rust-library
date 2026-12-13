@@ -433,7 +433,8 @@ impl IntegrationBuilder {
     /// work from now on, so entities can be added before the first Remote connects.
     ///
     /// What was not set in code is taken from the environment, which is how the Remote
-    /// configures a driver it runs:
+    /// configures a driver it runs. `UC_SETUP_TIMEOUT` is the exception: it overrides the
+    /// value of the code.
     ///
     /// | Variable | Setting |
     /// |---|---|
@@ -442,7 +443,7 @@ impl IntegrationBuilder {
     /// | `UC_API_MSG_TRACING` | message tracing: `in`, `out` or `all` |
     /// | `UC_DISABLE_MDNS_PUBLISH` | `true`: no mDNS advertisement |
     /// | `UC_MDNS_LOCAL_HOSTNAME` | the host name of the mDNS advertisement |
-    /// | `UC_SETUP_TIMEOUT` | how long a setup may take, in seconds; `0` for no limit |
+    /// | `UC_SETUP_TIMEOUT` | how long a setup may take, in seconds; `0` for no limit; overrides [`setup_timeout`](IntegrationBuilder::setup_timeout) |
     ///
     /// # Errors
     ///
