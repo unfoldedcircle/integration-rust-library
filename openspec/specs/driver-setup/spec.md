@@ -122,12 +122,17 @@ valid, with the id of the field, and that the setup flow failed unexpectedly.
 - **THEN** the error of the setup has a German message
 
 ### Requirement: A flow can wait for the abort of its setup
-A setup flow SHALL be able to wait for the moment its setup is aborted, while it waits for
-something that is not an answer of the user.
+A setup flow SHALL be able to wait for the moment its setup is aborted, and to check whether
+it is aborted, while it waits for something that is not an answer of the user, also while
+its context is lent to another call.
 
 #### Scenario: The user aborts during a search
 - **WHEN** a flow searches the network and the user aborts the setup
 - **THEN** the flow learns it at once and not at its next question
+
+#### Scenario: The user aborts while the context is lent
+- **WHEN** a flow lends its context to a pairing call and the user aborts the setup
+- **THEN** the flow learns it at once through the abort signal it took before
 
 ### Requirement: A setup ends after a timeout
 The driver SHALL end a setup that has not ended within the setup timeout, 300 seconds unless
@@ -163,8 +168,37 @@ confirmation page over 32768 characters is left out.
 ### Requirement: A question the flow gave up does not answer the next one
 When a flow gives up a question, for example with a timeout, and asks the next one, it SHALL
 receive the answer to the next question. A late answer to the question it gave up SHALL be
-dropped.
+dropped if it reaches the driver before the next page is sent; after that, an answer of the
+other kind of page SHALL be refused, and one of the same kind SHALL count for the next page,
+because the answer does not name its page.
 
 #### Scenario: A confirmation with a timeout
 - **WHEN** a flow gives up a confirmation after a timeout and asks for a name, and the Remote then answers the confirmation and the name
 - **THEN** the flow receives the name
+
+#### Scenario: Two forms
+- **WHEN** a flow gives up a form and asks with another form, and the answer to the first form reaches the driver after the second form was sent
+- **THEN** the flow receives that answer as the answer to the second form
+
+### Requirement: An older Remote gets the next page after a pause
+For a Remote that reports neither core 0.88.2 or newer nor firmware 2.15.0 or newer, the
+library SHALL send a setup page, and the result of the setup, no sooner than 100 ms after the
+user's last answer, also an answer to a page the flow gave up, or after the start of the
+setup. A suffix of a version such as `-bt` SHALL be ignored, and a Remote that reports no
+version SHALL count as older. A newer Remote SHALL get the page at once.
+
+#### Scenario: An older Remote
+- **WHEN** a Remote with core `0.88.1-bt` and firmware `2.14.3` answers a page and the flow asks the next question at once
+- **THEN** the next page is sent 100 ms after the answer
+
+#### Scenario: The result
+- **WHEN** a Remote with core `0.88.1-bt` and firmware `2.14.3` answers the last page and the flow returns at once
+- **THEN** the result of the setup is sent 100 ms after the answer
+
+#### Scenario: An answer to a page given up
+- **WHEN** an older Remote answers a page the flow gave up, and the flow asks the next question at once
+- **THEN** the next page is sent 100 ms after the flow found that answer
+
+#### Scenario: A newer core
+- **WHEN** a Remote with core `0.88.2-bt` answers a page and the flow asks the next question at once
+- **THEN** the next page is sent at once
