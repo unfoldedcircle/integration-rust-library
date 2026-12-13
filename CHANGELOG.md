@@ -11,6 +11,9 @@ _Changes in the next release_
 
 ### Added
 
+- `SetupContext::abort_signal()` returns an `AbortSignal`, which waits for or checks the abort of the setup while the
+  context is lent to another call, such as a pairing; `SetupContext::is_aborted()`. The docs of `SetupContext` say
+  how its questions are cancel safe, and when a late answer can still count for the next page.
 - A cargo-generate template for a new driver (`template/`), with `package.sh`, which builds the static aarch64 binary
   with cross and packs the archive that installs the driver on the Remote, and a GitHub workflow that attaches it to
   a release.
