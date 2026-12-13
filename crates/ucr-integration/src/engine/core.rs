@@ -272,6 +272,9 @@ struct Session {
     missed_definitions: BTreeMap<String, String>,
     /// The devices the Remote uses, as of the last look.
     using: BTreeSet<String>,
+    /// Whether the Remote requested the entity states in this session. Until then a new
+    /// subscription sends no states: the response will carry them.
+    read_states: bool,
 }
 
 impl Session {
@@ -288,6 +291,7 @@ impl Session {
             missed_changes: BTreeSet::new(),
             missed_definitions: BTreeMap::new(),
             using: BTreeSet::new(),
+            read_states: false,
         }
     }
 
@@ -1381,17 +1385,28 @@ impl Core {
             }
             Ok(R2Request::SubscribeEvents) => match wire::data::<wire::EntityIds>(data) {
                 Some(request) => {
-                    let unsubscribed = self.entities.values();
-                    let unsubscribed: Vec<_> = unsubscribed
-                        .filter(|r| !session.subscriptions.contains(&r.def.entity_id))
-                        .collect();
+                    // The Remote has no state yet for what it subscribes to now. Before it
+                    // read the entity states, the response brings them: sending them here as
+                    // well doubles the messages at the start of a session.
+                    let new: Vec<_> = if !session.read_states {
+                        Vec::new()
+                    } else if request.entity_ids.is_empty() {
+                        let entities = self.entities.values();
+                        entities
+                            .filter(|r| !session.subscriptions.contains(&r.def.entity_id))
+                            .collect()
+                    } else {
+                        let ids = request.entity_ids.iter();
+                        let ids = ids.filter(|id| !session.subscriptions.contains(id));
+                        let mut new: Vec<_> = ids.filter_map(|id| self.entities.get(id)).collect();
+                        new.sort_unstable_by(|a, b| a.def.entity_id.cmp(&b.def.entity_id));
+                        new.dedup_by(|a, b| a.def.entity_id == b.def.entity_id);
+                        new
+                    };
                     session.subscriptions.subscribe(request.entity_ids);
                     send(outgoing::ok(id));
-                    // The Remote has no state yet for what it subscribed to now.
-                    for record in unsubscribed {
-                        if !session.subscriptions.contains(&record.def.entity_id)
-                            || !session.supports(&record.def.entity_type)
-                        {
+                    for record in new {
+                        if !session.supports(&record.def.entity_type) {
                             continue;
                         }
                         let attributes = current(&self.devices, record, self.now);
@@ -1432,6 +1447,7 @@ impl Core {
                     .collect();
                 // The response contains what the Remote missed.
                 session.missed_changes.clear();
+                session.read_states = true;
                 send(outgoing::entity_states(id, &states));
             }
             Ok(R2Request::EntityCommand) => {
@@ -2576,8 +2592,10 @@ mod tests {
             Switch::entity("a", "A").with_attributes(SwitchState::On),
         );
         add(&mut core, Switch::entity("empty", "Empty"));
+        // The Remote read the states before it subscribed.
+        core.handle(request(1, 4, "get_entity_states", None));
 
-        let effects = subscribe(&mut core, 1, &["a", "empty", "later"]);
+        let effects = subscribe(&mut core, 1, &["a", "empty", "later", "a"]);
         assert_eq!(
             changes(&effects),
             [json!({ "to": 1, "id": "a", "attributes": { "state": "ON" } })]
@@ -2585,6 +2603,38 @@ mod tests {
         // Subscribed already: nothing new.
         assert!(subscribe(&mut core, 1, &["a"]).is_empty());
         assert!(subscribe(&mut core, 1, &[]).is_empty());
+        // All entities: those that were not subscribed.
+        add(
+            &mut core,
+            Switch::entity("b", "B").with_attributes(SwitchState::Off),
+        );
+        core.handle(request(
+            1,
+            5,
+            "unsubscribe_events",
+            Some(json!({ "entity_ids": ["a", "b"] })),
+        ));
+        let effects = subscribe(&mut core, 1, &[]);
+        assert_eq!(changes(&effects).len(), 2);
+    }
+
+    #[test]
+    fn subscribing_before_reading_the_states_sends_no_states() {
+        let mut core = core_with(&[1]);
+        add(
+            &mut core,
+            Switch::entity("a", "A").with_attributes(SwitchState::On),
+        );
+
+        // The start of a session: the response brings the states.
+        assert!(subscribe(&mut core, 1, &[]).is_empty());
+        let effects = core.handle(request(1, 4, "get_entity_states", None));
+        assert_eq!(data(&effects[0]).as_array().unwrap().len(), 1);
+        // A later change is an event.
+        assert_eq!(
+            changes(&update(&mut core, "a", json!({ "state": "OFF" }))).len(),
+            1
+        );
     }
 
     #[test]
@@ -2599,6 +2649,7 @@ mod tests {
             Switch::entity("a", "A").with_attributes(SwitchState::On),
         );
 
+        core.handle(request(1, 3, "get_entity_states", None));
         let effects = subscribe(&mut core, 1, &[]);
         assert_eq!(changes(&effects).len(), 1);
         let effects = core.handle(request(1, 4, "get_entity_states", None));

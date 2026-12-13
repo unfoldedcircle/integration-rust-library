@@ -17,7 +17,8 @@ asked for it.
 delivers them:
 
 - only what changed, to the Remotes that subscribed to the entity and are not in standby;
-- the current state, when a Remote subscribes to an entity;
+- the current state, when a Remote subscribes to an entity after it read the entity states (before that, the answer
+  to `get_entity_states` brings it);
 - what a Remote missed during standby, when it wakes up;
 - the answer to `get_entity_states`, without asking the driver.
 

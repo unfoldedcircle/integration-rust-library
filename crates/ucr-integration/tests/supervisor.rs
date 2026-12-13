@@ -34,6 +34,8 @@ async fn driver() -> (Driver, DeviceHandle) {
 /// A Remote that uses the device.
 async fn remote(driver: &Driver) -> RemoteSimulator {
     let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+    // Read before the subscription, so that it sends the state as an event.
+    remote.request("get_entity_states", None).await.unwrap();
     let ids = json!({ "entity_ids": ["power"] });
     let response = remote.request("subscribe_events", Some(ids)).await.unwrap();
     assert_eq!(response["code"], 200);
