@@ -16,7 +16,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
-use self::core::{ConnId, Core, Dispatch, Effect, Input};
+use self::core::{ConnId, Core, Dispatch, Effect, Input, Instance};
 use crate::device::Use;
 use crate::discovery::Discovery;
 use crate::entity::CommandError;
@@ -50,7 +50,10 @@ pub(crate) enum Command {
     AddEntity {
         def: EntityDef,
         attributes: Map<String, Value>,
-        device: Option<String>,
+        /// The instance of the entity's handle.
+        instance: Instance,
+        /// The device and the instance of the handle that adds the entity.
+        device: Option<(String, Instance)>,
         executor: Executor,
         /// Answers the browse and search requests for the entity, if it is a media player
         /// with a media browser.
@@ -60,22 +63,26 @@ pub(crate) enum Command {
     /// The driver adds a device. `wanted` receives whether a Remote uses it.
     AddDevice {
         id: String,
+        instance: Instance,
         wanted: watch::Sender<Use>,
         reply: oneshot::Sender<Result<(), Error>>,
     },
     /// The driver removes a device with its entities.
     RemoveDevice {
         id: String,
+        instance: Instance,
         reply: oneshot::Sender<Result<(), Error>>,
     },
     /// The driver replaces the definition of an entity.
     RedefineEntity {
         def: EntityDef,
+        instance: Instance,
         reply: oneshot::Sender<Result<(), Error>>,
     },
     /// The driver removes an entity.
     RemoveEntity {
         id: String,
+        instance: Instance,
         reply: oneshot::Sender<Result<(), Error>>,
     },
     Input(Input),
@@ -247,6 +254,7 @@ pub(crate) async fn run(
             Command::AddEntity {
                 def,
                 attributes,
+                instance,
                 device,
                 executor,
                 browser,
@@ -254,7 +262,8 @@ pub(crate) async fn run(
             } => {
                 let id = def.entity_id.clone();
                 let voice = matches!(executor, Executor::Voice(_));
-                let (result, effects) = split(core.add_entity(def, attributes, device, voice));
+                let added = core.add_entity(def, attributes, instance, device, voice);
+                let (result, effects) = split(added);
                 if result.is_ok() {
                     if let Some(browser) = browser {
                         core.set_browsable(&id);
@@ -278,38 +287,60 @@ pub(crate) async fn run(
             }
             Command::AddDevice {
                 id,
+                instance,
                 wanted: sender,
                 reply,
             } => {
-                let result = core.add_device(id.clone());
+                let result = core.add_device(id.clone(), instance);
                 if result.is_ok() {
                     wanted.insert(id, sender);
                 }
                 let _ = reply.send(result);
                 Vec::new()
             }
-            Command::RemoveDevice { id, reply } => {
-                let (entities, effects) = core.remove_device(&id);
+            Command::RemoveDevice {
+                id,
+                instance,
+                reply,
+            } => {
+                // Nothing for a device that was removed already, also when another device
+                // with the same id was added since.
+                let current = core.has_device(&id, instance);
+                let (entities, effects) = core.remove_device(&id, instance);
                 for entity in &entities {
                     workers.remove(entity);
                     voice_handlers.remove(entity);
                     browsers.remove(entity);
                 }
-                // Closes the channel: whoever waits for the device to be wanted is told.
-                wanted.remove(&id);
+                if current {
+                    // Closes the channel: whoever waits for the device to be wanted is told.
+                    wanted.remove(&id);
+                }
                 let _ = reply.send(Ok(()));
                 effects
             }
-            Command::RedefineEntity { def, reply } => {
-                let (result, effects) = split(core.redefine_entity(def));
+            Command::RedefineEntity {
+                def,
+                instance,
+                reply,
+            } => {
+                let (result, effects) = split(core.redefine_entity(def, instance));
                 let _ = reply.send(result);
                 effects
             }
-            Command::RemoveEntity { id, reply } => {
-                workers.remove(&id);
-                voice_handlers.remove(&id);
-                browsers.remove(&id);
-                let effects = core.handle(Input::RemoveEntity { id });
+            Command::RemoveEntity {
+                id,
+                instance,
+                reply,
+            } => {
+                // Nothing for an entity that was removed already, also when another entity
+                // with the same id was added since.
+                if core.has_entity(&id, instance) {
+                    workers.remove(&id);
+                    voice_handlers.remove(&id);
+                    browsers.remove(&id);
+                }
+                let effects = core.handle(Input::RemoveEntity { id, instance });
                 let _ = reply.send(Ok(()));
                 effects
             }

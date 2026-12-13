@@ -7,7 +7,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::Error;
 use crate::engine::Command;
-use crate::engine::core::Input;
+use crate::engine::core::{Input, Instance};
 use crate::entity::worker::Lane;
 use crate::entity::{
     self, CommandHandler, Entity, EntityHandle, EntityKind, MediaPlayer, VoiceAssistant,
@@ -98,6 +98,8 @@ impl DeviceConnection {
 #[derive(Clone)]
 pub struct DeviceHandle {
     id: Arc<str>,
+    /// Which device of this id the handle belongs to.
+    instance: Instance,
     commands: mpsc::Sender<Command>,
     /// Executes the commands of the entities of the device, one at a time.
     lane: Lane,
@@ -107,12 +109,14 @@ pub struct DeviceHandle {
 impl DeviceHandle {
     pub(crate) fn new(
         id: &str,
+        instance: Instance,
         commands: mpsc::Sender<Command>,
         lane: Lane,
         wanted: watch::Receiver<Use>,
     ) -> Self {
         Self {
             id: id.into(),
+            instance,
             commands,
             lane,
             wanted,
@@ -130,14 +134,14 @@ impl DeviceHandle {
         self.wanted.has_changed().is_err()
     }
 
-    /// The id of the device for an entity to add, unless the device was removed.
-    fn device(&self) -> Result<Option<String>, Error> {
+    /// The device for an entity to add, unless the device was removed.
+    fn device(&self) -> Result<Option<(String, Instance)>, Error> {
         if self.commands.is_closed() {
             Err(Error::Stopped)
         } else if self.removed() {
             Err(Error::UnknownDevice(self.id.to_string()))
         } else {
-            Ok(Some(self.id.to_string()))
+            Ok(Some((self.id.to_string(), self.instance)))
         }
     }
 
@@ -205,8 +209,13 @@ impl DeviceHandle {
             return Ok(());
         }
         let device = self.id.to_string();
+        let instance = self.instance;
         self.commands
-            .send(Command::Input(Input::SetConnection { device, connection }))
+            .send(Command::Input(Input::SetConnection {
+                device,
+                instance,
+                connection,
+            }))
             .await
             .map_err(|_| Error::Stopped)
     }
@@ -229,7 +238,7 @@ impl DeviceHandle {
     }
 
     /// Removes the device and all its entities from the driver. Removing a device that was
-    /// removed already does nothing.
+    /// removed already does nothing, also when a device with the same id was added since.
     ///
     /// # Errors
     ///
@@ -237,7 +246,12 @@ impl DeviceHandle {
     pub async fn remove(&self) -> Result<(), Error> {
         let (reply, result) = oneshot::channel();
         let id = self.id.to_string();
-        let remove = Command::RemoveDevice { id, reply };
+        let instance = self.instance;
+        let remove = Command::RemoveDevice {
+            id,
+            instance,
+            reply,
+        };
         self.commands
             .send(remove)
             .await

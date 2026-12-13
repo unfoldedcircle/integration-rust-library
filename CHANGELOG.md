@@ -210,8 +210,9 @@ _Changes in the next release_
   the command timed out.
 - Commands that wait for a removed entity are answered 404 also when an entity with the same id was added since,
   instead of reaching the new handler.
-- A `DeviceHandle` of a removed device adds no entities (`Error::UnknownDevice`) and changes no connection, also when
-  a device with the same id was added since.
+- A `DeviceHandle` of a removed device adds no entities (`Error::UnknownDevice`), changes no connection and removes
+  nothing, also when a device with the same id was added since, and also when the device is removed while an add is
+  on its way. An `EntityHandle` of a removed entity updates, redefines and removes nothing in the same case.
 - A Remote ends its standby also with `connect` or any request, not only with `exit_standby`. A Remote that never sent
   `exit_standby` received no events again on that connection.
 - `subscribe_events` is followed by an `entity_change` with the current attributes of each entity the Remote was not

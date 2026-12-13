@@ -422,7 +422,39 @@ async fn the_handle_of_a_removed_device_changes_nothing() {
     old.set_connection(DeviceConnection::Unreachable)
         .await
         .unwrap();
+    // Removing it again does not remove the new device.
+    old.remove().await.unwrap();
     remote.expect_silence(SILENCE).await.unwrap();
+    let states = remote.request("get_entity_states", None).await.unwrap();
+    assert_eq!(states["msg_data"][0]["entity_id"], "a");
+}
+
+#[tokio::test]
+async fn the_handle_of_a_removed_entity_changes_nothing() {
+    let driver = Driver::start().await;
+    let bridge = driver.handle.add_device("bridge-1").await.unwrap();
+    let old = add_switch(&bridge, "a", SwitchState::On).await;
+    old.remove().await.unwrap();
+    let new = add_switch(&bridge, "a", SwitchState::Off).await;
+    let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+    subscribe(&mut remote, &["a"]).await;
+
+    // Neither an update, a new definition nor a remove reaches the new entity.
+    old.update(SwitchState::On).await.unwrap();
+    let error = old.redefine(Switch::entity("a", "Old")).await.unwrap_err();
+    assert!(
+        matches!(&error, Error::UnknownEntity(id) if id == "a"),
+        "{error}"
+    );
+    old.remove().await.unwrap();
+    remote.expect_silence(SILENCE).await.unwrap();
+    let states = remote.request("get_entity_states", None).await.unwrap();
+    assert_eq!(states["msg_data"][0]["attributes"]["state"], "OFF");
+
+    // The new handle works.
+    new.update(SwitchState::On).await.unwrap();
+    let (id, attributes) = next_state(&mut remote).await;
+    assert_eq!((id.as_str(), attributes), ("a", json!("ON")));
 }
 
 #[tokio::test]

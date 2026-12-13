@@ -14,7 +14,7 @@ use tracing::error;
 
 use crate::device::{DeviceHandle, Use};
 use crate::discovery::{Discovery, MdnsProvider};
-use crate::engine::core::{Core, Input};
+use crate::engine::core::{Core, Input, Instance};
 use crate::engine::{self, COMMAND_QUEUE, Command};
 use crate::entity::worker::Lane;
 use crate::entity::{self, CommandHandler, Entity, EntityHandle, EntityKind};
@@ -799,8 +799,10 @@ impl IntegrationHandle {
         let id = id.into();
         let (wanted, wanted_rx) = watch::channel(Use::default());
         let (reply, result) = oneshot::channel();
+        let instance = Instance::next();
         let add = Command::AddDevice {
             id: id.clone(),
+            instance,
             wanted,
             reply,
         };
@@ -810,6 +812,7 @@ impl IntegrationHandle {
         let lane = Lane::spawn(self.commands.clone(), self.command_timeout);
         Ok(DeviceHandle::new(
             &id,
+            instance,
             self.commands.clone(),
             lane,
             wanted_rx,
