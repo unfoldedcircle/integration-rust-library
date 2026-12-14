@@ -11,6 +11,11 @@ BINARY={{project-name}}
 cd "$(dirname "$0")"
 VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
 DRIVER_ID=$(sed -n 's/.*"driver_id": *"\([^"]*\)".*/\1/p' driver.json)
+# The Remote installs an archive only with a version of up to 20 characters.
+if [ "${#VERSION}" -gt 20 ]; then
+    echo "The version $VERSION is longer than 20 characters: the Remote refuses the archive." >&2
+    exit 1
+fi
 
 cross build --release --target "$TARGET"
 

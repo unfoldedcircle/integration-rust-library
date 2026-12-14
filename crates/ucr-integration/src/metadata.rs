@@ -61,10 +61,17 @@ pub struct DriverMetadata {
     extra: Map<String, Value>,
 }
 
+/// The longest version in the `driver.json` of an install archive, in characters.
+const ARCHIVE_VERSION: usize = 20;
+/// The longest version of a driver, in characters, as for other versions in the Core API:
+/// room for a local build such as `0.0.4-pre04-31-g7e804a1-dirty` from `git describe`.
+const MAX_VERSION: usize = 40;
+
 impl DriverMetadata {
     /// Creates the metadata from its required fields.
     ///
     /// `driver_id` identifies the driver and must be unique among the drivers of a Remote.
+    /// The version may have up to 40 characters, see [`with_version`](Self::with_version).
     ///
     /// # Errors
     ///
@@ -112,10 +119,18 @@ impl DriverMetadata {
         if self.version.is_empty() {
             return Err(Error::InvalidMetadata("`version` is empty".into()));
         }
+        // A version from `git describe` of a local build is often longer than the 20
+        // characters of the install archive, which a running driver does not need.
+        if self.version.chars().count() > ARCHIVE_VERSION {
+            tracing::warn!(
+                version = self.version,
+                "the version is longer than {ARCHIVE_VERSION} characters: fine for a driver that runs on its own, too long for the driver.json of an install archive"
+            );
+        }
         // The lengths the Integration API states, in characters.
         let developer = self.developer.as_ref();
         let lengths = [
-            ("version", Some(&self.version), 20),
+            ("version", Some(&self.version), MAX_VERSION),
             ("min_core_api", self.min_core_api.as_ref(), 20),
             ("icon", self.icon.as_ref(), 255),
             ("home_page", self.home_page.as_ref(), 255),
@@ -195,6 +210,11 @@ impl DriverMetadata {
     }
 
     /// Sets the version of the driver. [SemVer](https://semver.org/) is preferred.
+    ///
+    /// Up to 40 characters, so that a local build can use a version from `git describe`, such
+    /// as `0.0.4-pre04-31-g7e804a1-dirty`; a longer one stops the driver at `bind`. The
+    /// `driver.json` of an install archive allows only 20 characters: a driver logs a warning
+    /// at `bind` for a version over 20.
     #[must_use]
     pub fn with_version(mut self, version: impl Into<String>) -> Self {
         self.version = version.into();
@@ -432,7 +452,11 @@ mod tests {
             Err(Error::InvalidMetadata(text)) => text,
             other => panic!("expected InvalidMetadata, got {other:?}"),
         };
-        assert!(problem(metadata().with_version("1".repeat(21))).contains("`version`"));
+        assert!(problem(metadata().with_version("1".repeat(41))).contains("`version`"));
+        // A local build: longer than an install archive allows, with a warning.
+        let local = "0.0.4-pre04-31-g7e804a1-dirty";
+        assert!(metadata().with_version(local).check().is_ok());
+        assert!(metadata().with_version("1".repeat(40)).check().is_ok());
         assert!(problem(metadata().with_min_core_api("1".repeat(21))).contains("min_core_api"));
         assert!(problem(metadata().with_home_page("h".repeat(256))).contains("home_page"));
         assert!(problem(metadata().with_icon("i".repeat(256))).contains("icon"));

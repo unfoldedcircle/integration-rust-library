@@ -203,6 +203,9 @@ _Changes in the next release_
 
 ### Changed
 
+- A driver version may have up to 40 characters, so a local build with a version from `git describe` starts; it was
+  20. A version over 20 characters logs a warning at `bind`, since the `driver.json` of an install archive allows only
+  20, and the template's `package.sh` refuses to pack it.
 - A setup has no timeout by default; it was 5 minutes. The UI of the Remote has its own timeout, which depends on
   the power supply and is unlimited while the Remote charges, and the library's timeout ended setups that the UI
   still showed. `IntegrationBuilder::setup_timeout` or `UC_SETUP_TIMEOUT` sets one.

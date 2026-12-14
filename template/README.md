@@ -43,6 +43,7 @@ The workflow in `.github/workflows/build.yml` builds the archive for every push,
 ## The metadata
 
 `driver.json` is what the Remote shows of the driver: its id, name, icon and description. The binary reads it too. Its
-`version` stays empty; the version comes from `Cargo.toml`. For an icon of your own, put the file next to
+`version` stays empty; the version comes from `Cargo.toml`, with at most 20 characters, which the Remote allows in an
+archive. For an icon of your own, put the file next to
 `driver.json` and set `"icon": "custom:<file>"`. `package.sh` reads `driver_id`, `version` and `icon` line by line: keep each on a line of its
 own.
