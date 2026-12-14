@@ -1,0 +1,8 @@
+[book]
+authors = ["Unfolded Circle"]
+language = "en"
+src = "docs/book"
+title = "Rust SDK for the UC Integration API"
+
+[output.html]
+git-repository-url = "https://github.com/unfoldedcircle/integration-rust-library"

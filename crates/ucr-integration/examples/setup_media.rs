@@ -19,8 +19,9 @@
 //!
 //! Run it with `cargo run --example setup_media`, register it in the Remote as an external
 //! integration with the URL `ws://<address of this computer>:9102` and start its setup. The
-//! players are kept in `media_players.json`. The guide `docs/guide/setup-flow.md` walks
-//! through this example.
+//! players are kept in `media_players.json`. The cookbook walks through this example in the
+//! chapter "The examples":
+//! <https://unfoldedcircle.github.io/integration-rust-library/setup/examples.html>
 
 use std::time::Duration;
 

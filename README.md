@@ -76,9 +76,11 @@ cargo generate --git https://github.com/unfoldedcircle/integration-rust-library 
 
 Its `package.sh` builds the archive that installs the driver on the Remote.
 
-Porting a driver from the Python or Node.js library? Read [docs/porting.md](docs/porting.md) first.
+The [cookbook](https://unfoldedcircle.github.io/integration-rust-library/) shows how to write a driver, with the examples.
 
-Writing the setup of a driver? Read [docs/guide/setup-flow.md](docs/guide/setup-flow.md).
+Porting a driver from the Python or Node.js library? Read [docs/book/porting.md](docs/book/porting.md) first.
+
+Writing the setup of a driver? Read [docs/book/setup/index.md](docs/book/setup/index.md).
 
 ## Development
 

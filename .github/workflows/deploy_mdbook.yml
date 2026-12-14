@@ -1,0 +1,87 @@
+# Builds the cookbook (mdbook, sources in docs/book) for a pull request, and deploys it to GitHub Pages
+# (branch gh-pages) for a push to main.
+---
+name: Deploy mdbook
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "book.toml"
+      - "docs/book/**"
+      - ".github/workflows/deploy_mdbook.yml"
+  pull_request:
+    branches:
+      - main
+    types: [opened, synchronize, reopened]
+    paths:
+      - "book.toml"
+      - "docs/book/**"
+      - ".github/workflows/deploy_mdbook.yml"
+
+permissions:
+  contents: read
+
+env:
+  # Latest is not recommended, since it also includes breaking alpha and beta versions.
+  MDBOOK_VERSION: v0.5.2
+
+jobs:
+  build:
+    name: Build mdbook
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install mdbook
+        run: |
+          url="https://github.com/rust-lang/mdbook/releases/download/${MDBOOK_VERSION}/mdbook-${MDBOOK_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          mkdir mdbook
+          curl -sSL "$url" | tar -xz --directory=./mdbook
+          echo "$(pwd)/mdbook" >> "$GITHUB_PATH"
+
+      - name: Build Book
+        run: |
+          mdbook --version
+          mdbook build
+
+  deploy:
+    name: Deploy mdbook
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    # Allow only one concurrent deployment, skipping runs queued between the run in-progress and latest queued.
+    # However, do NOT cancel in-progress runs as we want to allow these production deployments to complete.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      contents: write # To push a branch
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install mdbook
+        run: |
+          url="https://github.com/rust-lang/mdbook/releases/download/${MDBOOK_VERSION}/mdbook-${MDBOOK_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          mkdir mdbook
+          curl -sSL "$url" | tar -xz --directory=./mdbook
+          echo "$(pwd)/mdbook" >> "$GITHUB_PATH"
+
+      - name: Build Book
+        run: |
+          mdbook --version
+          mdbook build
+
+      - name: Deploy to GitHub Pages
+        uses: JamesIves/github-pages-deploy-action@fa24774553152dd7873cd16ebd8d959b010c5445 # v4.9.0
+        with:
+          branch: gh-pages
+          folder: book

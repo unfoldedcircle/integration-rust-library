@@ -17,8 +17,9 @@
 //!
 //! Run it with `cargo run --example setup_receiver`, register it in the Remote as an external
 //! integration with the URL `ws://<address of this computer>:9104` and start its setup. The
-//! receivers are kept in `receivers.json`. The guide `docs/guide/setup-flow.md` walks through
-//! this example.
+//! receivers are kept in `receivers.json`. The cookbook walks through this example in the
+//! chapter "The examples":
+//! <https://unfoldedcircle.github.io/integration-rust-library/setup/examples.html>
 
 use std::net::IpAddr;
 

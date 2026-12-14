@@ -102,6 +102,9 @@ Temporary Items
 # they use: npx @fission-ai/openspec@2.3.0 init --tools <tool> --scope project
 /.agents
 
+# mdbook output: mdbook build
+/book
+
 /lamps.json
 /hubs.json
 /receivers.json
