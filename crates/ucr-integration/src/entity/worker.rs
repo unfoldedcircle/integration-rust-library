@@ -17,7 +17,7 @@ use serde_json::{Map, Value};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
-use tracing::{error, warn};
+use tracing::{debug, error, warn};
 
 use super::{CommandError, CommandHandler, EntityHandle, EntityKind};
 use crate::Error;
@@ -237,7 +237,17 @@ async fn execute(
     let name = cmd_id.clone();
     let call = AssertUnwindSafe(async { handler(cmd_id, params).await }).catch_unwind();
     match tokio::time::timeout_at(due, call).await {
-        Ok(Ok(result)) => result,
+        // The Remote gets the error, the log keeps it: a failure as a warning, an answer such
+        // as an invalid parameter or an unknown command for debugging.
+        Ok(Ok(Err(failure @ CommandError::Failed(_)))) => {
+            warn!(entity = entity_id, cmd_id = name, error = %failure, "the command failed");
+            Err(failure)
+        }
+        Ok(Ok(Err(answer))) => {
+            debug!(entity = entity_id, cmd_id = name, error = %answer, "the command was refused");
+            Err(answer)
+        }
+        Ok(Ok(Ok(()))) => Ok(()),
         Ok(Err(_)) => {
             error!(
                 entity = entity_id,
@@ -369,8 +379,32 @@ mod tests {
         assert_eq!(*lane.handled.lock().unwrap(), ["a", "b", "a"]);
     }
 
+    /// What is logged on this thread, where the test and the lane run, while the guard lives.
+    fn capture_log() -> (Arc<Mutex<Vec<u8>>>, tracing::subscriber::DefaultGuard) {
+        #[derive(Clone)]
+        struct Writer(Arc<Mutex<Vec<u8>>>);
+        impl std::io::Write for Writer {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(buf);
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let writer = Writer(log.clone());
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::DEBUG)
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        (log, tracing::subscriber::set_default(subscriber))
+    }
+
     #[tokio::test]
     async fn errors_are_reported() {
+        let (log, _guard) = capture_log();
         let mut lane = Fixture::start().await;
         let off = lane.send("a", "off").await;
         let unknown_command = lane.send("a", "fly").await;
@@ -388,6 +422,14 @@ mod tests {
             )
         );
         assert_eq!(lane.result().await, (unknown_entity, not_found("c")));
+        // The log names the entity, the command and the error.
+        let log = String::from_utf8(log.lock().unwrap().clone()).unwrap();
+        let line = log.lines().find(|l| l.contains("cmd_id=\"off\"")).unwrap();
+        assert!(
+            line.contains("DEBUG") && line.contains("entity=\"a\""),
+            "{line}"
+        );
+        assert!(line.contains("offline"), "{line}");
     }
 
     #[tokio::test(start_paused = true)]

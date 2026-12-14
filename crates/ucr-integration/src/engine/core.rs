@@ -2902,6 +2902,34 @@ mod tests {
         assert_eq!(data(&effects[0])["attributes"], json!({ "volume": 3 }));
     }
 
+    #[test]
+    fn a_cleared_position_is_sent_without_a_time() {
+        use crate::entity::{MediaPlayer, MediaPlayerUpdate};
+
+        let mut core = core_with(&[1]);
+        add(&mut core, MediaPlayer::entity("player", "Player"));
+        subscribe(&mut core, 1, &["player"]);
+        update(
+            &mut core,
+            "player",
+            json!({ "media_position": 7, "media_title": "x" }),
+        );
+        let cleared = MediaPlayer::attributes(MediaPlayerUpdate::new().clear_position());
+        let effects = update(&mut core, "player", Value::Object(cleared));
+        assert_eq!(
+            data(&effects[0])["attributes"],
+            json!({ "media_position": null, "media_position_updated_at": null })
+        );
+        // Cleared is kept: clearing again sends nothing.
+        let cleared = MediaPlayer::attributes(MediaPlayerUpdate::new().clear_position());
+        assert!(update(&mut core, "player", Value::Object(cleared)).is_empty());
+        let effects = core.handle(request(1, 60, "get_entity_states", None));
+        assert_eq!(
+            data(&effects[0])[0]["attributes"]["media_position"],
+            Value::Null
+        );
+    }
+
     // ---- devices -------------------------------------------------------------------------
 
     use DeviceConnection::{Connected, Connecting, Disconnected, Unreachable};
