@@ -440,4 +440,14 @@ async fn subscribing_sends_the_current_state() {
     // Subscribed already: nothing again.
     remote.request("subscribe_events", Some(ids)).await.unwrap();
     remote.expect_silence(SILENCE).await.unwrap();
+
+    // The state once more, a little later: the Remote stores an entity it has just configured
+    // only after the response, and drops what arrives before.
+    let event = remote.expect_event("entity_change").await.unwrap();
+    assert_eq!(event["msg_data"]["entity_id"], "switch.desk");
+    assert_eq!(event["msg_data"]["attributes"], json!({ "state": "ON" }));
+    remote
+        .expect_silence(Duration::from_millis(1500))
+        .await
+        .unwrap();
 }

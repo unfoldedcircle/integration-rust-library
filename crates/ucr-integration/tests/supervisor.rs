@@ -164,7 +164,14 @@ async fn a_device_that_cannot_be_reached_is_tried_again_with_a_growing_delay() {
     assert_eq!(entity_state(&mut remote).await, "UNAVAILABLE");
     assert_eq!(device_state(&mut remote).await, "CONNECTED");
     assert_eq!(next(&mut reports).await, "connected");
-    assert_eq!(entity_states(&mut remote).await, ["ON"]);
+    // The state the subscription sends once more, 1 s later, is the one of that moment.
+    let states = entity_states(&mut remote).await;
+    let (last, before) = states.split_last().unwrap();
+    assert_eq!(last, "ON", "{states:?}");
+    assert!(
+        before.iter().all(|state| state == "UNAVAILABLE"),
+        "{states:?}"
+    );
 
     // 200 ms, 400 ms and 800 ms, each shortened by up to a fifth.
     let started = started.lock().unwrap().clone();

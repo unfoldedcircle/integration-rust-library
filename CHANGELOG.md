@@ -173,6 +173,9 @@ _Changes in the next release_
 
 ### Changed
 
+- After a subscription, the states of the newly subscribed entities are sent once more, 1 second later. The Remote
+  core stores an entity it has just configured only after the response to its subscription and dropped the state
+  sent right after it, so the entity showed as unavailable.
 - `UC_SETUP_TIMEOUT` overrides the setup timeout set with `IntegrationBuilder::setup_timeout`, which is now the
   default instead of 5 minutes. Before, the value of the code won, and the variable could not change it.
 - Message tracing also hides secrets and shortens long strings next to the `cookies` of a web view: before, only

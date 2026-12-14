@@ -35,6 +35,8 @@ pub(crate) const COMMAND_QUEUE: usize = 256;
 pub(crate) const OUTBOUND_QUEUE: usize = 256;
 /// How long a Remote has to authenticate by message.
 const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long after a subscription the states of the entities are sent once more.
+const REPEAT_STATES_AFTER: Duration = Duration::from_secs(1);
 /// How many browse and search requests run at a time.
 const MAX_BROWSING: usize = 16;
 
@@ -381,6 +383,17 @@ pub(crate) async fn run(
                             let timeout = Command::Input(Input::AuthTimeout { conn });
                             // An error means the engine has stopped.
                             let _ = sender.send(timeout).await;
+                        }
+                    });
+                }
+                Effect::RepeatStates { conn, ids } => {
+                    let sender = sender.clone();
+                    tokio::spawn(async move {
+                        tokio::time::sleep(REPEAT_STATES_AFTER).await;
+                        if let Some(sender) = sender.upgrade() {
+                            let repeat = Command::Input(Input::RepeatStates { conn, ids });
+                            // An error means the engine has stopped.
+                            let _ = sender.send(repeat).await;
                         }
                     });
                 }

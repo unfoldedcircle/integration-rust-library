@@ -76,6 +76,9 @@ pub(crate) enum Input {
     Disconnected { conn: ConnId },
     /// The time a Remote has to authenticate is over.
     AuthTimeout { conn: ConnId },
+    /// Time to send the states of entities a Remote subscribed to once more, see
+    /// [`Effect::RepeatStates`].
+    RepeatStates { conn: ConnId, ids: Vec<String> },
     /// The driver set its device state.
     SetDeviceState(DeviceState),
     /// The driver removed an entity.
@@ -143,6 +146,8 @@ pub(crate) enum Effect {
     Close { conn: ConnId, code: u16 },
     /// Report [`Input::AuthTimeout`] for the connection when the time to authenticate is over.
     StartAuthTimer { conn: ConnId },
+    /// Report [`Input::RepeatStates`] for the connection and the entities a little later.
+    RepeatStates { conn: ConnId, ids: Vec<String> },
     /// Hand a command to the handler of an entity, and report [`Input::CommandFinished`].
     Dispatch(Dispatch),
     /// Tell the driver how a device is used, in one step: whether it is wanted now, if that
@@ -648,6 +653,7 @@ impl Core {
                     });
                 }
             }
+            Input::RepeatStates { conn, ids } => self.repeat_states(conn, &ids, &mut effects),
             Input::SetDeviceState(state) => self.set_device_state(state, &mut effects),
             Input::RemoveEntity { id, instance } => {
                 if self.has_entity(&id, instance) {
@@ -1360,6 +1366,35 @@ impl Core {
         }
     }
 
+    /// Sends the current states of the entities once more to the Remote, if it still
+    /// subscribes to them and receives events. A Remote in standby gets the states when it
+    /// wakes up.
+    fn repeat_states(&self, conn: ConnId, ids: &[String], effects: &mut Vec<Effect>) {
+        let Some(session) = self.sessions.get(&conn) else {
+            return;
+        };
+        if !session.receives_events() {
+            return;
+        }
+        for id in ids {
+            let Some(record) = self.entities.get(id) else {
+                continue;
+            };
+            if !session.subscriptions.contains(id) {
+                continue;
+            }
+            let attributes = effective(&self.devices, record);
+            if !attributes.is_empty() {
+                let message = outgoing::entity_change(&EntityState {
+                    entity_type: &record.def.entity_type,
+                    entity_id: &record.def.entity_id,
+                    attributes: &attributes,
+                });
+                effects.push(Effect::Send { conn, message });
+            }
+        }
+    }
+
     fn request(
         &mut self,
         conn: ConnId,
@@ -1473,6 +1508,7 @@ impl Core {
                     };
                     session.subscriptions.subscribe(request.entity_ids);
                     send(outgoing::ok(id));
+                    let mut sent = Vec::new();
                     for record in new {
                         if !session.supports(&record.def.entity_type) {
                             continue;
@@ -1484,7 +1520,14 @@ impl Core {
                                 entity_id: &record.def.entity_id,
                                 attributes: &attributes,
                             }));
+                            sent.push(record.def.entity_id.clone());
                         }
+                    }
+                    // A Remote that subscribes to an entity it has just configured may only
+                    // store the entity after the response: it drops what arrives before. The
+                    // states are sent once more a little later.
+                    if !sent.is_empty() {
+                        effects.push(Effect::RepeatStates { conn, ids: sent });
                     }
                 }
                 None => send(bad_request()),
@@ -1828,6 +1871,7 @@ mod tests {
                 }
                 Effect::Close { conn, code } => json!({ "close": conn, "code": code }),
                 Effect::StartAuthTimer { conn } => json!({ "auth_timer": conn }),
+                Effect::RepeatStates { conn, ids } => json!({ "repeat_states": [conn, ids] }),
                 Effect::Use {
                     device,
                     wanted,
@@ -2244,7 +2288,7 @@ mod tests {
     }
 
     /// Subscribes and returns what was sent besides the response: the states of the entities
-    /// subscribed to now.
+    /// subscribed to now. Leaves out the timer that sends them once more.
     fn subscribe(core: &mut Core, conn: ConnId, ids: &[&str]) -> Vec<Effect> {
         let mut effects = core.handle(request(
             conn,
@@ -2257,6 +2301,7 @@ mod tests {
             [json!({ "to": conn, "msg": "result", "req_id": 50, "code": 200 })]
         );
         effects.remove(0);
+        effects.retain(|effect| !matches!(effect, Effect::RepeatStates { .. }));
         effects
     }
 
@@ -2725,6 +2770,74 @@ mod tests {
         ));
         let effects = subscribe(&mut core, 1, &[]);
         assert_eq!(changes(&effects).len(), 2);
+    }
+
+    #[test]
+    fn the_states_of_a_subscription_are_sent_once_more() {
+        let mut core = core_with(&[1]);
+        add(
+            &mut core,
+            Switch::entity("a", "A").with_attributes(SwitchState::On),
+        );
+        add(&mut core, Switch::entity("empty", "Empty"));
+        add(
+            &mut core,
+            Switch::entity("b", "B").with_attributes(SwitchState::Off),
+        );
+        core.handle(request(1, 4, "get_entity_states", None));
+
+        // The timer is for the entities whose state was sent.
+        let effects = core.handle(request(
+            1,
+            50,
+            "subscribe_events",
+            Some(json!({ "entity_ids": ["a", "empty", "b"] })),
+        ));
+        let timers: Vec<_> = effects
+            .iter()
+            .filter_map(|effect| match effect {
+                Effect::RepeatStates { conn, ids } => Some((*conn, ids.clone())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(timers, [(1, vec!["a".to_owned(), "b".to_owned()])]);
+        // Subscribed already: no timer.
+        let again = core.handle(request(
+            1,
+            51,
+            "subscribe_events",
+            Some(json!({ "entity_ids": ["a"] })),
+        ));
+        assert!(
+            !again
+                .iter()
+                .any(|e| matches!(e, Effect::RepeatStates { .. }))
+        );
+
+        // The current states, of what is still subscribed and exists.
+        update(&mut core, "a", json!({ "state": "OFF" }));
+        core.handle(request(
+            1,
+            52,
+            "unsubscribe_events",
+            Some(json!({ "entity_ids": ["b"] })),
+        ));
+        let repeat = |core: &mut Core| {
+            core.handle(Input::RepeatStates {
+                conn: 1,
+                ids: vec!["a".to_owned(), "b".to_owned(), "gone".to_owned()],
+            })
+        };
+        assert_eq!(
+            changes(&repeat(&mut core)),
+            [json!({ "to": 1, "id": "a", "attributes": { "state": "OFF" } })]
+        );
+
+        // Nothing for a Remote in standby or one that is gone.
+        core.handle(event(1, "enter_standby"));
+        assert!(repeat(&mut core).is_empty());
+        core.handle(Input::Disconnected { conn: 1 });
+        assert!(repeat(&mut core).is_empty());
     }
 
     #[test]
