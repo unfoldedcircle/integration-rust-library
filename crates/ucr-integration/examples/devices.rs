@@ -11,7 +11,9 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 use ucr_integration::config::{DeviceChange, DeviceConfig, DeviceStore};
-use ucr_integration::entity::{CommandError, EntityHandle, Switch, SwitchCommand, SwitchState};
+use ucr_integration::entity::{
+    CommandError, Entity, EntityHandle, Switch, SwitchCommand, SwitchState,
+};
 use ucr_integration::i18n::{Args, Catalog};
 use ucr_integration::setup::{
     Candidate, Confirmation, DeviceSetup, DeviceSetupFlow, SetupContext, SetupError,
@@ -105,21 +107,32 @@ async fn connection(link: Link, lamp: Lamp) -> Result<(), ConnectError> {
     Ok(())
 }
 
+/// A lamp in the running driver.
+struct Running {
+    device: DeviceHandle,
+    switch: EntityHandle<Switch>,
+}
+
+/// The entity of a lamp.
+fn entity(lamp: &Lamp) -> Entity<Switch> {
+    Switch::entity(format!("switch.{}", lamp.id), lamp.name.clone())
+}
+
 /// Adds a configured lamp to the running driver: a device with one entity, kept connected
 /// while a Remote uses it.
-async fn add(handle: &IntegrationHandle, lamp: Lamp) -> Result<DeviceHandle, Error> {
+async fn add(handle: &IntegrationHandle, lamp: Lamp) -> Result<Running, Error> {
     let device = handle.add_device(lamp.id.clone()).await?;
-    let entity = Switch::entity(format!("switch.{}", lamp.id), lamp.name.clone())
-        .with_attributes(SwitchState::Off);
     let handler = switch as fn(EntityHandle<Switch>, SwitchCommand) -> _;
-    device.add_entity(entity, handler).await?;
+    let switch = device
+        .add_entity(entity(&lamp).with_attributes(SwitchState::Off), handler)
+        .await?;
     Supervisor::new(&device).run(move |link| connection(link, lamp.clone()));
-    Ok(device)
+    Ok(Running { device, switch })
 }
 
 /// Keeps the devices of the running driver the same as the stored lamps.
 async fn follow(handle: IntegrationHandle, lamps: DeviceStore<Lamp>) -> Result<(), Error> {
-    let mut devices: HashMap<String, DeviceHandle> = HashMap::new();
+    let mut devices: HashMap<String, Running> = HashMap::new();
     let mut changes = lamps.changes();
     // First the lamps that are stored, then what a setup changes.
     while let Some(change) = changes.next().await {
@@ -130,19 +143,23 @@ async fn follow(handle: IntegrationHandle, lamps: DeviceStore<Lamp>) -> Result<(
             }
             DeviceChange::Updated { old, new: lamp } => {
                 if old.address == lamp.address {
-                    // Only the name changed: the connection stays.
+                    // Only the name changed: the connection stays, the entity gets the name.
+                    if let Some(running) = devices.get(&lamp.id) {
+                        running.switch.redefine(entity(&lamp)).await?;
+                    }
                     continue;
                 }
-                // New values to connect with: start over with them.
-                if let Some(device) = devices.remove(&lamp.id) {
-                    device.remove().await?;
+                // A new address: start over with it. The connection function of the
+                // supervisor holds the old one.
+                if let Some(running) = devices.remove(&lamp.id) {
+                    running.device.remove().await?;
                 }
                 devices.insert(lamp.id.clone(), add(&handle, lamp).await?);
             }
             DeviceChange::Removed(lamp) => {
                 info!("removing {}", lamp.name);
-                if let Some(device) = devices.remove(&lamp.id) {
-                    device.remove().await?;
+                if let Some(running) = devices.remove(&lamp.id) {
+                    running.device.remove().await?;
                 }
             }
             _ => {}
