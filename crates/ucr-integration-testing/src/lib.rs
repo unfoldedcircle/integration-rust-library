@@ -184,9 +184,10 @@ impl RemoteSimulatorBuilder {
     ///
     /// The driver asks the Remote for its version and more after the authentication; the
     /// simulator answers these requests while a later call waits, not here. A test whose
-    /// driver depends on what the Remote reports, such as the versions, sends a few requests
-    /// first, for example `get_driver_version` three times. Until then, the driver treats the
-    /// Remote as one that reported nothing.
+    /// driver depends on what the Remote reports, such as the versions, sends two requests
+    /// first, for example `get_driver_version` twice: the simulator answers the driver while it
+    /// waits for the first response, and the driver reads these answers before the second
+    /// request. Until then, the driver treats the Remote as one that reported nothing.
     ///
     /// # Errors
     ///
