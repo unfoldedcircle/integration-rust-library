@@ -104,3 +104,12 @@ with code 500 and the error code `INTERNAL_ERROR`, the code the UC API model use
 #### Scenario: A handler fails
 - **WHEN** a handler returns a failure without a status code of its own
 - **THEN** the Remote receives `result` with code 500 and the error code `INTERNAL_ERROR`
+
+### Requirement: Error answers of handlers are logged
+The driver SHALL log every error answer of a command handler with the entity id, the command id
+and the error: a failure without a status code of its own as a warning, any other error answer
+at debug level.
+
+#### Scenario: A device that is offline
+- **WHEN** a handler answers a command with "service unavailable"
+- **THEN** a debug log line names the entity, the command and the error
