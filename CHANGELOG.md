@@ -83,7 +83,8 @@ _Changes in the next release_
   the `ready`, `finished` and `error` events.
 - Entity kinds `Light`, `Sensor`, `Cover`, `Climate`, `Select` and `Number` with typed features, options, updates
   and commands. The library checks the type and range of command parameters and answers invalid ones itself.
-  `NoCommands` is the handler for entities without commands.
+  `NoCommands` is the handler for entities without commands. A cover has the device classes of the Integration API,
+  `door`, `gate` and `window` included.
 - Entity kind `MediaPlayer` with all features, attributes and commands of the Integration API; commands of the
   `simple_commands` option reach the handler as `MediaPlayerCommand::Simple`.
 - Media browsing and search (`ucr_integration::media`, `IntegrationHandle::add_media_player`): a `MediaBrowser`
@@ -191,7 +192,11 @@ _Changes in the next release_
 - A second `voice_start` of the same Remote for an entity ends the running session and starts the new one, with a
   warning in the log. Another Remote still gets 503 while a session runs.
 - A browse or search request for more than 100 items a page gets 100 instead of an error. Children of children and
-  of search results are left out with a warning: the Integration API allows one level.
+  of search results are left out with a warning: the Integration API allows one level. Media items are sent in the
+  shape the Integration API defines: an item without a title or with an id over 255 characters is left out, texts
+  over 255 characters are cut, a class or type over 255 characters or a thumbnail over 32768 is left out, all with a
+  warning; a browsed item that cannot be sent fails the request. An answer has at most the items of the requested
+  page.
 - `RemoteCommand::Send` and `SendSequence` have `delay: Option<Duration>`: without a delay from the Remote the
   driver picks one, as the Integration API asks. `repeat: 0` is accepted and taken as 1, and the check of buttons and
   pages uses the same limits as the command parser.

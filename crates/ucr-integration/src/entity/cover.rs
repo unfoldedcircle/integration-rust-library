@@ -57,6 +57,9 @@ impl Entity<Cover> {
             CoverDeviceClass::Curtain => uc_api::CoverDeviceClass::Curtain,
             CoverDeviceClass::Garage => uc_api::CoverDeviceClass::Garage,
             CoverDeviceClass::Shade => uc_api::CoverDeviceClass::Shade,
+            CoverDeviceClass::Door => uc_api::CoverDeviceClass::Door,
+            CoverDeviceClass::Gate => uc_api::CoverDeviceClass::Gate,
+            CoverDeviceClass::Window => uc_api::CoverDeviceClass::Window,
         };
         self.def.device_class = Some(class.as_ref().to_owned());
         self
@@ -89,6 +92,12 @@ pub enum CoverDeviceClass {
     Garage,
     /// A sun shade.
     Shade,
+    /// A door that can be opened and closed.
+    Door,
+    /// A gate that can be opened and closed.
+    Gate,
+    /// A window that can be opened, closed or tilted.
+    Window,
 }
 
 /// The state of a cover.
@@ -236,6 +245,9 @@ mod tests {
             (CoverDeviceClass::Blind, "blind"),
             (CoverDeviceClass::Curtain, "curtain"),
             (CoverDeviceClass::Shade, "shade"),
+            (CoverDeviceClass::Door, "door"),
+            (CoverDeviceClass::Gate, "gate"),
+            (CoverDeviceClass::Window, "window"),
         ] {
             let def = Cover::entity("c", "C").with_device_class(class).def;
             assert_eq!(def.device_class.as_deref(), Some(name));
