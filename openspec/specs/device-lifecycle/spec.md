@@ -94,7 +94,7 @@ concurrently.
 For each device the driver SHALL provide a signal that fires each time a Remote starts to
 use the device: when a Remote that did not use the device becomes authenticated, awake,
 connected and subscribed to one of its entities, and when a Remote that uses it sends
-`connect`. The signal SHALL fire also while another Remote uses the device already, and SHALL
+a `connect` other than the first of its session. The signal SHALL fire also while another Remote uses the device already, and SHALL
 NOT be lost when the device stops being used and is used again before the driver code looked.
 
 #### Scenario: A Remote wakes up
@@ -110,8 +110,12 @@ NOT be lost when the device stops being used and is used again before the driver
 - **THEN** the signal does not fire
 
 #### Scenario: A Remote asks to connect
-- **WHEN** a Remote that uses a device sends `connect`
+- **WHEN** a Remote that uses a device sends `connect` again
 - **THEN** the signal fires, and whether the device is wanted does not change
+
+#### Scenario: The start of a session
+- **WHEN** a Remote subscribes to an entity of a device and then sends its first `connect`
+- **THEN** the signal fires once
 
 ### Requirement: A device connection does not change the device state of the driver
 Setting the connection of a device, and removing a device, SHALL NOT change the device state
