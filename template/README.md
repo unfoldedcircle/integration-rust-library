@@ -16,7 +16,7 @@ Then register it in the Remote as an external integration with the URL `ws://<ad
 The Remote runs a statically linked aarch64 binary. [cross](https://github.com/cross-rs/cross) builds it in Docker:
 
 ```shell
-cargo install cross --locked
+cargo install cross --version 0.2.5 --locked
 ./package.sh
 ```
 

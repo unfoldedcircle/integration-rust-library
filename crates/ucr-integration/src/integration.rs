@@ -223,13 +223,18 @@ impl Integration {
                 }
                 Ok(())
             }
-            // Let the task that still runs close what it holds.
+            // Let the task that still runs close what it holds; a panic while it does is
+            // logged as well.
             Some(true) => {
-                let _ = server.await;
+                if let Err(error) = server.await {
+                    log_end::<()>("server", Err(error));
+                }
                 Err(Error::Stopped)
             }
             Some(false) => {
-                let _ = engine.await;
+                if let Err(error) = engine.await {
+                    log_end::<()>("engine", Err(error));
+                }
                 Err(Error::Stopped)
             }
         }

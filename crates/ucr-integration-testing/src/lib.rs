@@ -52,7 +52,9 @@
 //! # }
 //! ```
 //!
-//! The test needs the feature `test-util` of `tokio`.
+//! The test needs the feature `test-util` of `tokio`, and the default runtime of
+//! `#[tokio::test]`, which runs on one thread: `tokio::time::pause` panics in a multi-thread
+//! runtime.
 
 use std::collections::VecDeque;
 use std::fmt;

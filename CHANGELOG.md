@@ -20,7 +20,7 @@ _Changes in the next release_
   set others.
 - A cargo-generate template for a new driver (`template/`), with `package.sh`, which builds the static aarch64 binary
   with cross and packs the archive that installs the driver on the Remote, and a GitHub workflow that attaches it to
-  a release.
+  a release. The workflow installs a fixed version of cross.
 - A level the user chooses overrides the default log level (from the code, `UC_LOG_LEVEL` or info) until it is set
   back, also after a restart: `LogHandle::override_level`, `override_field` and `logging::parse_override`.
   `DeviceSetupFlow::with_log_level` offers it as an expert setting: a checkbox `expert` in the menu of a later setup.
@@ -173,7 +173,8 @@ _Changes in the next release_
 - Message tracing also hides secrets and shortens long strings next to the `cookies` of a web view: before, only
   the value of each cookie was hidden.
 - A driver whose `run` future is dropped still withdraws its mDNS advertisement, and the mDNS daemon thread stops.
-  When a task of the driver ends unexpectedly, the log says which one and whether it panicked.
+  When a task of the driver ends unexpectedly, the log says which one and whether it panicked; so does a panic of
+  the other task while it closes.
 - `ConfigError::Format` has the `line` and `column` of the problem instead of the `serde_json` error, whose message
   quotes the content, such as a token. A value that cannot be written as JSON is `ConfigError::Unwritable` with the
   reason; it comes from the type of the value, not from a file. A store succeeds once the new content has replaced the file, even if the
