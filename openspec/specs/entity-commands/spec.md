@@ -50,13 +50,22 @@ entity.
 - **THEN** the Remote receives `result` with code 409
 
 ### Requirement: Commands have a deadline
-The driver SHALL answer a command whose handler has not finished within the command timeout
-with code 408 and stop that handler call. The default timeout is 10 seconds and SHALL be
-configurable.
+The driver SHALL answer a command that is not done within the command timeout, counted from
+its arrival and including the time it waited behind other commands, with code 408 and stop
+that handler call. A command whose time ran out while it waited SHALL be answered with code 408
+without calling its handler. The default timeout is 10 seconds and SHALL be configurable.
 
 #### Scenario: A handler that hangs
 - **WHEN** a handler does not finish within the command timeout
 - **THEN** the Remote receives `result` with code 408 and the next command of the entity is handled
+
+#### Scenario: A command that waited too long
+- **WHEN** a command of a device waits behind a handler of the same device until its command timeout is over
+- **THEN** the Remote receives `result` with code 408 and the handler is not called for it
+
+#### Scenario: A command that waited a while
+- **WHEN** a command waited 9 of its 10 seconds behind another command
+- **THEN** its handler has 1 second left
 
 ### Requirement: Commands of an entity run in order, entities run independently
 The driver SHALL call the handler of an entity for one command at a time, in the order the
@@ -87,3 +96,11 @@ handler of the new entity.
 #### Scenario: Removed and added again
 - **WHEN** commands for an entity of a device wait, the driver removes the entity and adds an entity with the same id
 - **THEN** the waiting commands are answered with code 404 and the handler of the new entity does not receive them
+
+### Requirement: A failure of a handler has the error code of the API model
+A command whose handler failed for a reason without a status code of its own SHALL be answered
+with code 500 and the error code `INTERNAL_ERROR`, the code the UC API model uses for it.
+
+#### Scenario: A handler fails
+- **WHEN** a handler returns a failure without a status code of its own
+- **THEN** the Remote receives `result` with code 500 and the error code `INTERNAL_ERROR`

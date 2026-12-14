@@ -9,9 +9,10 @@ to connect and what to do while connected.
 
 ### Requirement: The device is connected while it is wanted
 A supervisor SHALL call the connect function of the driver when the device becomes wanted.
-When the device is not wanted anymore, it SHALL tell the function to close the connection,
-and SHALL end the function if it has not returned within the grace time. It SHALL do the same
-and stop when the device is removed or the driver stops.
+When the device is not wanted anymore, it SHALL tell a function whose connection is up to close
+it, and SHALL end the function if it has not returned within the grace time. A function whose
+connection is not up yet SHALL be ended at once. It SHALL do the same and stop when the device
+is removed or the driver stops.
 
 #### Scenario: A Remote subscribes
 - **WHEN** a Remote subscribes to an entity of a supervised device
@@ -24,6 +25,10 @@ and stop when the device is removed or the driver stops.
 #### Scenario: A function that does not return
 - **WHEN** the function is told to close the connection and does not return within the grace time
 - **THEN** it is ended
+
+#### Scenario: A connect that hangs
+- **WHEN** the connect function has not reported the connection up and the only Remote goes to standby
+- **THEN** it is ended at once, and a wake right after starts a new attempt
 
 ### Requirement: The connection of the device is reported
 The supervisor SHALL report every phase of the connection of the device: connecting when it
@@ -108,3 +113,11 @@ connect, and from the end of a connection that was up.
 #### Scenario: A slow attempt
 - **WHEN** the initial delay is 200 ms and the connect function fails after 300 ms
 - **THEN** the next attempt starts 50 ms after it ended
+
+### Requirement: A retry while an attempt runs is not lost
+When the driver asks for a retry while an attempt runs, the supervisor SHALL make the attempt
+after it at once, if one is needed.
+
+#### Scenario: New credentials
+- **WHEN** the driver asks for a retry while an attempt with old credentials runs, and the attempt fails with refused credentials
+- **THEN** the next attempt is made at once
