@@ -15,8 +15,9 @@
 //!
 //! Run it with `cargo run --example setup_hub`, register it in the Remote as an external
 //! integration with the URL `ws://<address of this computer>:9103` and start its setup. The
-//! hubs are kept in `hubs.json`. The guide `docs/guide/setup-flow.md` walks through this
-//! example.
+//! hubs are kept in `hubs.json`. The cookbook walks through this example in the chapter "The
+//! examples":
+//! <https://unfoldedcircle.github.io/integration-rust-library/setup/examples.html>
 
 use std::net::IpAddr;
 use std::time::Duration;
