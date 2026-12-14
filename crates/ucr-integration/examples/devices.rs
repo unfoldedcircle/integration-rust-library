@@ -128,8 +128,12 @@ async fn follow(handle: IntegrationHandle, lamps: DeviceStore<Lamp>) -> Result<(
                 info!("adding {}", lamp.name);
                 devices.insert(lamp.id.clone(), add(&handle, lamp).await?);
             }
-            DeviceChange::Updated(lamp) => {
-                // New values: start over with them.
+            DeviceChange::Updated { old, new: lamp } => {
+                if old.address == lamp.address {
+                    // Only the name changed: the connection stays.
+                    continue;
+                }
+                // New values to connect with: start over with them.
                 if let Some(device) = devices.remove(&lamp.id) {
                     device.remove().await?;
                 }

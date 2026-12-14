@@ -126,7 +126,8 @@ pub trait DeviceSetup: Send + Sync + 'static {
     /// call, so the running driver is still connected to them meanwhile. A device that
     /// accepts one connection only, or that shows a PIN only to a new client, may need the
     /// driver to let go of it first. A device returned with the id of a configured one
-    /// reaches the running driver as [`DeviceChange::Updated`](crate::config::DeviceChange::Updated).
+    /// reaches the running driver as [`DeviceChange::Updated`](crate::config::DeviceChange::Updated)
+    /// with the device as it was and as it is now.
     ///
     /// The call is dropped when the setup is aborted: what has to end with it, such as a
     /// pairing mode of the device, belongs in a value that ends it when dropped.
