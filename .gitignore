@@ -101,3 +101,9 @@ Temporary Items
 # OpenSpec skills generated for an AI coding tool; every developer generates them for the tool
 # they use: npx @fission-ai/openspec@2.3.0 init --tools <tool> --scope project
 /.agents
+
+/lamps.json
+/hubs.json
+/receivers.json
+/tv.json
+/media_players.json
