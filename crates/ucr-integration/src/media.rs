@@ -657,7 +657,7 @@ mod tests {
 
     #[test]
     fn browse_requests_have_defaults() {
-        let request: WireBrowse = data(Some(&json!({ "entity_id": "mp-1" }))).unwrap();
+        let request: WireBrowse = data(Some(json!({ "entity_id": "mp-1" }))).unwrap();
         assert_eq!(request.entity_id, "mp-1");
         assert_eq!(
             request.into_request(),
@@ -669,7 +669,7 @@ mod tests {
             })
         );
 
-        let request: WireBrowse = data(Some(&json!({
+        let request: WireBrowse = data(Some(json!({
             "entity_id": "mp-1", "media_id": "album-7", "media_type": "ALBUM",
             "stable_ids": true, "paging": { "page": 3, "limit": 25 }
         })))
@@ -681,14 +681,14 @@ mod tests {
         assert_eq!(request.paging, Paging { page: 3, limit: 25 });
         assert_eq!(request.paging.offset(), 50);
 
-        assert!(data::<WireBrowse>(Some(&json!({ "media_id": "x" }))).is_none());
+        assert!(data::<WireBrowse>(Some(json!({ "media_id": "x" }))).is_none());
     }
 
     #[test]
     fn paging_is_checked() {
         let paging = |paging: Value| {
             let request: WireBrowse =
-                data(Some(&json!({ "entity_id": "mp-1", "paging": paging }))).unwrap();
+                data(Some(json!({ "entity_id": "mp-1", "paging": paging }))).unwrap();
             request.into_request().map(|request| request.paging)
         };
         assert_eq!(
@@ -837,7 +837,7 @@ mod tests {
 
     #[test]
     fn search_requests() {
-        let request: WireSearch = data(Some(&json!({
+        let request: WireSearch = data(Some(json!({
             "entity_id": "mp-1", "query": "miles",
             "filter": { "media_classes": ["album", "track"] }
         })))
@@ -848,9 +848,9 @@ mod tests {
         assert_eq!(request.paging, Paging { page: 1, limit: 10 });
 
         let request: WireSearch =
-            data(Some(&json!({ "entity_id": "mp-1", "query": "miles" }))).unwrap();
+            data(Some(json!({ "entity_id": "mp-1", "query": "miles" }))).unwrap();
         assert!(request.into_request().unwrap().media_classes.is_empty());
-        assert!(data::<WireSearch>(Some(&json!({ "entity_id": "mp-1" }))).is_none());
+        assert!(data::<WireSearch>(Some(json!({ "entity_id": "mp-1" }))).is_none());
     }
 
     #[test]

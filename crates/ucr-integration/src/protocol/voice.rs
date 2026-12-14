@@ -144,7 +144,7 @@ mod tests {
 
     #[test]
     fn voice_start_parameters() {
-        let start: VoiceStart = data(Some(&json!({ "session_id": 8 }))).unwrap();
+        let start: VoiceStart = data(Some(json!({ "session_id": 8 }))).unwrap();
         assert_eq!(start.session_id, 8);
         assert_eq!(start.audio(), Some(AudioConfig::default()));
         assert_eq!(
@@ -152,7 +152,7 @@ mod tests {
             (None, None, &None)
         );
 
-        let start: VoiceStart = data(Some(&json!({
+        let start: VoiceStart = data(Some(json!({
             "session_id": 9,
             "audio_cfg": { "channels": 2, "sample_rate": 8000, "sample_format": "U8" },
             "speech_response": true,
@@ -170,7 +170,7 @@ mod tests {
 
         // What is not named has its default.
         let start: VoiceStart = data(Some(
-            &json!({ "session_id": 1, "audio_cfg": { "sample_rate": 8000 } }),
+            json!({ "session_id": 1, "audio_cfg": { "sample_rate": 8000 } }),
         ))
         .unwrap();
         assert_eq!(
@@ -179,11 +179,11 @@ mod tests {
         );
 
         let start: VoiceStart = data(Some(
-            &json!({ "session_id": 1, "audio_cfg": { "sample_format": "MP3" } }),
+            json!({ "session_id": 1, "audio_cfg": { "sample_format": "MP3" } }),
         ))
         .unwrap();
         assert_eq!(start.audio(), None);
-        assert!(data::<VoiceStart>(Some(&json!({ "audio_cfg": {} }))).is_none());
+        assert!(data::<VoiceStart>(Some(json!({ "audio_cfg": {} }))).is_none());
         assert!(data::<VoiceStart>(None).is_none());
     }
 

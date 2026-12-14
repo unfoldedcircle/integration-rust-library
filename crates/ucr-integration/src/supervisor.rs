@@ -174,7 +174,8 @@ impl Supervisor {
     /// `connect` is called for each attempt. It connects to the device, calls
     /// [`Link::connected`], and returns when the connection is over: with `Ok` if it closed
     /// the connection or the device did, with an error if the device cannot be reached or
-    /// refused the credentials. A function that panics counts as a failed attempt.
+    /// refused the credentials. A function that panics counts as a failed attempt. This needs
+    /// unwinding: built with `panic = "abort"`, the driver ends instead.
     ///
     /// The supervisor ends when the device is removed or the driver stops. Dropping the
     /// returned handle does not end it.

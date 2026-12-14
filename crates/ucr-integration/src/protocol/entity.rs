@@ -80,12 +80,10 @@ impl AvailableEntities {
 }
 
 /// Reads the data of a request. Missing data is read as an empty object, so that a request
-/// whose fields are all optional may omit it.
-pub(crate) fn data<T: serde::de::DeserializeOwned>(data: Option<&Value>) -> Option<T> {
-    match data {
-        Some(data) => T::deserialize(data).ok(),
-        None => T::deserialize(Value::Object(Map::new())).ok(),
-    }
+/// whose fields are all optional may omit it. The data is taken, so that its texts and objects
+/// move into `T` instead of being copied.
+pub(crate) fn data<T: serde::de::DeserializeOwned>(data: Option<Value>) -> Option<T> {
+    T::deserialize(data.unwrap_or_else(|| Value::Object(Map::new()))).ok()
 }
 
 #[cfg(test)]
@@ -120,7 +118,7 @@ mod tests {
 
     #[test]
     fn a_command_needs_only_the_entity_and_the_command() {
-        let command: EntityCommand = data(Some(&json!({
+        let command: EntityCommand = data(Some(json!({
             "entity_type": "a_type_of_the_future",
             "entity_id": "light-1",
             "cmd_id": "on",
@@ -132,11 +130,11 @@ mod tests {
         assert_eq!(command.params.unwrap()["brightness"], 50);
 
         let command: EntityCommand =
-            data(Some(&json!({ "entity_id": "button-1", "cmd_id": "push" }))).unwrap();
+            data(Some(json!({ "entity_id": "button-1", "cmd_id": "push" }))).unwrap();
         assert!(command.params.is_none());
 
-        assert!(data::<EntityCommand>(Some(&json!({ "cmd_id": "push" }))).is_none());
-        assert!(data::<EntityCommand>(Some(&json!({ "entity_id": "button-1" }))).is_none());
+        assert!(data::<EntityCommand>(Some(json!({ "cmd_id": "push" }))).is_none());
+        assert!(data::<EntityCommand>(Some(json!({ "entity_id": "button-1" }))).is_none());
         assert!(data::<EntityCommand>(None).is_none());
     }
 
@@ -144,18 +142,18 @@ mod tests {
     fn entity_ids_and_filter_are_optional() {
         assert!(data::<EntityIds>(None).unwrap().entity_ids.is_empty());
         assert!(
-            data::<EntityIds>(Some(&json!({})))
+            data::<EntityIds>(Some(json!({})))
                 .unwrap()
                 .entity_ids
                 .is_empty()
         );
-        let ids: EntityIds = data(Some(&json!({ "entity_ids": ["a", "b"] }))).unwrap();
+        let ids: EntityIds = data(Some(json!({ "entity_ids": ["a", "b"] }))).unwrap();
         assert_eq!(ids.entity_ids, ["a", "b"]);
-        assert!(data::<EntityIds>(Some(&json!({ "entity_ids": "a" }))).is_none());
+        assert!(data::<EntityIds>(Some(json!({ "entity_ids": "a" }))).is_none());
 
         assert_eq!(data::<AvailableEntities>(None).unwrap().entity_type(), None);
         let request: AvailableEntities =
-            data(Some(&json!({ "filter": { "entity_type": "button" } }))).unwrap();
+            data(Some(json!({ "filter": { "entity_type": "button" } }))).unwrap();
         assert_eq!(request.entity_type(), Some("button"));
     }
 }

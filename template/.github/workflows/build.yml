@@ -24,7 +24,7 @@ jobs:
           cargo test
 
       - name: Install cross
-        run: cargo install cross --locked
+        run: cargo install cross --version 0.2.5 --locked
 
       - name: Build and pack for the Remote
         id: package

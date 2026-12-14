@@ -616,7 +616,7 @@ impl Core {
                 session.malformed = 0;
                 match message {
                     Incoming::Request { id, msg, data } => {
-                        self.request(conn, id, &msg, data.as_ref(), &mut effects);
+                        self.request(conn, id, &msg, data, &mut effects);
                     }
                     Incoming::Response { req_id, data, .. } => self.response(conn, req_id, data),
                     Incoming::Event { msg, .. } => self.event(conn, &msg, &mut effects),
@@ -832,7 +832,7 @@ impl Core {
         conn: ConnId,
         id: u32,
         request: R2Request,
-        data: Option<&Value>,
+        data: Option<Value>,
         effects: &mut Vec<Effect>,
     ) {
         let send = |effects: &mut Vec<Effect>, message| {
@@ -1360,7 +1360,7 @@ impl Core {
         conn: ConnId,
         id: u32,
         msg: &str,
-        data: Option<&Value>,
+        data: Option<Value>,
         effects: &mut Vec<Effect>,
     ) {
         // A Remote should not send requests in standby. If it does, it is awake: a safety net
@@ -1389,7 +1389,10 @@ impl Core {
                 send(outgoing::authenticated(id, &self.metadata));
                 return;
             }
-            let given = data.and_then(|d| d.get("token")).and_then(Value::as_str);
+            let given = data
+                .as_ref()
+                .and_then(|d| d.get("token"))
+                .and_then(Value::as_str);
             let valid = match (&self.token, given) {
                 (Some(expected), Some(given)) => token_matches(expected, given),
                 _ => false,
