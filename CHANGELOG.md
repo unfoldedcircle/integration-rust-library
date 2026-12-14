@@ -11,6 +11,10 @@ _Changes in the next release_
 
 ### Added
 
+- For the tests of a driver: the feature `testing` adds `setup::SetupScript`, a setup without a Remote whose pages are
+  answered from a script and recorded (`ShownPage`). It gives the `SetupUi` for `pair` and `action`, the `Search` for
+  `discover`, and a `SetupContext` for an own flow. `RemoteSimulator::start_setup` runs a whole setup through a
+  `SetupSession`: `next`, `expect_page`, `expect_result`, `answer`, `confirm`, `decline` and `abort`.
 - A cookbook as an mdbook (`docs/book`), published on GitHub Pages at
   <https://unfoldedcircle.github.io/integration-rust-library/>: a quick start, the setup guide, the porting guide
   and a chapter on testing a driver with `RemoteSimulator`. The setup and porting guides moved from `docs/` into it.

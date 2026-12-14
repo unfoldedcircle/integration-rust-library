@@ -21,6 +21,9 @@ journald = ["logging", "dep:tracing-journald"]
 mdns = ["dep:mdns-sd"]
 # Secure WebSocket (wss). The driver installs a rustls `CryptoProvider`.
 tls = ["dep:rustls", "dep:tokio-rustls"]
+# Helpers for the tests of a driver: `setup::SetupScript` runs a setup without a Remote. Enable it
+# in the dev-dependencies only.
+testing = []
 
 [dependencies]
 bytes = { workspace = true }
