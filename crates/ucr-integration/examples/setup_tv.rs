@@ -15,7 +15,8 @@
 //! Run it with `cargo run --example setup_tv`, register it in the Remote as an external
 //! integration with the URL `ws://<address of this computer>:9101` and start its setup. Start
 //! the setup again to configure the TV, set it up again, or back it up. The TV is kept in
-//! `tv.json`. The guide `docs/guide/setup-flow.md` walks through this example.
+//! `tv.json`. The cookbook walks through this example in the chapter "The examples":
+//! <https://unfoldedcircle.github.io/integration-rust-library/setup/examples.html>
 
 use std::net::Ipv4Addr;
 

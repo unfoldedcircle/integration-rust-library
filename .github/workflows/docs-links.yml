@@ -1,7 +1,8 @@
 # Checks internal Markdown links and heading anchors across the maintained docs.
 # Offline only — external URLs are not requested (no network flakiness); this catches
 # broken doc-to-doc links, wrong paths, and dead anchors. Exclusions live in .lycheeignore
-# and via --exclude-path: the vendored schema (openspec/schemas/) and archived changes.
+# and via --exclude-path: the vendored schema (openspec/schemas/), archived changes and the mdbook
+# output (book/). The sources of the book (docs/book/) are checked.
 ---
 name: "Docs links"
 
@@ -49,5 +50,6 @@ jobs:
             --no-progress
             --exclude-path openspec/schemas
             --exclude-path openspec/changes/archive
+            --exclude-path '^book/'
             'docs/**/*.md' 'openspec/**/*.md' 'README.md' 'AGENTS.md' 'CONTRIBUTING.md'
           fail: true
