@@ -26,7 +26,8 @@ use crate::voice::VoiceHandler;
 pub enum DeviceConnection {
     /// The driver is connected to the device.
     Connected,
-    /// The driver is connecting to the device. Its entities are shown as unavailable.
+    /// The driver is connecting to the device. Its entities stay as they were: unavailable
+    /// after the device was unreachable, else with their state.
     Connecting,
     /// The driver is not connected to the device, on purpose: nobody uses it at the moment.
     /// The entities keep the state they had. A new device is in this state.
@@ -36,9 +37,15 @@ pub enum DeviceConnection {
 }
 
 impl DeviceConnection {
-    /// Whether Remotes see the entities of the device as unavailable.
-    pub(crate) fn hides_entities(self) -> bool {
-        matches!(self, Self::Connecting | Self::Unreachable)
+    /// Whether Remotes see the entities of the device as unavailable in this connection,
+    /// given whether they did before. Connecting changes nothing: a device that connects at
+    /// once would otherwise make its entities unavailable for a moment.
+    pub(crate) fn hides_entities(self, hidden_before: bool) -> bool {
+        match self {
+            Self::Connecting => hidden_before,
+            Self::Unreachable => true,
+            Self::Connected | Self::Disconnected => false,
+        }
     }
 }
 
@@ -48,19 +55,22 @@ impl DeviceConnection {
 /// A device groups entities. The driver tells the library whether it is connected to the device,
 /// and the library does the rest:
 ///
-/// - While the device is [connecting](DeviceConnection::Connecting) or
-///   [unreachable](DeviceConnection::Unreachable), Remotes see its entities as unavailable. The
-///   attributes of the entities are kept and shown again when the device is back.
+/// - While the device is [unreachable](DeviceConnection::Unreachable), and while it
+///   [connects](DeviceConnection::Connecting) again after that, Remotes see its entities as
+///   unavailable. The attributes of the entities are kept and shown again when the device is
+///   back. A device that connects after it was connected or disconnected keeps the states of
+///   its entities while it connects.
 /// - [`wanted`](Self::wanted) tells whether a Remote uses the device at the moment.
 /// - Commands for the entities of a device are executed one at a time, in the order they
 ///   arrived.
 ///
-/// [`Connecting`](DeviceConnection::Connecting) is optional: a driver that connects fast can go
-/// from [`Disconnected`](DeviceConnection::Disconnected) to
-/// [`Connected`](DeviceConnection::Connected) directly, and its entities never show as
-/// unavailable when a Remote wakes up. [`Supervisor`](crate::supervisor::Supervisor) always
-/// reports `Connecting`. An entity can also report `Unavailable` as its own state, for example a
-/// zone of a receiver that is switched off at the mains, while the device is connected.
+/// [`Connecting`](DeviceConnection::Connecting) is optional: a driver can go from
+/// [`Disconnected`](DeviceConnection::Disconnected) to
+/// [`Connected`](DeviceConnection::Connected) directly.
+/// [`Supervisor`](crate::supervisor::Supervisor) always reports `Connecting`, and
+/// `Unreachable` when an attempt fails. An entity can also report `Unavailable` as its own
+/// state, for example a zone of a receiver that is switched off at the mains, while the device
+/// is connected.
 ///
 /// Handles are cheap to clone and can be used from any task. Dropping a handle does not remove
 /// the device.

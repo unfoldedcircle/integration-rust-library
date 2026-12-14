@@ -111,19 +111,19 @@ async fn the_device_is_connected_while_a_remote_uses_it() {
     Supervisor::new(&tv).run(move |link| stay(link, report.clone()));
     nothing(&mut reports).await;
 
-    // The entity is unavailable while the device connects.
+    // The entity keeps its state while the device connects: nothing is sent.
     let mut remote = remote(&driver).await;
     assert_eq!(next(&mut reports).await, "connected");
-    assert_eq!(entity_states(&mut remote).await, ["UNAVAILABLE", "ON"]);
+    assert!(entity_states(&mut remote).await.is_empty());
 
     // Standby closes the connection, and the entity keeps its state.
     remote.send_event("enter_standby", None).await.unwrap();
     assert_eq!(next(&mut reports).await, "closed");
     remote.send_event("exit_standby", None).await.unwrap();
     assert_eq!(next(&mut reports).await, "connected");
-    // The device connected again: the entity is available at the end.
+    // The device connected again, and the entity kept its state all the time.
     let states = entity_states(&mut remote).await;
-    assert_eq!(states.last().unwrap(), "ON", "{states:?}");
+    assert!(states.is_empty(), "{states:?}");
     // The driver itself was connected all the time.
     assert_eq!(device_state(&mut remote).await, "CONNECTED");
 
@@ -415,8 +415,9 @@ async fn a_stable_connection_that_ends_is_made_again_at_once() {
     assert_eq!(next(&mut reports).await, "closed by the device");
     // At once, although the delay is a minute.
     assert_eq!(next(&mut reports).await, "connected");
+    // The entity kept its state all the time.
     let states = entity_states(&mut remote).await;
-    assert_eq!(states.last().unwrap(), "ON", "{states:?}");
+    assert!(states.is_empty(), "{states:?}");
 }
 
 #[tokio::test]
@@ -436,11 +437,8 @@ async fn a_connection_that_ends_too_soon_is_not_made_again_at_once() {
 
     let mut remote = remote(&driver).await;
     assert_eq!(next(&mut reports).await, "lost");
-    // Connecting, connected, and unreachable while the supervisor waits.
-    assert_eq!(
-        entity_states(&mut remote).await,
-        ["UNAVAILABLE", "ON", "UNAVAILABLE"]
-    );
+    // Unreachable while the supervisor waits; connecting and connected change nothing.
+    assert_eq!(entity_states(&mut remote).await, ["UNAVAILABLE"]);
     nothing(&mut reports).await;
 }
 

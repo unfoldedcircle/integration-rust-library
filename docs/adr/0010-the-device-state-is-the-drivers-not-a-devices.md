@@ -24,7 +24,9 @@ reported a state that no Remote should act on.
 
 **The connection of a device never changes the device state of the driver.** It decides
 only what Remotes see of the entities of that device: unavailable while the device is
-connecting or unreachable, their state otherwise.
+unreachable, and while it connects again after that; their state otherwise. Connecting after a
+connected or disconnected device keeps the states: a device that connects at once would
+otherwise send a short `UNAVAILABLE` for each entity.
 
 **The device state of the driver is `CONNECTED` while the driver runs**, unless the driver
 sets another state itself. Setting it is for what concerns the driver as a whole.

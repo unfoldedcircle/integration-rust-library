@@ -48,12 +48,13 @@ See the examples [device](../crates/ucr-integration/examples/device.rs) and
 **Now:** the device state is that of the driver as a whole. It is `Connected` from the start, and changes only with
 `IntegrationHandle::set_device_state`. Set `Error` or `Disconnected` only when the driver cannot work at all: a Remote
 may stop talking to it. The connection of a device goes to `DeviceHandle::set_connection` instead: while a device is
-connecting or unreachable, its entities show as unavailable
+unreachable, and while it connects again after that, its entities show as unavailable
 ([ADR 0010](adr/0010-the-device-state-is-the-drivers-not-a-devices.md)).
 
-`Connecting` is optional. A driver that connects fast can go from `Disconnected` to `Connected` directly, and its
-entities then don't show as unavailable each time a Remote wakes up. `Supervisor` always reports `Connecting`. An
-entity can still report `Unavailable` as its own state, while its device is connected.
+`Connecting` is optional, and it keeps the states of the entities when the device was connected or disconnected
+before: entities don't show as unavailable each time a Remote wakes up or subscribes. `Supervisor` always reports
+`Connecting`, and `Unreachable` when an attempt fails. An entity can still report `Unavailable` as its own state,
+while its device is connected.
 
 ## Media position: report jumps, not seconds
 

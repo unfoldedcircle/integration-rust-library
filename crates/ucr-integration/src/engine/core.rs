@@ -367,6 +367,9 @@ struct DeviceRecord {
     /// Which device of this id it is: a handle of a removed one has another.
     instance: Instance,
     connection: DeviceConnection,
+    /// Whether Remotes see the entities as unavailable, see
+    /// [`DeviceConnection::hides_entities`].
+    hidden: bool,
     entities: BTreeSet<String>,
     /// Whether a Remote uses one of the entities, as the driver was told last.
     wanted: bool,
@@ -379,7 +382,7 @@ fn effective(
 ) -> Map<String, Value> {
     let device = record.device.as_ref().and_then(|d| devices.get(d));
     let mut attributes = record.attributes.clone();
-    if device.is_some_and(|device| device.connection.hides_entities()) {
+    if device.is_some_and(|device| device.hidden) {
         attributes.insert(STATE.to_owned(), UNAVAILABLE.into());
     }
     attributes
@@ -483,6 +486,7 @@ impl Core {
         let device = DeviceRecord {
             instance,
             connection: DeviceConnection::Disconnected,
+            hidden: false,
             entities: BTreeSet::new(),
             wanted: false,
         };
@@ -1221,7 +1225,8 @@ impl Core {
         if before == connection {
             return;
         }
-        if before.hides_entities() != connection.hides_entities() {
+        let hidden = connection.hides_entities(device.hidden);
+        if std::mem::replace(&mut device.hidden, hidden) != hidden {
             // The entities become unavailable, or show their state again.
             for entity in device.entities.clone() {
                 let attributes = effective(&self.devices, &self.entities[&entity]);
@@ -1302,7 +1307,7 @@ impl Core {
     fn publish(&mut self, id: &str, mut changed: Map<String, Value>, effects: &mut Vec<Effect>) {
         let device = self.entities.get(id).and_then(|r| r.device.as_ref());
         let device = device.and_then(|d| self.devices.get(d));
-        if device.is_some_and(|device| device.connection.hides_entities()) {
+        if device.is_some_and(|device| device.hidden) {
             changed.remove(STATE);
         }
         self.send_change(id, &changed, effects);
@@ -3101,22 +3106,39 @@ mod tests {
 
     #[test]
     fn entities_of_a_device_that_cannot_be_used_are_unavailable() {
-        for hiding in [Connecting, Unreachable] {
-            let mut core = core_with_device();
-            let effects = connection(&mut core, "bridge", hiding);
-            let effects: Vec<_> = state_events(&effects).into_iter().take(2).collect();
-            assert_eq!(
-                effects,
-                [
-                    json!({ "to": 1, "a": { "state": "UNAVAILABLE" } }),
-                    json!({ "to": 1, "b": { "state": "UNAVAILABLE" } })
-                ]
-            );
-            assert_eq!(
-                states(&mut core),
-                json!({ "a": "UNAVAILABLE", "b": "UNAVAILABLE", "solo": "ON" })
-            );
-        }
+        let mut core = core_with_device();
+        let effects = connection(&mut core, "bridge", Unreachable);
+        let effects: Vec<_> = state_events(&effects).into_iter().take(2).collect();
+        assert_eq!(
+            effects,
+            [
+                json!({ "to": 1, "a": { "state": "UNAVAILABLE" } }),
+                json!({ "to": 1, "b": { "state": "UNAVAILABLE" } })
+            ]
+        );
+        let unavailable = json!({ "a": "UNAVAILABLE", "b": "UNAVAILABLE", "solo": "ON" });
+        assert_eq!(states(&mut core), unavailable);
+
+        // Connecting again after that: still unavailable, nothing is sent.
+        assert!(connection(&mut core, "bridge", Connecting).is_empty());
+        assert_eq!(states(&mut core), unavailable);
+    }
+
+    #[test]
+    fn connecting_keeps_the_states_of_the_entities() {
+        let mut core = core_with_device();
+        // A device that connects at once sends nothing: no unavailable state for a moment.
+        assert!(connection(&mut core, "bridge", Connecting).is_empty());
+        assert_eq!(states(&mut core)["a"], "ON");
+        assert!(connection(&mut core, "bridge", Connected).is_empty());
+
+        // Also after it was connected, and a failed attempt then makes them unavailable.
+        assert!(connection(&mut core, "bridge", Connecting).is_empty());
+        let effects = connection(&mut core, "bridge", Unreachable);
+        assert_eq!(
+            state_events(&effects)[0],
+            json!({ "to": 1, "a": { "state": "UNAVAILABLE" } })
+        );
     }
 
     #[test]
@@ -3159,7 +3181,7 @@ mod tests {
         assert_eq!(states(&mut core)["a"], "ON");
 
         // From unavailable to disconnected the entities show their state again.
-        connection(&mut core, "bridge", Connecting);
+        connection(&mut core, "bridge", Unreachable);
         let effects = connection(&mut core, "bridge", Disconnected);
         assert_eq!(
             state_events(&effects)[0],
