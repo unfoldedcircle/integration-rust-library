@@ -27,6 +27,10 @@ const DEFAULT_PAGE: u32 = 1;
 const DEFAULT_LIMIT: u32 = 10;
 /// The largest number of items of a page; a Remote that asks for more gets this many.
 const MAX_LIMIT: u32 = 100;
+/// The most characters of the id, the texts, the class and the type of a media item.
+const MAX_TEXT: usize = 255;
+/// The most characters of the thumbnail of a media item.
+const MAX_THUMBNAIL: usize = 32_768;
 
 /// Answers the requests of a Remote to browse and search the media of a media player.
 ///
@@ -193,6 +197,14 @@ impl SearchRequest {
 ///     .browsable()
 ///     .playable();
 /// ```
+///
+/// An item is sent as the Integration API defines it; lengths count characters:
+/// - The title must not be empty, and the id has at most 255 characters: an item without
+///   them is not sent, with a warning.
+/// - A title, subtitle, artist or album over 255 characters is cut to 255.
+/// - A class or type over 255 characters, or a thumbnail over 32768, is not sent: cut, it
+///   would name something else.
+/// - An empty subtitle, artist, album, class, type or thumbnail counts as not set.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MediaItem {
     media_id: String,
@@ -302,8 +314,9 @@ impl MediaItem {
         self
     }
 
-    /// Sets an image of the item: a URL the Remote can fetch, an icon, or a base64 image.
-    /// Prefer a URL: images in the message make a page of items very large.
+    /// Sets an image of the item: a URL the Remote can fetch, an icon, or a base64 image, of
+    /// at most 32768 characters. Prefer a URL: images in the message make a page of items very
+    /// large.
     #[must_use]
     pub fn thumbnail(mut self, thumbnail: impl Into<String>) -> Self {
         self.thumbnail = Some(thumbnail.into());
@@ -485,6 +498,69 @@ fn pagination(paging: Paging, returned: usize, total: Option<u32>) -> Value {
     pagination
 }
 
+/// Puts an item in the shape the API defines for it. Returns `false` for an item that cannot
+/// be sent: one without a title, or with an id that is too long.
+fn conform(item: &mut MediaItem) -> bool {
+    let media_id = &item.media_id;
+    if item.title.is_empty() {
+        warn!(%media_id, "a media item without a title is not sent");
+        return false;
+    }
+    if item.media_id.chars().count() > MAX_TEXT {
+        let media_id: String = item.media_id.chars().take(40).collect();
+        warn!(%media_id, "a media item whose id is over {MAX_TEXT} characters is not sent");
+        return false;
+    }
+    cut(media_id, "title", &mut item.title);
+    for (name, text) in [
+        ("subtitle", &mut item.subtitle),
+        ("artist", &mut item.artist),
+        ("album", &mut item.album),
+    ] {
+        if let Some(value) = text {
+            cut(media_id, name, value);
+        }
+        if text.as_ref().is_some_and(String::is_empty) {
+            *text = None;
+        }
+    }
+    for (name, value, max) in [
+        ("media_class", &mut item.media_class, MAX_TEXT),
+        ("media_type", &mut item.media_type, MAX_TEXT),
+        ("thumbnail", &mut item.thumbnail, MAX_THUMBNAIL),
+    ] {
+        let Some(text) = value else { continue };
+        if text.chars().count() > max {
+            warn!(%media_id, "the {name} of a media item is over {max} characters and not sent");
+            *value = None;
+        } else if text.is_empty() {
+            *value = None;
+        }
+    }
+    true
+}
+
+/// Cuts a text of a media item to the length the API allows.
+fn cut(media_id: &str, name: &str, text: &mut String) {
+    if let Some((end, _)) = text.char_indices().nth(MAX_TEXT) {
+        warn!(%media_id, "the {name} of a media item is cut to {MAX_TEXT} characters");
+        text.truncate(end);
+    }
+}
+
+/// The items of an answer that can be sent, at most `limit` of them: the page the Remote asked
+/// for.
+fn conform_page(items: &mut Vec<MediaItem>, limit: u32) {
+    items.retain_mut(conform);
+    if items.len() > limit as usize {
+        warn!(
+            returned = items.len(),
+            limit, "a media answer has more items than the page; the rest is not sent"
+        );
+        items.truncate(limit as usize);
+    }
+}
+
 /// Takes away the items of an item that may not have any: the API allows one level of nesting.
 fn drop_items(item: &mut MediaItem, what: &str) {
     if item.items.take().is_some() {
@@ -504,8 +580,17 @@ pub(crate) fn erase(browser: Arc<impl MediaBrowser>) -> ErasedBrowser {
                 MediaQuery::Browse(request) => {
                     let paging = request.paging;
                     let mut result = browser.browse(request).await?;
-                    for child in result.media.items.iter_mut().flatten() {
-                        drop_items(child, "a child of a browsed item");
+                    // An answer without its item is no answer.
+                    if !conform(&mut result.media) {
+                        return Err(CommandError::Failed(
+                            "the browsed media item cannot be sent".into(),
+                        ));
+                    }
+                    if let Some(children) = &mut result.media.items {
+                        conform_page(children, paging.limit);
+                        for child in children {
+                            drop_items(child, "a child of a browsed item");
+                        }
                     }
                     let returned = result.media.items.as_ref().map_or(0, Vec::len);
                     let pagination = pagination(paging, returned, result.total);
@@ -515,6 +600,7 @@ pub(crate) fn erase(browser: Arc<impl MediaBrowser>) -> ErasedBrowser {
                 MediaQuery::Search(request) => {
                     let paging = request.paging;
                     let mut result = browser.search(request).await?;
+                    conform_page(&mut result.items, paging.limit);
                     for item in &mut result.items {
                         drop_items(item, "a search result");
                     }
@@ -664,6 +750,89 @@ mod tests {
             panic!("no search answer");
         };
         assert!(found["media"][0].get("items").is_none());
+    }
+
+    #[test]
+    fn an_item_is_sent_in_the_shape_of_the_api() {
+        let long = "é".repeat(300);
+        let mut item = MediaItem::new("id", long.clone())
+            .subtitle(long.clone())
+            .artist("")
+            .album("Kind of Blue")
+            .media_class("c".repeat(256))
+            .media_type("")
+            .thumbnail("t".repeat(32_769));
+        assert!(conform(&mut item));
+        // Cut by characters, not bytes.
+        assert_eq!(item.title, "é".repeat(255));
+        assert_eq!(item.subtitle.as_deref(), Some(&*"é".repeat(255)));
+        assert_eq!(item.album.as_deref(), Some("Kind of Blue"));
+        for value in [
+            &item.artist,
+            &item.media_class,
+            &item.media_type,
+            &item.thumbnail,
+        ] {
+            assert_eq!(*value, None);
+        }
+
+        // At the limits.
+        let mut item = MediaItem::new("i".repeat(255), "x".repeat(255))
+            .media_type("m".repeat(255))
+            .thumbnail("t".repeat(32_768));
+        let kept = item.clone();
+        assert!(conform(&mut item));
+        assert_eq!(item, kept);
+
+        assert!(!conform(&mut MediaItem::new("id", "")));
+        assert!(!conform(&mut MediaItem::new("i".repeat(256), "Title")));
+        // An empty id is allowed, for an item that cannot be played.
+        assert!(conform(&mut MediaItem::new("", "Library")));
+    }
+
+    #[tokio::test]
+    async fn an_answer_has_only_items_that_can_be_sent_and_at_most_a_page() {
+        struct Many;
+        impl MediaBrowser for Many {
+            async fn browse(&self, request: BrowseRequest) -> Result<BrowseResult, CommandError> {
+                if request.media_id.as_deref() == Some("untitled") {
+                    return Ok(BrowseResult::new(MediaItem::new("untitled", "")));
+                }
+                let mut items = vec![MediaItem::new("no title", "")];
+                items.extend((0..20).map(|i| MediaItem::new(i.to_string(), "Track")));
+                Ok(BrowseResult::new(MediaItem::new("r", "Root").items(items)))
+            }
+            async fn search(&self, _: SearchRequest) -> Result<SearchResult, CommandError> {
+                let items = (0..200).map(|i| MediaItem::new(i.to_string(), "Track"));
+                Ok(SearchResult::new(items))
+            }
+        }
+        let browser = erase(Arc::new(Many));
+        let mut request = BrowseRequest::new();
+        request.paging = Paging::new(1, 5);
+        let Ok(MediaAnswer::Browse(browsed)) = browser(MediaQuery::Browse(request)).await else {
+            panic!("no browse answer");
+        };
+        let items = browsed["media"]["items"].as_array().unwrap();
+        let ids: Vec<&str> = items
+            .iter()
+            .map(|i| i["media_id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, ["0", "1", "2", "3", "4"]);
+        assert_eq!(browsed["pagination"]["limit"], 5);
+
+        let Ok(MediaAnswer::Search(found)) =
+            browser(MediaQuery::Search(SearchRequest::new("x"))).await
+        else {
+            panic!("no search answer");
+        };
+        assert_eq!(found["media"].as_array().unwrap().len(), 10);
+
+        // The browsed item itself cannot be sent: the request fails.
+        let mut request = BrowseRequest::new();
+        request.media_id = Some("untitled".into());
+        let answer = browser(MediaQuery::Browse(request)).await;
+        assert!(matches!(answer, Err(CommandError::Failed(_))), "{answer:?}");
     }
 
     #[test]
