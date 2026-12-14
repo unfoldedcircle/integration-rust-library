@@ -173,6 +173,9 @@ _Changes in the next release_
 
 ### Changed
 
+- A device that connects keeps the states of its entities, unless it was unreachable before: a subscription or a
+  wake-up sent `UNAVAILABLE` and the state again within a millisecond for a device that connects at once, and a
+  Remote could keep the `UNAVAILABLE`. An unreachable device still makes its entities unavailable.
 - A driver with a setup flow and without a first setup page reports a first page of the library, with a note that
   says how to start the setup: the Remote starts a setup flow only for a driver with a first page. The rustdoc of
   `DriverMetadata::with_setup_form` says to keep that page static, since the Remote reads it again only when the
