@@ -8,7 +8,6 @@
 
 use tracing::info;
 use ucr_integration::i18n::{Args, Catalog, CatalogError};
-use ucr_integration::logging::Level;
 use ucr_integration::setup::{Confirmation, Field, Form, SetupContext, SetupError};
 use ucr_integration::{DriverMetadata, Integration, MessageTracing};
 
@@ -79,8 +78,8 @@ async fn setup(mut ctx: SetupContext, texts: Catalog) -> Result<(), SetupError> 
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // The debug level shows the traced messages.
-    ucr_integration::logging::init_with_level(Level::Debug);
+    // Info by default; `UC_LOG_LEVEL=debug` also shows the traced messages.
+    ucr_integration::logging::init();
 
     // The first page of the setup is part of the metadata: the Remote shows it before it
     // starts the flow, and keeps it until the version of the driver changes. So it only says

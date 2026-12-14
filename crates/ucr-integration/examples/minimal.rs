@@ -5,14 +5,13 @@
 //! integration with the URL `ws://<address of this computer>:9091`.
 
 use tracing::info;
-use ucr_integration::logging::Level;
 use ucr_integration::setup::{Field, Form};
 use ucr_integration::{DeviceState, DriverMetadata, Error, Integration, MessageTracing};
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {
-    // The debug level shows the traced messages.
-    ucr_integration::logging::init_with_level(Level::Debug);
+    // Info by default; `UC_LOG_LEVEL=debug` also shows the traced messages.
+    ucr_integration::logging::init();
 
     let metadata = DriverMetadata::new("minimal", "Minimal example", env!("CARGO_PKG_VERSION"))?
         .with_icon("uc:integration")

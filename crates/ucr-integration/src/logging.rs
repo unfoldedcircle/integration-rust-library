@@ -15,8 +15,11 @@
 //!
 //! Records of libraries that use the `log` facade appear in the same output.
 //!
-//! `RUST_LOG` works as usual, for example `RUST_LOG=debug,mdns_sd=info`: its default level is
+//! `RUST_LOG` works as usual, for example `RUST_LOG=debug,mdns_sd=trace`: its default level is
 //! the default level of the driver, and its levels per target apply in addition.
+//!
+//! The mDNS crate `mdns_sd` logs at most at info, also when the driver logs at debug or trace:
+//! below info it floods the output. `RUST_LOG` with a level for `mdns_sd` changes that.
 
 use std::fmt;
 use std::io::IsTerminal;
@@ -46,6 +49,8 @@ const FILTER_VARIABLE: &str = "RUST_LOG";
 const LEVEL_FILE: &str = "log_level.json";
 /// Set by systemd for a service whose output goes to the journal.
 const JOURNAL_VARIABLE: &str = "JOURNAL_STREAM";
+/// Targets that flood the output below a level, with that level, unless `RUST_LOG` names them.
+const QUIET_TARGETS: [(&str, Level); 1] = [("mdns_sd", Level::Info)];
 
 /// How much is logged: the level and everything more severe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -270,9 +275,10 @@ pub fn parse_override(value: &str) -> Result<Option<Level>, UnknownLevel> {
 /// `UC_LOG_LEVEL` (`trace`, `debug`, `info`, `warn` or `error`), or else info, as the
 /// default. A level the user chose with [`LogHandle::override_level`] overrides it.
 ///
-/// `RUST_LOG` takes precedence: its level, such as `debug` in `RUST_LOG=debug,mdns_sd=info`, is
-/// the default, and its levels per target, such as `mdns_sd=info`, apply in addition, also when
-/// the level changes. It is read in the form of [`Targets`]: a level, and `target=level`
+/// `RUST_LOG` takes precedence: its level, such as `debug` in `RUST_LOG=debug,mdns_sd=trace`, is
+/// the default, and its levels per target, such as `mdns_sd=trace`, apply in addition, also when
+/// the level changes. Without a level for it in `RUST_LOG`, `mdns_sd` logs at most at info,
+/// whatever the level of the driver: below it floods the output. It is read in the form of [`Targets`]: a level, and `target=level`
 /// entries, separated by commas; the span and field filters of `EnvFilter` are not supported.
 /// A value that cannot be read, such as an unknown level, is ignored with a warning.
 ///
@@ -348,8 +354,17 @@ pub fn init_with_level(level: Level) -> LogHandle {
 }
 
 /// The filter of the output, and the default level: that of `targets` if it has one, else
-/// `level`.
+/// `level`. The quiet targets are added unless `targets` names them.
 fn filter(level: Level, targets: Targets) -> (Targets, Targets, Level) {
+    let named: Vec<String> = targets
+        .iter()
+        .map(|(target, _)| target.to_owned())
+        .collect();
+    let quiet = QUIET_TARGETS
+        .into_iter()
+        .filter(|(target, _)| !named.iter().any(|named| named == target))
+        .map(|(target, level)| (target, level.filter()));
+    let targets = targets.with_targets(quiet);
     let default = targets.default_level().and_then(Level::of).unwrap_or(level);
     let filter = targets.clone().with_default(default.filter());
     (filter, targets, default)
@@ -677,6 +692,33 @@ mod tests {
 
         // A value that cannot be read: an unknown level.
         assert!("debug,noisy=loud".parse::<Targets>().is_err());
+    }
+
+    #[test]
+    fn mdns_sd_logs_at_most_info_unless_rust_log_names_it() {
+        let output = Output::default();
+        let (output_of, log) =
+            subscriber(Level::Debug, Targets::new(), true, false, output.clone());
+        tracing::subscriber::with_default(output_of, || {
+            debug!(target: "mdns_sd::service_daemon", "hidden");
+            info!(target: "mdns_sd::service_daemon", "shown");
+            debug!("shown");
+            // Also after the level changed.
+            log.set_level(Level::Trace);
+            trace!(target: "mdns_sd", "hidden");
+        });
+        let lines = output.lines();
+        assert_eq!(lines.len(), 2, "{lines:?}");
+
+        // RUST_LOG names it.
+        let output = Output::default();
+        let targets: Targets = "info,mdns_sd=debug".parse().unwrap();
+        let (output_of, _log) = subscriber(Level::Info, targets, true, false, output.clone());
+        tracing::subscriber::with_default(output_of, || {
+            debug!(target: "mdns_sd::service_daemon", "shown");
+            trace!(target: "mdns_sd::service_daemon", "hidden");
+        });
+        assert_eq!(output.lines().len(), 1);
     }
 
     #[test]
