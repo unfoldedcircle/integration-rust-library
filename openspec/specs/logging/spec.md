@@ -26,8 +26,8 @@ level and the message.
 - **THEN** the line contains the time and `INFO`
 
 ### Requirement: The log level is set at start and can be changed while running
-The default log level SHALL be the one given in code, or else the one in `UC_LOG_LEVEL`
-(`trace`, `debug`, `info`, `warn`, `error`), or else info. A level the user chose as an
+The default log level SHALL be the level in `RUST_LOG`, or else the one given in code, or else
+the one in `UC_LOG_LEVEL` (`trace`, `debug`, `info`, `warn`, `error`), or else info. A level the user chose as an
 override SHALL be used instead of the default. A driver SHALL be able to change the level
 while it runs.
 
@@ -104,3 +104,20 @@ selected, and to turn the value the user chose into an override or none.
 #### Scenario: No override yet
 - **WHEN** the field is shown while the default level is info and nothing overrides it
 - **THEN** "default" is selected and its text names info
+
+### Requirement: RUST_LOG sets levels per target
+The levels per target in `RUST_LOG`, such as `mdns_sd=info` in `RUST_LOG=debug,mdns_sd=info`,
+SHALL apply in addition to the default level, also when the level is changed or overridden while
+the driver runs. A `RUST_LOG` that cannot be read SHALL be ignored with a warning.
+
+#### Scenario: A chatty library
+- **WHEN** a driver starts with `RUST_LOG=debug,mdns_sd=info`
+- **THEN** it logs at debug, and the records of `mdns_sd` only from info
+
+#### Scenario: The level changes while the driver runs
+- **WHEN** the driver started with `RUST_LOG=debug,mdns_sd=info` and the user sets the level to trace
+- **THEN** it logs at trace, and the records of `mdns_sd` still only from info
+
+#### Scenario: A value that cannot be read
+- **WHEN** a driver starts with `RUST_LOG=debug,mdns_sd=loud`
+- **THEN** it logs a warning and uses the level it has without `RUST_LOG`
