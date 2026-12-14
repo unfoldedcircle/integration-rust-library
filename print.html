@@ -1,0 +1,1427 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Rust SDK for the UC Integration API</title>
+        <meta name="robots" content="noindex">
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="favicon-8114d1fc.png">
+        <link rel="stylesheet" href="css/variables-8adf115d.css">
+        <link rel="stylesheet" href="css/general-2459343d.css">
+        <link rel="stylesheet" href="css/chrome-ae938929.css">
+        <link rel="stylesheet" href="css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "";
+            const default_light_theme = "light";
+            const default_dark_theme = "navy";
+            window.path_to_searchindex_js = "searchindex-71eeeef4.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="toc-96d8f570.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Rust SDK for the UC Integration API</h1>
+
+                    <div class="right-buttons">
+                        <a href="print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/unfoldedcircle/integration-rust-library" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="introduction"><a class="header" href="#introduction">Introduction</a></h1>
+<p><code>ucr-integration</code> is a library for writing integration drivers for the Unfolded Circle Remote Two and Remote 3 in Rust.</p>
+<p>An integration driver is a WebSocket server that speaks the
+<a href="https://github.com/unfoldedcircle/core-api/tree/main/integration-api">Integration API</a>: the Remote connects to the
+driver, sets it up, subscribes to its entities and sends them commands. The library runs that server on
+<a href="https://tokio.rs">Tokio</a> and takes care of the protocol, so that a driver is mostly the code that talks to its devices.</p>
+<p>⚠️ The library is under development and not ready for use yet. Its interface can still change.</p>
+<p>This book is a cookbook: it shows how to do things with the library, with code from the
+<a href="https://github.com/unfoldedcircle/integration-rust-library/tree/main/crates/ucr-integration/examples">examples</a>. The
+types are documented in the crate (<code>cargo doc --open -p ucr-integration</code>).</p>
+<ul>
+<li><a href="#quick-start">Quick start</a>: run an example, read a minimal driver, and start a driver of your own.</li>
+<li><a href="#writing-the-setup-of-a-driver">The setup flow</a>: how a setup runs on the Remote, the standard flow, the examples and the reference.</li>
+<li><a href="#porting-a-driver-to-ucr-integration">Porting from Python or Node.js</a>: what a driver did there, and what to do instead.</li>
+<li><a href="#testing-a-driver">Testing a driver</a>: test a driver without a Remote and without a device.</li>
+</ul>
+<p>More chapters will follow: entities, devices and the supervisor, media browsing, voice assistants, logging, and
+packaging a driver for the Remote.</p>
+<p>The crates:</p>
+<ul>
+<li><code>ucr-integration</code>: the library for the driver.</li>
+<li><code>ucr-integration-testing</code>: a simulated Remote for testing a driver without a device.</li>
+</ul>
+<p>The source is on <a href="https://github.com/unfoldedcircle/integration-rust-library">GitHub</a>.</p>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="quick-start"><a class="header" href="#quick-start">Quick start</a></h1>
+<h2 id="run-an-example"><a class="header" href="#run-an-example">Run an example</a></h2>
+<p>The examples are drivers that can be run. They simulate their devices in the process: no hardware is needed.</p>
+<pre><code class="language-shell">git clone https://github.com/unfoldedcircle/integration-rust-library
+cd integration-rust-library
+cargo run --example minimal
+</code></pre>
+<p>Register it in the Remote as an external integration with the URL <code>ws://&lt;address of this computer&gt;:9091</code>. Each example
+has its own port, so several can run at once:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Example</th><th>Port</th><th>Shows</th></tr>
+</thead>
+<tbody>
+<tr><td><a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/minimal.rs"><code>minimal</code></a></td><td>9091</td><td>a driver without entities</td></tr>
+<tr><td><a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/switch.rs"><code>switch</code></a></td><td>9092</td><td>two entities that exist only in memory: a switch, and a button that turns the switch off</td></tr>
+<tr><td><a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/device.rs"><code>device</code></a></td><td>9093</td><td>a device with two entities, connected only while a Remote uses one of them</td></tr>
+<tr><td><a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/supervisor.rs"><code>supervisor</code></a></td><td>9096</td><td>a device that a supervisor keeps connected</td></tr>
+<tr><td><a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/long_command.rs"><code>long_command</code></a></td><td>9097</td><td>a remote entity whose commands take a while</td></tr>
+<tr><td><a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/media_browse.rs"><code>media_browse</code></a></td><td>9098</td><td>a media player whose library a Remote can browse and search</td></tr>
+<tr><td><a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/voice.rs"><code>voice</code></a></td><td>9099</td><td>a voice assistant that tells how much it heard</td></tr>
+</tbody>
+</table>
+</div>
+<p>The examples of a setup flow are listed in <a href="#the-examples">The examples</a>.</p>
+<h2 id="a-minimal-driver"><a class="header" href="#a-minimal-driver">A minimal driver</a></h2>
+<p><a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/minimal.rs"><code>minimal</code></a>
+has no entities yet: a Remote can connect to it, read its metadata and see its device state.</p>
+<p>The driver starts the log output. It logs at info level by default; <code>UC_LOG_LEVEL=debug</code> also shows the traced
+messages:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>ucr_integration::logging::init();
+<span class="boring">}</span></code></pre>
+<p>The metadata is what the Remote shows of the driver: its id, name and version, an icon and a description. The example
+listens on a port of its own, and has a first page for the setup. The Remote keeps that page until the version of the
+driver changes, so it only says what the driver does:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let metadata = DriverMetadata::new("minimal", "Minimal example", env!("CARGO_PKG_VERSION"))?
+    .with_icon("uc:integration")
+    .with_description("A driver without entities.")
+    .with_port(9091)
+    .with_setup_form(
+        Form::new("Minimal example").field(Field::label(
+            "info",
+            "About this example",
+            "A driver without entities. A Remote can connect to it, read its metadata and see its device state.",
+        )),
+    );
+<span class="boring">}</span></code></pre>
+<p>The builder binds the WebSocket server. <code>MessageTracing::All</code> logs every message exchanged with a Remote, at debug
+level:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let integration = Integration::builder(metadata)
+    .message_tracing(MessageTracing::All)
+    .bind()
+    .await?;
+info!("listening on {}", integration.local_addr());
+<span class="boring">}</span></code></pre>
+<p>The handle is how the driver talks to the library while it runs. A real driver sets the device state when it has
+connected to its device. Then the driver serves Remotes until Ctrl-C or SIGTERM, which is how the Remote stops a
+driver:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let handle = integration.handle();
+handle.set_device_state(DeviceState::Connected).await?;
+
+integration.run_until_shutdown().await
+<span class="boring">}</span></code></pre>
+<h2 id="an-entity"><a class="header" href="#an-entity">An entity</a></h2>
+<p>An entity is added with the code that executes its commands. The driver reports what the device says with <code>update</code>,
+whenever it says it. The library keeps the state and sends changes to the Remotes that use the entity:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let lamp = handle
+    .add_entity(
+        Switch::entity("switch.lamp", "Lamp"),
+        |lamp: EntityHandle&lt;Switch&gt;, command: SwitchCommand| async move {
+            let state = match command {
+                SwitchCommand::On =&gt; SwitchState::On,
+                SwitchCommand::Off =&gt; SwitchState::Off,
+                _ =&gt; return Err(CommandError::NotImplemented("only on and off".into())),
+            };
+            // Send the command to the device here.
+            lamp.update(state).await.ok();
+            Ok(())
+        },
+    )
+    .await?;
+
+lamp.update(SwitchState::Off).await?;
+<span class="boring">}</span></code></pre>
+<p>The example <a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/switch.rs"><code>switch</code></a>
+is a whole driver with entities.</p>
+<h2 id="a-driver-of-your-own"><a class="header" href="#a-driver-of-your-own">A driver of your own</a></h2>
+<p>Generate it from the <a href="https://github.com/unfoldedcircle/integration-rust-library/tree/main/template">template</a> with
+<a href="https://github.com/cargo-generate/cargo-generate">cargo-generate</a>:</p>
+<pre><code class="language-shell">cargo generate --git https://github.com/unfoldedcircle/integration-rust-library template
+</code></pre>
+<p>The new driver depends on the library from GitHub:</p>
+<pre><code class="language-toml">[dependencies]
+ucr-integration = { git = "https://github.com/unfoldedcircle/integration-rust-library" }
+</code></pre>
+<p><code>cargo run</code> starts it on your computer. Register it in the Remote as an external integration with the URL
+<code>ws://&lt;address of this computer&gt;:9090</code>.</p>
+<p>Its <code>package.sh</code> builds the archive that installs the driver on the Remote. Install the archive in the web configurator
+of the Remote: in the integrations, choose <em>Add new</em>, then <em>Install custom</em>. The README of the generated driver has the
+details.</p>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="writing-the-setup-of-a-driver"><a class="header" href="#writing-the-setup-of-a-driver">Writing the setup of a driver</a></h1>
+<p>This guide is for developers who write the setup of a driver with <code>ucr-integration</code>. It explains how a setup runs on
+the Remote, the two ways to write one, and walks through the examples. The <a href="#reference">reference</a> lists every part of
+the setup API. The types are in <code>ucr_integration::setup</code> unless the text says otherwise; their documentation is in the
+crate (<code>cargo doc --open -p ucr-integration</code>).</p>
+<p>The code excerpts are copied from the <a href="https://github.com/unfoldedcircle/integration-rust-library/tree/main/crates/ucr-integration/examples">examples</a>. The examples are the source:
+they compile, run and are kept up to date with the library.</p>
+<ul>
+<li><a href="#how-a-setup-runs-on-the-remote">How a setup runs on the Remote</a></li>
+<li><a href="#two-ways-to-write-a-setup">Two ways to write a setup</a></li>
+<li><a href="#the-standard-flow">The standard flow</a></li>
+<li><a href="#the-examples">The examples</a></li>
+<li><a href="#feature-and-example">Feature and example</a></li>
+<li><a href="#reference">Reference</a></li>
+</ul>
+<h2 id="how-a-setup-runs-on-the-remote"><a class="header" href="#how-a-setup-runs-on-the-remote">How a setup runs on the Remote</a></h2>
+<ol>
+<li><strong>The first page</strong> is part of the driver metadata: <code>DriverMetadata::with_setup_form</code>, or <code>setup_data_schema</code> in
+<code>driver.json</code>. The Remote shows it before the driver is involved, and keeps it until the version of the driver
+changes. Make it a static page that says what the driver does and what the user needs for the setup. A driver
+with a setup flow but without this page gets a page of the library that says how to start the setup.</li>
+<li><strong>The user starts the setup.</strong> The Remote sends the values of the first page, whether the driver is set up already
+(a reconfiguration), and the language of the user. The library starts the setup flow of the driver on a task of
+its own.</li>
+<li><strong>The flow shows pages.</strong> A page is a form with fields (<code>Form</code>) or a confirmation (<code>Confirmation</code>). Each question
+sends a page and returns when the user has answered. A page can be shown again with an error. While the flow works
+without a page, the library tells the Remote every 10 seconds that it is still working.</li>
+<li><strong>The flow returns.</strong> <code>Ok(())</code> completes the setup. An error (<code>SetupError</code>) ends it, and the Remote shows the error.</li>
+</ol>
+<p>The library does the work of the Integration API: it answers the requests, sends the pages and the result, waits
+100 ms after an answer for a Remote whose web configurator can miss a page that comes at once, and ends the setup on
+an abort or a timeout.</p>
+<p><strong>Abort and timeout.</strong> The setup ends when the user aborts it, when the Remote disconnects, when the same Remote starts
+another setup, or when the UI aborts it after its own timeout. The UI’s timeout depends on the power supply of the
+Remote, so the library sets none by default. A driver can set one with <code>IntegrationBuilder::setup_timeout</code>,
+overridden by the environment variable <code>UC_SETUP_TIMEOUT</code> in seconds; zero is no limit. The flow
+sees it as a <code>SetupError</code> of the kind <code>Aborted</code> from the question it waits on, or from its next one. A flow that has
+not returned 5 seconds after the abort is dropped. What has to end with the setup, such as a pairing mode of the
+device, belongs in a value that ends it when it is dropped. See <a href="#abort-and-timeout">Abort and timeout</a>.</p>
+<p><strong>One setup at a time.</strong> While a setup runs, another Remote that starts one gets <code>SERVICE_UNAVAILABLE</code>. A new setup of
+the same Remote aborts the old one, and starts after the old flow has returned.</p>
+<h2 id="two-ways-to-write-a-setup"><a class="header" href="#two-ways-to-write-a-setup">Two ways to write a setup</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>The driver has</th><th>Use</th><th>The driver writes</th></tr>
+</thead>
+<tbody>
+<tr><td>Devices that are found, paired, configured and stored: TVs, players, hubs, receivers, also one device or an account</td><td>the standard flow: <code>DeviceSetupFlow</code> with a <code>DeviceSetup</code></td><td>how a device is found (<code>discover</code>), paired (<code>pair</code>) and configured (settings pages), and its own menu entries</td></tr>
+<tr><td>A setup that fits no such outline</td><td>an own flow: a <code>SetupFlow</code>, often an <code>async fn</code> that takes a <code>SetupContext</code></td><td>the whole conversation, top to bottom</td></tr>
+</tbody>
+</table>
+</div>
+<p>Both are given to <code>IntegrationBuilder::setup</code>. The standard flow is an own flow too: <code>DeviceSetupFlow</code> implements
+<code>SetupFlow</code>. <a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/docs/adr/0006-a-setup-flow-is-one-asynchronous-function.md">ADR 0006</a> explains the decision.</p>
+<p>Start with the standard flow. It has the menu of a later setup, the search, the choice of a device, the backup and the
+storage, in every language of the library, and the driver cannot get them wrong.</p>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="the-standard-flow"><a class="header" href="#the-standard-flow">The standard flow</a></h1>
+<h2 id="what-the-user-sees"><a class="header" href="#what-the-user-sees">What the user sees</a></h2>
+<p><strong>A first setup</strong>, after the first page:</p>
+<ol>
+<li><strong>Search</strong> (<code>search</code>): an address that may stay empty, and the fields the driver adds with <code>search_field</code>. Without
+a search page (<code>without_search_page</code>), the setup starts at the next step.</li>
+<li><strong>Discover</strong> (<code>discover</code>, no page): the driver finds the devices for the search. Nothing found, or an address the
+driver rejects, shows the search page again with the message.</li>
+<li><strong>Choice</strong> (<code>choice</code>): a dropdown of the found devices, or a checkbox per device with <code>select_many</code>, and the fields
+the driver adds with <code>choice_field</code>. Not shown for the one device at an entered address, unless the driver added a
+field to it.</li>
+<li><strong>Pair</strong> (<code>pair</code>): the driver sets the chosen device up, with the pages it needs.</li>
+<li><strong>Settings</strong> (<code>settings.&lt;page&gt;</code>): the driver’s settings pages, in the order of <code>SETTINGS_PAGES</code>. A page without a
+form is skipped.</li>
+<li><strong>Store</strong> (<code>store</code>, no page): the library stores the device in place of all devices stored before.</li>
+</ol>
+<p>With <code>select_many</code>, steps 4 and 5 run for each chosen device, and all are stored together.</p>
+<p><strong>A later setup</strong> starts with the <strong>menu</strong> (<code>menu</code>): a dropdown of the actions (<code>action</code>). <code>configure</code> is selected
+when it is offered, <code>add</code> otherwise, and <code>reset</code> for <code>single_device</code> without settings:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Action</th><th>Offered when</th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>configure</code></td><td>a configured device has a settings form</td><td>asks for the device, then its settings pages, then store</td></tr>
+<tr><td><code>add</code></td><td>not <code>single_device</code></td><td>the steps of a first setup; the device is added to the others</td></tr>
+<tr><td><code>remove</code></td><td>a device is configured, not <code>single_device</code></td><td>asks for the device, then removes it</td></tr>
+<tr><td><code>reset</code></td><td>a device is configured, or <code>single_device</code></td><td>the steps of a first setup; replaces all devices</td></tr>
+<tr><td><code>backup_restore</code></td><td>always</td><td>the devices as JSON text to copy; a list pasted back replaces them</td></tr>
+<tr><td>the driver’s own actions</td><td><code>menu_actions</code>; one made with <code>MenuAction::for_device</code> only when a device is configured</td><td>for <code>MenuAction::for_device</code>, asks for the device; then the driver’s conversation <code>action</code>, then store what it returns</td></tr>
+</tbody>
+</table>
+</div>
+<p>An action for a device asks for the device on the <strong>device page</strong> (<code>device</code>): a dropdown of the configured devices
+(<code>device</code>), titled with the label of the action. For <code>configure</code> it lists only the devices with a settings form. With
+one device to choose from, and always with <code>single_device</code>, the page is skipped. The other actions need no device and
+show no device page. The Integration API cannot show a field depending on another one, so the menu cannot ask for a
+device only for some actions.</p>
+<p>With <code>with_log_level</code>, the menu has the action <code>log_level</code> as its last entry. It shows a page where the user overrides
+the log level of the driver or sets it back. It needs no device.</p>
+<p><strong>Enhanced options.</strong> With <code>with_expert_options</code>, a checkbox <code>expert</code> (“Configure enhanced options”) is on the first
+page of a first setup (the search page, or the choice page without one) and in the menu of a later setup. It doesn’t
+replace anything: the chosen action runs as without it, and the driver decides what more to show. The driver learns
+the choice in every call where it could show more:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Where</th><th>How</th></tr>
+</thead>
+<tbody>
+<tr><td><code>settings_form</code></td><td><code>SettingsContext::expert()</code>: return more fields, or a page only then</td></tr>
+<tr><td><code>pair</code> and <code>action</code></td><td><code>SetupUi::expert()</code>: ask more in the conversation</td></tr>
+<tr><td><code>discover</code></td><td><code>Search::expert()</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>In the menu it counts for <code>add</code>, <code>configure</code>, <code>reset</code> and the own actions; <code>remove</code> and <code>backup_restore</code> ignore it.
+<code>configure</code> is offered if a configured device has a settings form with or without the enhanced options. If the user
+chooses it without them and only the enhanced options have a form, the menu is shown again with a message.</p>
+<p>The steps are logged at debug level with their name and the id of their page: <code>menu</code>, <code>device</code>, <code>search</code>, <code>discover</code>,
+<code>choice</code>, <code>pair</code>, <code>settings.&lt;page&gt;</code>, <code>action</code>, <code>backup</code>, <code>log_level</code> and <code>store</code>.</p>
+<h2 id="three-kinds-of-page"><a class="header" href="#three-kinds-of-page">Three kinds of page</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Kind</th><th>Pages</th><th>Built by</th><th>Shown, shown again and aborted by</th></tr>
+</thead>
+<tbody>
+<tr><td>Library page</td><td>menu, device, search, choice, backup, log level</td><td>the library; the driver adds fields with <code>search_field</code> and <code>choice_field</code></td><td>the library</td></tr>
+<tr><td>Declared page</td><td>the settings pages, named in <code>SETTINGS_PAGES</code></td><td>the driver: <code>settings_form</code> returns the form, <code>apply_settings</code> takes the values</td><td>the library</td></tr>
+<tr><td>Conversation</td><td>the pages of <code>pair</code> and <code>action</code></td><td>the driver, through <code>SetupUi</code></td><td>the driver, through <code>SetupUi</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>A declared page is a form in and values out: the library shows it, shows it again when the values are rejected, and
+handles the abort. A pairing is a conversation, because a session with the device spans its pages: a PIN, a
+confirmation on the device, a wait for the device.</p>
+<h2 id="the-rules"><a class="header" href="#the-rules">The rules</a></h2>
+<ul>
+<li><strong>The library stores, the driver never stores.</strong> The devices are stored in the step <code>store</code>, after the last page,
+and only if the setup was not aborted. The running driver learns of them from <code>DeviceStore::changes</code>, as
+<a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/devices.rs"><code>devices.rs</code></a> shows.</li>
+<li><strong>The driver holds a <code>SetupUi</code> only in a conversation:</strong> in <code>pair</code> and <code>action</code>. <code>discover</code> gets a <code>Search</code> and shows
+no page. <code>settings_form</code> is a plain function without I/O; the library also calls it to know whether the menu offers
+<code>configure</code>. <code>apply_settings</code> shows no page.</li>
+<li><strong>The library drops the call when the setup is aborted:</strong> <code>discover</code>, <code>pair</code>, <code>apply_settings</code> and <code>action</code>. Do not
+catch the abort; end what has to end in a <code>Drop</code>.</li>
+<li><strong>Invalid input shows a page again where the library owns the page.</strong> An error of the kind <code>InvalidInput</code> from
+<code>discover</code> shows the search page again with its message, and from <code>apply_settings</code> the same settings page. Any other
+error ends the setup. In a conversation, the driver shows its page again itself, with <code>SetupUi::ask_again</code> or
+<code>Confirmation::error</code>.</li>
+<li><strong>The id of a device is its identity.</strong> <code>Candidate::new</code> takes the id the device will have when it is stored
+(<code>DeviceConfig::id</code>). A device found twice with the same id is left out with a warning. When the user adds a device,
+devices that are configured already are left out of the choice. A device that <code>pair</code>, <code>apply_settings</code> or <code>action</code>
+returns with the id of another configured device is refused as already configured.</li>
+<li><strong>The values of earlier pages are kept.</strong> <code>Search::values</code> has the values of the first page and of the search page;
+<code>SetupUi::answers</code> also those of the choice page. A later page wins for the same id. In an action, <code>answers</code> has the
+values of the first page.</li>
+</ul>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="the-examples"><a class="header" href="#the-examples">The examples</a></h1>
+<p>Each example simulates its devices in the process: no hardware is needed. Run one, register it in the Remote as an
+external integration with the URL <code>ws://&lt;address of this computer&gt;:&lt;port&gt;</code>, and start its setup. Each has its own port,
+so several can run at once. Its first page says what it shows, and its texts are in
+<a href="https://github.com/unfoldedcircle/integration-rust-library/tree/main/crates/ucr-integration/examples/locales"><code>examples/locales</code></a>, in English and German.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Example</th><th>Port</th><th>Shows</th></tr>
+</thead>
+<tbody>
+<tr><td><a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/setup_tv.rs"><code>setup_tv</code></a></td><td>9101</td><td>the smallest standard flow: one device, an address, no pairing, one settings page</td></tr>
+<tr><td><a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/setup_media.rs"><code>setup_media</code></a></td><td>9102</td><td>a pairing that is a conversation, a choice field, an own action for a device</td></tr>
+<tr><td><a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/setup_hub.rs"><code>setup_hub</code></a></td><td>9103</td><td>several devices at once, a page that moves on by itself, own actions, backup and log level pages</td></tr>
+<tr><td><a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/setup_receiver.rs"><code>setup_receiver</code></a></td><td>9104</td><td>several settings pages with validation, <code>configure</code>, unit tests of the declared pages</td></tr>
+<tr><td><a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/setup.rs"><code>setup</code></a></td><td>9095</td><td>an own flow with a <code>SetupContext</code></td></tr>
+<tr><td><a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/devices.rs"><code>devices</code></a></td><td>9094</td><td>the standard flow with a running driver that follows the stored devices</td></tr>
+</tbody>
+</table>
+</div>
+<pre><code class="language-shell">cargo run --example setup_tv
+</code></pre>
+<h2 id="setup_tv-the-smallest-standard-flow"><a class="header" href="#setup_tv-the-smallest-standard-flow"><code>setup_tv</code>: the smallest standard flow</a></h2>
+<p>A TV with an IP address and a pre-shared key, one per driver. The TV answers at any IPv4 address; its key is <code>0000</code>.</p>
+<p>The flow has one device (<code>single_device</code>): the menu of a later setup has no <code>add</code> and no <code>remove</code>, no device page
+follows an action, and a new setup replaces the TV. The search page gets an own field for the key, and the catalog of the
+example words the note of the search page for TVs:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let key = Field::password("key", texts.text("search.key")).pattern("^[0-9]{4}$");
+let setup = TvSetup {
+    texts: texts.clone(),
+};
+let flow = DeviceSetupFlow::new(setup, tvs.clone())
+    .single_device()
+    .search_field(key)
+    // The catalog has its own note for the address of the search page,
+    // `setup.devices.address.note`.
+    .with_texts(&amp;texts);
+<span class="boring">}</span></code></pre>
+<p><code>discover</code> gets what the user entered. It rejects an address that is not one, and a wrong key, with an error of
+invalid input: the library shows the search page again with the message, and the user corrects it. Without an address
+it finds nothing, and the library shows the search page again with “No device was found.”:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let Some(address) = search.address() else {
+    return Ok(Vec::new());
+};
+// An error of invalid input shows the search page again with its message.
+let address: Ipv4Addr = address
+    .parse()
+    .map_err(|_| SetupError::invalid_input(self.texts.text("error.not_an_address")))?;
+// The value of the own field of the search page. A real driver asks the TV with it.
+if search.values().get("key") != Some(KEY) {
+    return Err(SetupError::invalid_input(
+        self.texts.text("error.wrong_key"),
+    ));
+}
+<span class="boring">}</span></code></pre>
+<p>One device at an entered address needs no choice page. The TV needs no pairing: <code>pair</code> returns it at once. The one
+settings page is the default of <code>SETTINGS_PAGES</code>, <code>settings</code>; it follows the pairing, and the menu offers it as
+<code>configure</code>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>async fn pair(&amp;self, _ui: &amp;mut SetupUi, tv: Tv) -&gt; Result&lt;Tv, SetupError&gt; {
+    // No pairing: the key was all the TV needs.
+    Ok(tv)
+}
+
+fn settings_form(&amp;self, _page: &amp;str, tv: &amp;Tv, _ctx: &amp;SettingsContext) -&gt; Option&lt;Form&gt; {
+    let texts = &amp;self.texts;
+    // The pattern keeps the user from leaving the name empty.
+    let name = Field::text("name", texts.text("settings.name"))
+        .value(&amp;tv.name)
+        .pattern(r".*\S.*");
+    let wake = Field::checkbox("wake_on_lan", texts.text("settings.wake"), tv.wake_on_lan);
+    let form = Form::new(texts.text("settings.title")).field(name);
+    Some(form.field(wake))
+}
+<span class="boring">}</span></code></pre>
+<h2 id="setup_media-a-pairing-that-is-a-conversation"><a class="header" href="#setup_media-a-pairing-that-is-a-conversation"><code>setup_media</code>: a pairing that is a conversation</a></h2>
+<p>Media players that pair like an Apple TV. Two are found in the network; the PIN is <code>1234</code>, and the imaginary user
+forgets to allow the Remote the first time.</p>
+<p>There is no search page: the setup starts with the choice of the found players. The choice page has an own checkbox,
+which <code>pair</code> reads from <code>SetupUi::answers</code>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let flow = DeviceSetupFlow::new(setup, players.clone())
+    .without_search_page()
+    .choice_field(global_volume)
+    // `SetupUi::text` reads the texts of the conversation from it.
+    .with_texts(&amp;texts);
+<span class="boring">}</span></code></pre>
+<p><code>Found</code> is a type of its own: what the search knows of a player. <code>pair</code> turns it into the stored <code>Player</code>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>async fn pair(&amp;self, ui: &amp;mut SetupUi, found: Found) -&gt; Result&lt;Player, SetupError&gt; {
+    let credentials = pair_player(ui, &amp;found).await?;
+    Ok(Player {
+        id: found.id,
+        name: found.name,
+        address: found.address,
+        credentials,
+        // The own field of the choice page.
+        global_volume: ui.answers().checked("global_volume"),
+    })
+}
+<span class="boring">}</span></code></pre>
+<p>The conversation has three pages. A wrong PIN shows the form again with <code>ask_again</code>; the Remote keeps what the user
+entered. After three wrong PINs the setup ends with an authorization error. The confirmation is shown again with an
+error until the player has seen the user allow it. The last page moves on by itself when the player has stored the
+pairing (<code>wait_for</code>):</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let mut input = ui.ask(form).await?;
+let mut tries = 1;
+while !pairing.pin_is_right(input.text("pin")?) {
+    if tries == TRIES {
+        return Err(SetupError::authorization(ui.text("pin.too_many")));
+    }
+    tries += 1;
+    // The same form again, with the message. The Remote keeps what the user entered.
+    input = ui.ask_again(ui.text("pin.wrong")).await?;
+}
+
+// The user allows the Remote on the screen of the player, then continues. Until the
+// player has seen it, the same page again with an error.
+let page = Confirmation::new(ui.text("allow.title"))
+    .id("allow")
+    .message(ui.format("allow.message", &amp;name))
+    .footer(ui.text("allow.footer"));
+ui.confirm(page.clone()).await?;
+while !pairing.allowed() {
+    ui.confirm(page.clone().error(ui.text("allow.not_yet")))
+        .await?;
+}
+
+// A page while the player stores the pairing: it moves on by itself.
+let page = Confirmation::new(ui.text("finish.title"))
+    .id("finish")
+    .message(ui.format("finish.message", &amp;name));
+let credentials = ui.wait_for(page, pairing.finish()).await?;
+<span class="boring">}</span></code></pre>
+<p>The texts come from <code>SetupUi::text</code> and <code>SetupUi::format</code>: the catalog given with <code>with_texts</code>, laid over the one of
+the library.</p>
+<p><strong>Abort.</strong> The player is in pairing mode while the value <code>pairing</code> lives. When the user aborts the setup, the library
+drops the call of <code>pair</code>, and with it <code>pairing</code>, whose <code>Drop</code> ends the pairing mode. The driver does nothing else for
+the abort.</p>
+<p>The menu of a later setup has an own action for a player, which pairs it again. With several players, the user
+chooses the player on the device page. The library stores the player it returns in place of the chosen one:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>fn menu_actions(&amp;self) -&gt; Vec&lt;MenuAction&gt; {
+    vec![MenuAction::for_device(
+        "pair_again",
+        self.texts.text("menu.pair_again"),
+    )]
+}
+<span class="boring">}</span></code></pre>
+<h2 id="setup_hub-several-hubs-a-page-that-moves-on-by-itself"><a class="header" href="#setup_hub-several-hubs-a-page-that-moves-on-by-itself"><code>setup_hub</code>: several hubs, a page that moves on by itself</a></h2>
+<p>Hubs that are linked with a button, as Philips Hue bridges are. Two are found in the network, any other by its IP
+address. The imaginary user presses the link button too late the first time.</p>
+<p>The user can tick several hubs (<code>select_many</code>): each is linked and configured in turn, and all are stored in one
+write. If one fails, none is stored. The menu also offers the log level (<code>with_log_level</code>):</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let flow = DeviceSetupFlow::new(HubSetup { texts }, hubs.clone())
+    .select_many()
+    // The menu of a later setup also offers the log level, as its last action.
+    .with_log_level(log);
+<span class="boring">}</span></code></pre>
+<p>Linking shows a page with a picture of the button while the driver asks the hub for a key. The page moves on by itself
+when the hub gives one. When the hub saw no press, the same page is shown again with an error:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let mut page = Confirmation::new(self.texts.text("link.title"))
+    .id("link")
+    .message(self.texts.format("link.message", &amp;name))
+    .image(LINK_BUTTON);
+for attempt in 1..=TRIES {
+    // The page is shown while the driver asks the hub for a key.
+    match ui.wait_for(page.clone(), request_key(hub, attempt)).await? {
+        Some(key) =&gt; return Ok(key),
+        None =&gt; page = page.error(self.texts.text("link.not_pressed")),
+    }
+}
+Err(SetupError::timeout(self.texts.text("link.timeout")))
+<span class="boring">}</span></code></pre>
+<p>If the user selects <em>Next</em> before the hub gave a key, the Remote waits for the next page as after any page.</p>
+<p>The settings page has a number with a range and a unit, a dropdown with the stored value selected, and a checkbox. The
+menu has two own actions: one for a hub, chosen on the device page, which links it again and changes it, and one
+without a hub, which shows no device page and changes nothing:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>fn menu_actions(&amp;self) -&gt; Vec&lt;MenuAction&gt; {
+    vec![
+        MenuAction::for_device("link_again", self.texts.text("menu.link_again")),
+        MenuAction::new("search_lights", self.texts.text("menu.search_lights")),
+    ]
+}
+<span class="boring">}</span></code></pre>
+<p>An action returns the device to store, or <code>None</code> to store nothing. An action without a device that returns one adds
+it, or replaces the device with its id.</p>
+<h2 id="setup_receiver-several-settings-pages"><a class="header" href="#setup_receiver-several-settings-pages"><code>setup_receiver</code>: several settings pages</a></h2>
+<p>AV receivers that need no pairing. Two are found in the network, any other by its IP address. Their settings are two
+declared pages:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>const SETTINGS_PAGES: &amp;'static [&amp;'static str] = &amp;["connection", "zones"];
+<span class="boring">}</span></code></pre>
+<p><code>settings_form</code> builds a page from the receiver as the earlier pages left it, or returns <code>None</code> to skip it. The page
+<code>zones</code> is only for a receiver with more than one zone. <code>SettingsContext::is_new()</code> is <code>true</code> after the pairing and
+<code>false</code> when the user configures the receiver from the menu; then the page <code>connection</code> also has the address:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>"connection" =&gt; {
+    let mut form = Form::new(texts.text("connection.title"));
+    // A new receiver was just found at its address; a configured one may have
+    // moved.
+    if !ctx.is_new() {
+        let address = Field::text("address", texts.text("connection.address"))
+            .value(receiver.address.to_string());
+        form = form.field(address);
+    }
+<span class="boring">}</span></code></pre>
+<p><code>apply_settings</code> returns the receiver with the values of the page. An error of invalid input shows the same page again
+with the message; the Remote keeps what the user entered. <code>InputValues::parse</code> returns such an error for a value that
+cannot be parsed, and the example adds a check that the page cannot do:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>if input.get("address").is_some() {
+    receiver.address = input.parse("address")?;
+}
+receiver.volume_step = input.parse("volume_step")?;
+let startup: u8 = input.parse("startup_volume")?;
+let max: u8 = input.parse("max_volume")?;
+// A check the page cannot do: the same page again, with the message.
+if startup &gt; max {
+    let args = Args::new().with("max", max);
+    let message = self.texts.format("connection.too_loud", &amp;args);
+    return Err(SetupError::invalid_input(message));
+}
+<span class="boring">}</span></code></pre>
+<p>The page <code>zones</code> has a text field per zone, <code>zone.0</code>, <code>zone.1</code> and so on; <code>InputValues::iter</code> reads them all.</p>
+<p>Declared pages are plain functions, so they are tested without a Remote. <code>InputValues</code> can be collected from pairs of
+field id and value. Run the tests with <code>cargo test --example setup_receiver</code>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>#[tokio::test]
+async fn a_startup_volume_above_the_maximum_is_rejected() {
+    let input: InputValues = [
+        ("volume_step", "1.5"),
+        ("startup_volume", "60"),
+        ("max_volume", "50"),
+    ]
+    .into_iter()
+    .collect();
+    let error = setup()
+        .apply_settings("connection", living_room(), &amp;input)
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind(), SetupErrorKind::InvalidInput);
+}
+<span class="boring">}</span></code></pre>
+<h2 id="setup-an-own-flow"><a class="header" href="#setup-an-own-flow"><code>setup</code>: an own flow</a></h2>
+<p>A flow of its own is an <code>async fn</code> that takes a <code>SetupContext</code> and reads top to bottom. The example asks for an
+address, shows a page while it connects, asks for a PIN until it is right (<code>0815</code>), and asks for a confirmation:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>// Work while a page is shown: the page moves on by itself when the work is done.
+let address_arg = Args::new().with("address", address.as_str());
+let connecting = Confirmation::new(texts.text("connect.title"))
+    .message(texts.format("connect.message", &amp;address_arg));
+ctx.wait_for(connecting, connect(&amp;address)).await?;
+<span class="boring">}</span></code></pre>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let mut input = ctx.ask(pairing.clone()).await?;
+while input.text("pin")? != PIN {
+    input = ctx
+        .ask_again(pairing.clone(), texts.text("pairing.wrong_pin"))
+        .await?;
+}
+<span class="boring">}</span></code></pre>
+<p>A closure gives the flow what it needs: <code>.setup(move |ctx| setup(ctx, texts.clone()))</code>. An own flow stores its
+configuration itself, with <code>config::ConfigStore</code> for example, and only if the setup was not aborted
+(<code>SetupContext::is_aborted</code>).</p>
+<h2 id="feature-and-example"><a class="header" href="#feature-and-example">Feature and example</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Feature</th><th>Example</th></tr>
+</thead>
+<tbody>
+<tr><td>A static first page, <code>DriverMetadata::with_setup_form</code></td><td>all</td></tr>
+<tr><td><code>DeviceSetupFlow::single_device</code></td><td><code>setup_tv</code></td></tr>
+<tr><td>The search page with an address, <code>Search::address</code></td><td><code>setup_tv</code>, <code>setup_hub</code>, <code>setup_receiver</code></td></tr>
+<tr><td><code>DeviceSetupFlow::search_field</code>, <code>Search::values</code></td><td><code>setup_tv</code></td></tr>
+<tr><td>Nothing found, or a rejected address: the search page again</td><td><code>setup_tv</code></td></tr>
+<tr><td><code>DeviceSetupFlow::without_search_page</code></td><td><code>setup_media</code></td></tr>
+<tr><td><code>DeviceSetupFlow::choice_field</code>, <code>SetupUi::answers</code></td><td><code>setup_media</code></td></tr>
+<tr><td><code>DeviceSetupFlow::select_many</code></td><td><code>setup_hub</code></td></tr>
+<tr><td><code>DeviceSetupFlow::with_texts</code>, <code>SetupUi::text</code>, <code>SetupUi::format</code></td><td><code>setup_media</code> (<code>with_texts</code> also <code>setup_tv</code>)</td></tr>
+<tr><td><code>DeviceSetupFlow::with_log_level</code>, the log level action</td><td><code>setup_hub</code>, <code>devices</code></td></tr>
+<tr><td><code>DeviceSetupFlow::with_expert_options</code>, <code>SettingsContext::expert</code>, a page only with the enhanced options</td><td><code>devices</code></td></tr>
+<tr><td>The backup page</td><td>the menu of every standard flow</td></tr>
+<tr><td><code>DeviceSetup::Found</code> of its own type</td><td><code>setup_media</code>, <code>setup_hub</code></td></tr>
+<tr><td><code>pair</code> without pages</td><td><code>setup_tv</code>, <code>setup_receiver</code></td></tr>
+<tr><td><code>SetupUi::ask</code>, <code>SetupUi::ask_again</code></td><td><code>setup_media</code></td></tr>
+<tr><td><code>SetupUi::confirm</code>, <code>Confirmation::error</code></td><td><code>setup_media</code></td></tr>
+<tr><td><code>SetupUi::wait_for</code></td><td><code>setup_media</code>, <code>setup_hub</code>, <code>devices</code></td></tr>
+<tr><td><code>Confirmation::error</code> with <code>wait_for</code>, <code>Confirmation::image</code></td><td><code>setup_hub</code></td></tr>
+<tr><td><code>Form::id</code>, <code>Confirmation::id</code></td><td><code>setup_media</code>, <code>setup_hub</code></td></tr>
+<tr><td>Abort: a value that ends the pairing mode on <code>Drop</code></td><td><code>setup_media</code></td></tr>
+<tr><td><code>SETTINGS_PAGES</code> with one page (the default)</td><td><code>setup_tv</code>, <code>setup_hub</code></td></tr>
+<tr><td><code>SETTINGS_PAGES</code> with several pages, a page skipped, <code>SettingsContext::is_new</code></td><td><code>setup_receiver</code></td></tr>
+<tr><td><code>apply_settings</code> that rejects values</td><td><code>setup_receiver</code>, <code>devices</code></td></tr>
+<tr><td><code>configure</code> in the menu</td><td><code>setup_tv</code>, <code>setup_hub</code>, <code>setup_receiver</code></td></tr>
+<tr><td><code>MenuAction::for_device</code>, an action that changes the device</td><td><code>setup_media</code>, <code>setup_hub</code></td></tr>
+<tr><td><code>MenuAction::new</code>, an action that changes nothing</td><td><code>setup_hub</code></td></tr>
+<tr><td><code>InputValues::get</code>, <code>text</code>, <code>parse</code>, <code>checked</code></td><td><code>setup_tv</code>, <code>setup_hub</code>, <code>setup_receiver</code></td></tr>
+<tr><td><code>InputValues::iter</code></td><td><code>setup_receiver</code></td></tr>
+<tr><td><code>InputValues</code> from pairs (<code>FromIterator</code>), unit tests of declared pages</td><td><code>setup_receiver</code></td></tr>
+<tr><td><code>SetupError::invalid_input</code>, <code>authorization</code>, <code>timeout</code>, <code>not_supported</code></td><td><code>setup_tv</code>, <code>setup_media</code>, <code>setup_hub</code></td></tr>
+<tr><td>Fields: <code>text</code> with <code>value</code> and <code>pattern</code>, <code>password</code>, <code>number</code> with <code>min</code>, <code>max</code>, <code>steps</code>, <code>decimals</code>, <code>unit</code>, <code>checkbox</code>, <code>dropdown</code> with <code>selected</code>, <code>label</code></td><td><code>setup_tv</code>, <code>setup_hub</code>, <code>setup_receiver</code></td></tr>
+<tr><td>An own flow: <code>SetupContext::ask</code>, <code>ask_again</code>, <code>confirm</code>, <code>wait_for</code>, <code>reconfigure</code>, <code>language</code></td><td><code>setup</code></td></tr>
+<tr><td>The running driver follows the stored devices, <code>DeviceStore::changes</code></td><td><code>devices</code></td></tr>
+<tr><td><code>SetupContext::aborted</code>, <code>abort_signal</code>, <code>is_aborted</code>; <code>Field::textarea</code></td><td>the rustdoc of these items</td></tr>
+<tr><td><code>Search::discovery</code>, <code>SetupUi::discovery</code>, <code>SetupContext::discovery</code></td><td>the rustdoc of the module <code>discovery</code>; the examples have no devices in the network</td></tr>
+</tbody>
+</table>
+</div>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="reference"><a class="header" href="#reference">Reference</a></h1>
+<h2 id="devicesetupflow"><a class="header" href="#devicesetupflow"><code>DeviceSetupFlow</code></a></h2>
+<p><code>DeviceSetupFlow::new(setup, devices)</code> makes the flow from the driver’s <code>DeviceSetup</code> and the <code>config::DeviceStore</code>
+that keeps the devices. Give it to <code>IntegrationBuilder::setup</code>. The options:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Option</th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>search_field(field)</code></td><td>Adds a field to the search page, below the address. Its value is in <code>Search::values</code> and in <code>SetupUi::answers</code>.</td></tr>
+<tr><td><code>without_search_page()</code></td><td>No search page: <code>discover</code> searches the network at once, and the first page is the choice. Nothing found fails the setup as not found.</td></tr>
+<tr><td><code>choice_field(field)</code></td><td>Adds a field to the choice page, below the choice. Its value is in <code>SetupUi::answers</code> while the driver pairs. With such a field, the choice page is also shown for the one device at an entered address.</td></tr>
+<tr><td><code>select_many()</code></td><td>A checkbox per found device, with the id <code>choice.&lt;device id&gt;</code>. The chosen devices are paired and configured in turn and stored in one write; if one fails, none is stored. None ticked shows the page again. No effect with <code>single_device</code>.</td></tr>
+<tr><td><code>single_device()</code></td><td>One device: no device page, and the menu has no <code>add</code> and no <code>remove</code>. <code>configure</code> and the own actions for a device get the stored device; a first setup, <code>reset</code> and a device returned by an own action without a device replace it. A backup with more than one device is refused.</td></tr>
+<tr><td><code>with_expert_options()</code></td><td>A checkbox <code>expert</code> for enhanced options on the first page of a first setup and in the menu. The chosen action still runs; the driver shows more where <code>SettingsContext::expert</code>, <code>SetupUi::expert</code> or <code>Search::expert</code> is <code>true</code>. See <a href="#what-the-user-sees">What the user sees</a>.</td></tr>
+<tr><td><code>with_log_level(log)</code></td><td>Feature <code>logging</code>. The menu of a later setup gets the action <code>log_level</code>, the last one, for a page where the user overrides the log level or sets it back (<code>logging::LogHandle::override_level</code>).</td></tr>
+<tr><td><code>with_texts(&amp;catalog)</code></td><td>Takes the texts of the pages from the catalog where it has their keys, and from the library otherwise. See <a href="#texts-and-catalogs">Texts and catalogs</a>.</td></tr>
+</tbody>
+</table>
+</div>
+<p>The fields of the library pages have the ids of the setups of existing drivers: <code>action</code> in the menu, <code>expert</code> for
+the checkbox of the enhanced options, <code>device</code> on the device page, <code>address</code> on the search page, <code>choice</code> for the found devices, and <code>config</code> on the
+backup page.</p>
+<p>The backup is the list of devices as JSON, in the form the <code>DeviceStore</code> keeps them, in a text field to copy. A list
+pasted back replaces all devices. A text that is not a list of devices, a device without an id, or an id twice is
+refused on the same page, and nothing changes. The backup contains what the devices store, credentials included.</p>
+<h2 id="devicesetup"><a class="header" href="#devicesetup"><code>DeviceSetup</code></a></h2>
+<p>The part of the setup that differs from driver to driver.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Item</th><th>Kind</th><th>What it is</th></tr>
+</thead>
+<tbody>
+<tr><td><code>type Device</code></td><td>required</td><td>A configured device, as it is stored. Implements <code>config::DeviceConfig</code>: <code>Serialize</code>, <code>Deserialize</code>, <code>Clone</code>, <code>PartialEq</code>, an <code>id</code> and a <code>name</code>.</td></tr>
+<tr><td><code>type Found</code></td><td>required</td><td>What <code>discover</code> knows of a device and <code>pair</code> needs. Often <code>Device</code> itself.</td></tr>
+<tr><td><code>const SETTINGS_PAGES</code></td><td>optional</td><td>The names of the settings pages, in their order. Each name is given to <code>settings_form</code> and <code>apply_settings</code>, and the page has the id <code>settings.&lt;name&gt;</code>. Default: <code>["settings"]</code>.</td></tr>
+<tr><td><code>discover(&amp;self, &amp;Search)</code></td><td>required, no page</td><td>The devices for what the user entered: the device at <code>Search::address</code>, or without one the devices in the network. Returns <code>Candidate</code>s. Nothing found, or an error of the kind <code>InvalidInput</code>, shows the search page again with the message; without a search page the setup fails as not found. Other errors end the setup.</td></tr>
+<tr><td><code>pair(&amp;self, &amp;mut SetupUi, Found)</code></td><td>required, conversation</td><td>Sets the chosen device up and returns it as it is stored. A device that needs no pairing is returned at once. In a first setup or a reset, the configured devices are replaced only after the last step, so the running driver is still connected to them meanwhile: a device that accepts one connection only may need the driver to let go of it first.</td></tr>
+<tr><td><code>settings_form(&amp;self, page, &amp;Device, &amp;SettingsContext)</code></td><td>optional, declared page</td><td>The form of the settings page for the device, or <code>None</code> to skip it. <code>SettingsContext::is_new()</code> is <code>true</code> after the pairing and <code>false</code> from the menu; <code>SettingsContext::expert()</code> is <code>true</code> when the user chose the enhanced options. Without I/O. Default: <code>None</code> for every page, so no settings pages and no <code>configure</code>.</td></tr>
+<tr><td><code>apply_settings(&amp;self, page, Device, &amp;InputValues)</code></td><td>optional, declared page</td><td>Returns the device with the values of the page. An error of the kind <code>InvalidInput</code>, also from <code>InputValues::parse</code>, shows the same page again with the message. Other errors end the setup. Default: the device unchanged.</td></tr>
+<tr><td><code>menu_actions(&amp;self)</code></td><td>optional</td><td>The driver’s own entries in the menu, after those of the library. An id of the library (<code>add</code>, <code>configure</code>, <code>remove</code>, <code>reset</code>, <code>backup_restore</code>) is left out, with an error in the log. Default: none.</td></tr>
+<tr><td><code>action(&amp;self, &amp;mut SetupUi, action, Option&lt;Device&gt;)</code></td><td>optional, conversation</td><td>Runs the own action with the id <code>action</code>. <code>device</code> is the device the user chose for an action made with <code>MenuAction::for_device</code>. Returns the device to store, or <code>None</code> to change nothing. Default: not supported.</td></tr>
+</tbody>
+</table>
+</div>
+<p>What a returned device does:</p>
+<ul>
+<li><strong>From <code>pair</code> and <code>apply_settings</code>:</strong> it is stored at the end of the setup. When the user adds a device, an id of a
+configured device is refused as already configured. When the user configures a device, the device returned takes
+its place, also with another id, unless the id is of another configured device.</li>
+<li><strong>From <code>action</code> with a device:</strong> it takes the place of the chosen device; an id of another configured device is
+refused. <strong>Without a device:</strong> it is added, or replaces the device with its id; with <code>single_device</code> it replaces the
+one device.</li>
+</ul>
+<p>A device returned with the id of a configured one reaches the running driver as <code>DeviceChange::Updated</code>, with the
+device as it was and as it is now. The device is stored as it is: what the running driver stored for it while the user
+answered is overwritten.</p>
+<p>A panic in a method is caught as one in a <code>SetupFlow</code>: the setup ends with an error the user sees. This needs
+unwinding; built with <code>panic = "abort"</code>, the driver ends instead.</p>
+<h2 id="settingscontext"><a class="header" href="#settingscontext"><code>SettingsContext</code></a></h2>
+<p>What a settings page is built for, given to <code>settings_form</code>.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method</th><th>Returns</th></tr>
+</thead>
+<tbody>
+<tr><td><code>is_new()</code></td><td><code>true</code> after the pairing, <code>false</code> when the user configures the device from the menu.</td></tr>
+<tr><td><code>expert()</code></td><td>Whether the user chose the enhanced options (<code>with_expert_options</code>).</td></tr>
+<tr><td><code>SettingsContext::new(is_new, expert)</code></td><td>A context for a unit test of <code>settings_form</code>.</td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="candidate"><a class="header" href="#candidate"><code>Candidate</code></a></h2>
+<p><code>Candidate::new(id, label, found)</code>: a device that <code>discover</code> found. <code>id</code> is the id the device will have when it is
+stored: it tells whether the device is configured already. <code>label</code> is the text the user chooses it by. <code>found</code> is given
+to <code>pair</code>.</p>
+<h2 id="search"><a class="header" href="#search"><code>Search</code></a></h2>
+<p>What the user entered on the search page, for <code>discover</code>.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method</th><th>Returns</th></tr>
+</thead>
+<tbody>
+<tr><td><code>address()</code></td><td>The address without spaces around it, or <code>None</code> if the user left it empty: then search the network. Always <code>None</code> without a search page.</td></tr>
+<tr><td><code>values()</code></td><td>All values of the search page, those of <code>search_field</code> included, and of the first page. A value of the search page wins over one of the first page with the same id.</td></tr>
+<tr><td><code>discovery()</code></td><td><code>discovery::Discovery</code>, to search the network with mDNS.</td></tr>
+<tr><td><code>language()</code></td><td>The language of the user, such as <code>en</code> or <code>de_CH</code>, if the Remote told it.</td></tr>
+<tr><td><code>expert()</code></td><td>Whether the user chose the enhanced options (<code>with_expert_options</code>).</td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="setupui"><a class="header" href="#setupui"><code>SetupUi</code></a></h2>
+<p>The pages of a conversation, in <code>pair</code> and <code>action</code>. It shows pages and does nothing else with the setup.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method</th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>ask(form)</code></td><td>Shows a form and returns the values.</td></tr>
+<tr><td><code>ask_again(message)</code></td><td>Shows the form of the last <code>ask</code> again, unchanged, with the message, and returns the new values. The Remote keeps what the user entered. Without an <code>ask</code> before it in the same conversation, the setup fails with <code>Other</code> and an error in the log.</td></tr>
+<tr><td><code>confirm(page)</code></td><td>Shows a confirmation and returns when the user continues. To show it again with what went wrong, give it a <code>Confirmation::error</code>. A declined confirmation fails as aborted.</td></tr>
+<tr><td><code>wait_for(page, work)</code></td><td>Shows a confirmation while the work runs, and returns the value of the work when it is done, without waiting for the user. The next page or the result replaces the page. If the user continues first, the work goes on. Declined or aborted: the work is dropped, and it fails as aborted. No time limit of its own; the setup timeout applies.</td></tr>
+<tr><td><code>answers()</code></td><td>The values entered before the conversation: of the first page, the search page and the choice page; a later page wins for the same id. In an action, the values of the first page.</td></tr>
+<tr><td><code>expert()</code></td><td>Whether the user chose the enhanced options (<code>with_expert_options</code>): the conversation may ask for more.</td></tr>
+<tr><td><code>discovery()</code></td><td><code>discovery::Discovery</code>, to find devices in the network.</td></tr>
+<tr><td><code>language()</code></td><td>The language of the user, if the Remote told it.</td></tr>
+<tr><td><code>text(key)</code></td><td>The text of a key of the catalog given with <code>with_texts</code>, or else of the library, in every language that has it.</td></tr>
+<tr><td><code>format(key, &amp;args)</code></td><td>The text of a key with the values of its parameters (<code>i18n::Args</code>).</td></tr>
+</tbody>
+</table>
+</div>
+<p>The questions fail as aborted when the setup is aborted, and are cancel safe as those of a <code>SetupContext</code>.</p>
+<h2 id="menuaction"><a class="header" href="#menuaction"><code>MenuAction</code></a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Constructor</th><th>An entry of the menu</th></tr>
+</thead>
+<tbody>
+<tr><td><code>MenuAction::new(id, label)</code></td><td>An action without a device, such as showing the information of a hub. <code>action</code> gets <code>None</code>.</td></tr>
+<tr><td><code>MenuAction::for_device(id, label)</code></td><td>An action for a configured device, which the user chooses on the device page after the menu. Offered only when a device is configured.</td></tr>
+</tbody>
+</table>
+</div>
+<p>The id is the value of the field <code>action</code> of the menu, and is given to <code>DeviceSetup::action</code>.</p>
+<h2 id="setupflow-and-setupcontext"><a class="header" href="#setupflow-and-setupcontext"><code>SetupFlow</code> and <code>SetupContext</code></a></h2>
+<p>A <code>SetupFlow</code> has one method, <code>run(&amp;self, ctx: SetupContext)</code>. A function or closure
+<code>Fn(SetupContext) -&gt; impl Future&lt;Output = Result&lt;(), SetupError&gt;&gt;</code> is a flow; <code>DeviceSetupFlow</code> is one too.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method of <code>SetupContext</code></th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>values()</code></td><td>The values of the first page.</td></tr>
+<tr><td><code>reconfigure()</code></td><td>Whether the driver is set up already and the user wants to change its configuration.</td></tr>
+<tr><td><code>language()</code></td><td>The language of the user, if the Remote told it.</td></tr>
+<tr><td><code>ask(form)</code></td><td>Shows a form and returns the values.</td></tr>
+<tr><td><code>ask_again(form, message)</code></td><td>Shows a form again with a message that says what was wrong, and returns the new values. Send the same form: the Remote keeps what the user entered.</td></tr>
+<tr><td><code>confirm(page)</code></td><td>Shows a confirmation and returns when the user continues. Declined: fails as aborted.</td></tr>
+<tr><td><code>wait_for(page, work)</code></td><td>As <code>SetupUi::wait_for</code>.</td></tr>
+<tr><td><code>discovery()</code></td><td><code>discovery::Discovery</code>, to find devices in the network.</td></tr>
+<tr><td><code>integration()</code></td><td>The <code>IntegrationHandle</code> of the running driver, to add devices and entities; it works after the flow has returned too.</td></tr>
+<tr><td><code>aborted()</code></td><td>Waits until the setup is aborted. For work that is no question: <code>tokio::select!</code> it with the work.</td></tr>
+<tr><td><code>is_aborted()</code></td><td>Whether the setup is aborted. Check it before storing.</td></tr>
+<tr><td><code>abort_signal()</code></td><td>An <code>AbortSignal</code> (<code>aborted()</code>, <code>is_aborted()</code>), to wait for the abort while the context is lent to another call.</td></tr>
+</tbody>
+</table>
+</div>
+<p><code>ask</code>, <code>ask_again</code>, <code>confirm</code> and <code>wait_for</code> are cancel safe: a flow can give a question up, with
+<code>tokio::time::timeout</code> for example, and the next question gets the answer to its own page. One case remains, because
+the answer of the Remote does not say which page it answers: a late answer to the page given up that reaches the
+driver after the next page was sent counts for the next page, if both pages are of the same kind. Give the user time
+to answer before giving a question up, and check the values a form returns.</p>
+<h2 id="forms-and-fields"><a class="header" href="#forms-and-fields">Forms and fields</a></h2>
+<p><code>Form::new(title)</code>, then <code>.field(field)</code> for each field, in order. <code>Form::id(id)</code> names the page in the log of the
+driver; the id is not sent to the Remote. A field has an id, by which the flow reads its value, and a label.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Field</th><th>Constructor</th><th>Options</th></tr>
+</thead>
+<tbody>
+<tr><td>One line of text</td><td><code>Field::text(id, label)</code></td><td><code>.value(initial)</code>, <code>.pattern(regex)</code>: the text must match before the user can continue</td></tr>
+<tr><td>A password, hidden while typed</td><td><code>Field::password(id, label)</code></td><td><code>.value</code>, <code>.pattern</code></td></tr>
+<tr><td>Several lines</td><td><code>Field::textarea(id, label)</code></td><td><code>.value</code>; a pattern is ignored</td></tr>
+<tr><td>A number</td><td><code>Field::number(id, label, initial)</code></td><td><code>.min</code>, <code>.max</code>, <code>.steps</code>, <code>.decimals</code> (without it the number is whole), <code>.unit</code></td></tr>
+<tr><td>A checkbox</td><td><code>Field::checkbox(id, label, checked)</code></td><td>none; the value is <code>true</code> or <code>false</code></td></tr>
+<tr><td>A choice of one item</td><td><code>Field::dropdown(id, label, [(item_id, item_label), …])</code></td><td><code>.selected(item_id)</code>; without it the first item is selected: the library sends its id as the value</td></tr>
+<tr><td>A text to read</td><td><code>Field::label(id, label, text)</code></td><td>none; it has no value</td></tr>
+</tbody>
+</table>
+</div>
+<p>The option methods are on <code>TextField</code>, <code>NumberField</code> and <code>DropdownField</code>; each converts into a <code>Field</code>. A PIN or a code
+is text: a number field would lose a leading zero.</p>
+<h2 id="confirmation"><a class="header" href="#confirmation"><code>Confirmation</code></a></h2>
+<p>A page that asks the user to do something and continue.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method</th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>Confirmation::new(title)</code></td><td>A confirmation page with a title.</td></tr>
+<tr><td><code>.message(text)</code></td><td>The text below the title. Markdown is supported.</td></tr>
+<tr><td><code>.image(base64)</code></td><td>An image below the message: a PNG or JPEG, base64 encoded, at most 32768 characters. A larger one is left out with a warning.</td></tr>
+<tr><td><code>.footer(text)</code></td><td>The text below the message and the image. Markdown is supported.</td></tr>
+<tr><td><code>.error(message)</code></td><td>Shows the page with an error that says what went wrong, to show it again. Works with <code>confirm</code> and <code>wait_for</code>. A Remote with an Integration API older than 0.19 gets the error at the top of the message.</td></tr>
+<tr><td><code>.id(id)</code></td><td>Names the page in the log of the driver. Not sent to the Remote.</td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="inputvalues"><a class="header" href="#inputvalues"><code>InputValues</code></a></h2>
+<p>The values the user entered on a page, by the id of the field. The Remote sends every value as text: a number as its
+digits, a checkbox as <code>true</code> or <code>false</code>, a dropdown as the id of the selected item.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method</th><th>Returns</th></tr>
+</thead>
+<tbody>
+<tr><td><code>get(id)</code></td><td><code>Option&lt;&amp;str&gt;</code>: the value, if the page had the field.</td></tr>
+<tr><td><code>text(id)</code></td><td>The value, or an error of invalid input that names the field.</td></tr>
+<tr><td><code>parse::&lt;T&gt;(id)</code></td><td>The value parsed with <code>FromStr</code>, spaces around it ignored, or an error of invalid input that names the field and not the value.</td></tr>
+<tr><td><code>checked(id)</code></td><td>Whether a checkbox is checked. A missing field is not.</td></tr>
+<tr><td><code>iter()</code></td><td>All ids and values, in no particular order.</td></tr>
+</tbody>
+</table>
+</div>
+<p><code>InputValues</code> implements <code>FromIterator&lt;(K, V)&gt;</code> for tests: <code>[("port", "8080")].into_iter().collect()</code>. The values are
+often secrets: <code>Debug</code> prints only the ids, and a driver should not log them either.</p>
+<h2 id="errors"><a class="header" href="#errors">Errors</a></h2>
+<p>A <code>SetupError</code> has a kind (<code>SetupErrorKind</code>) and optionally a message for the user. <code>kind()</code> and <code>message()</code> read
+them.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Constructor</th><th>Kind</th><th>For</th></tr>
+</thead>
+<tbody>
+<tr><td><code>SetupError::not_found(message)</code></td><td><code>NotFound</code></td><td>The device or service could not be found.</td></tr>
+<tr><td><code>SetupError::connection_refused(message)</code></td><td><code>ConnectionRefused</code></td><td>It was found but cannot be reached.</td></tr>
+<tr><td><code>SetupError::authorization(message)</code></td><td><code>AuthorizationError</code></td><td>It rejected the credentials or the pairing.</td></tr>
+<tr><td><code>SetupError::timeout(message)</code></td><td><code>Timeout</code></td><td>It did not answer in time.</td></tr>
+<tr><td><code>SetupError::invalid_input(message)</code></td><td><code>InvalidInput</code></td><td>What the user entered cannot be used. In the standard flow it shows the search page or a settings page again; in a conversation or an own flow, use <code>ask_again</code> to let the user correct it.</td></tr>
+<tr><td><code>SetupError::already_configured()</code></td><td><code>AlreadyConfigured</code></td><td>The device is configured already.</td></tr>
+<tr><td><code>SetupError::not_supported()</code></td><td><code>NotSupported</code></td><td>The driver does not support what was asked for.</td></tr>
+<tr><td><code>SetupError::aborted()</code></td><td><code>Aborted</code></td><td>The setup was aborted. The questions return it; return it with <code>?</code>.</td></tr>
+<tr><td><code>SetupError::other(message)</code></td><td><code>Other</code></td><td>Anything else. An error of the library (<code>ucr_integration::Error</code>) converts into it, so <code>?</code> works on the handles.</td></tr>
+</tbody>
+</table>
+</div>
+<p>A message is a <code>Text</code>: a <code>&amp;str</code> is English, <code>Text::en("…").with("de", "…")</code> has more languages, and a catalog gives
+every language it has. A Remote with an Integration API older than 0.19 does not know <code>INVALID_INPUT</code>,
+<code>ALREADY_CONFIGURED</code> and <code>NOT_SUPPORTED</code>: it gets <code>OTHER</code> with the message.</p>
+<h2 id="abort-and-timeout"><a class="header" href="#abort-and-timeout">Abort and timeout</a></h2>
+<ul>
+<li><strong>What aborts a setup:</strong> the user, the Remote and its UI’s own timeout, a Remote that disconnects, a new setup of
+the same Remote, and a setup timeout if the driver sets one. There is none by default: the UI’s timeout depends on
+the power supply of the Remote, and while it charges there is no limit. Set one with
+<code>IntegrationBuilder::setup_timeout(duration)</code> or <code>UC_SETUP_TIMEOUT</code> in seconds; zero, or neither, is no limit. A
+setup that times out ends with <code>TIMEOUT</code> at the Remote.</li>
+<li><strong>What the driver sees:</strong> the question it waits on, or its next one, fails with <code>SetupError::aborted()</code>. Return it
+with <code>?</code>.</li>
+<li><strong>The standard flow</strong> drops the call of <code>discover</code>, <code>pair</code>, <code>apply_settings</code> or <code>action</code> at once, and stores nothing.</li>
+<li><strong>An own flow</strong> returns the error, waits for <code>SetupContext::aborted</code> next to work that is no question, and checks
+<code>is_aborted</code> before it stores.</li>
+<li><strong>After 5 seconds</strong>, a flow that has not returned is dropped: its local variables are dropped, the code after its
+current <code>await</code> does not run. Cleanup that must happen belongs in a <code>Drop</code>, as the <code>Pairing</code> of <code>setup_media</code>.</li>
+</ul>
+<h2 id="texts-and-catalogs"><a class="header" href="#texts-and-catalogs">Texts and catalogs</a></h2>
+<p>Every title, label and message is a <code>Text</code>. The texts of a driver come from a catalog (<code>i18n::Catalog</code>), never from
+code (<a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/docs/adr/0009-texts-come-from-catalogs-in-icu-messageformat.md">ADR 0009</a>): one JSON document per language, named
+by the language code of the Remote (<code>en_US.json</code>, <code>de_DE.json</code>), with ICU MessageFormat values. English is the
+source and the fallback.</p>
+<ul>
+<li><code>Catalog::builder().language("en_US", include_str!(…))</code> builds the documents into the binary, as the examples do.
+<code>Catalog::from_dir(path)</code> reads them from a directory, where a new language is a new file.</li>
+<li><code>catalog.text("pin.title")</code> and <code>catalog.format("pin.text", &amp;Args::new().with("name", name))</code> give a <code>Text</code> in every
+language of the catalog.</li>
+<li>The pages of the standard flow have the texts of the library (<code>Catalog::library</code>), in every language it has, under
+the keys <code>setup.devices.…</code>. <code>DeviceSetupFlow::with_texts</code> lays the driver’s catalog over them: a key the driver’s
+catalog has replaces the text of the library <strong>in the languages of the driver’s catalog</strong>; the other languages keep
+the text of the library. Word a text for every language the driver ships, or the user may read the library’s
+original wording in another language.</li>
+<li><code>SetupUi::text</code> and <code>SetupUi::format</code> read the driver’s own keys from the catalog of <code>with_texts</code>.</li>
+</ul>
+<h2 id="testing-a-flow"><a class="header" href="#testing-a-flow">Testing a flow</a></h2>
+<ul>
+<li><strong>Declared pages</strong> are plain functions: call <code>settings_form</code> and <code>apply_settings</code> with values collected into
+<code>InputValues</code>, as the tests of <a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/setup_receiver.rs"><code>setup_receiver</code></a> do.</li>
+<li><strong>The whole flow</strong> runs against <code>RemoteSimulator</code> of the crate <code>ucr-integration-testing</code>, which plays the Remote. Start
+the driver with the flow on a free local port, connect the simulator, and send the messages of a setup.
+<a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/device_setup.rs"><code>tests/device_setup.rs</code></a> tests the standard flow this way, and
+<a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/setup.rs"><code>tests/setup.rs</code></a> own flows. Keep the store of the test in a directory
+of its own (<code>DeviceStore::with(ConfigStore::at(path))</code>). A page that moves on by itself may take longer than the
+simulator waits by default: set a longer wait with <code>RemoteSimulator::builder(addr).timeout(…)</code>.</li>
+</ul>
+<p>The messages of a setup:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Step</th><th>Message</th></tr>
+</thead>
+<tbody>
+<tr><td>Start</td><td>request <code>setup_driver</code> with <code>{ "setup_data": { … }, "reconfigure": false }</code></td></tr>
+<tr><td>A page</td><td>event <code>driver_setup_change</code> with <code>state</code> <code>WAIT_USER_ACTION</code>, and <code>require_user_action.input</code> for a form or <code>.confirmation</code></td></tr>
+<tr><td>A page shown again</td><td>the same, with <code>error</code> <code>INVALID_INPUT</code> and <code>error_message</code></td></tr>
+<tr><td>Answer a form</td><td>request <code>set_driver_user_data</code> with <code>{ "input_values": { "&lt;id&gt;": "&lt;value&gt;" } }</code></td></tr>
+<tr><td>Answer a confirmation</td><td>request <code>set_driver_user_data</code> with <code>{ "confirm": true }</code></td></tr>
+<tr><td>Abort</td><td>event <code>abort_driver_setup</code> with <code>{ "error": "NONE" }</code></td></tr>
+<tr><td>End</td><td>event <code>driver_setup_change</code> with <code>event_type</code> <code>STOP</code> and <code>state</code> <code>OK</code>, or <code>ERROR</code> with <code>error</code></td></tr>
+</tbody>
+</table>
+</div>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="porting-a-driver-to-ucr-integration"><a class="header" href="#porting-a-driver-to-ucr-integration">Porting a driver to ucr-integration</a></h1>
+<p>This page is for people who move a driver from the Python or Node.js library, or from their own Rust code, to
+<code>ucr-integration</code>. Many things a driver did there are done by the library here, and some are done differently on
+purpose. Each section says what a driver did, what to do instead, and why.</p>
+<p>To start, generate a new driver from the <a href="https://github.com/unfoldedcircle/integration-rust-library/tree/main/template">template</a> (see the <a href="#a-driver-of-your-own">quick start</a>), then move the code of the old
+driver into it. The types named here are documented in the crate (<code>cargo doc --open</code>); the
+<a href="https://github.com/unfoldedcircle/integration-rust-library/tree/main/crates/ucr-integration/examples">examples</a> are drivers that can be run.</p>
+<h2 id="entity-state-report-it-once"><a class="header" href="#entity-state-report-it-once">Entity state: report it once</a></h2>
+<p><strong>Before:</strong> the driver sent <code>entity_change</code> itself, and sent the state again when a Remote subscribed, woke up or
+asked for it.</p>
+<p><strong>Now:</strong> report a change once with <code>EntityHandle::update</code>. The library keeps the attributes of every entity and
+delivers them:</p>
+<ul>
+<li>only what changed, to the Remotes that subscribed to the entity and are not in standby;</li>
+<li>the current state, when a Remote subscribes to an entity after it read the entity states (before that, the answer
+to <code>get_entity_states</code> brings it);</li>
+<li>what a Remote missed during standby, when it wakes up;</li>
+<li>the answer to <code>get_entity_states</code>, without asking the driver.</li>
+</ul>
+<p>There is no handler for <code>subscribe_events</code>, standby or <code>get_entity_states</code>. An update with the value an entity has
+already is not sent (<a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/docs/adr/0005-one-entity-registry-the-library-owns-entity-state.md">ADR 0005</a>).</p>
+<h2 id="remote-events-ask-whether-the-device-is-wanted"><a class="header" href="#remote-events-ask-whether-the-device-is-wanted">Remote events: ask whether the device is wanted</a></h2>
+<p><strong>Before:</strong> the driver handled <code>connect</code>, <code>disconnect</code>, <code>enter_standby</code> and <code>exit_standby</code>, and connected to its
+device or disconnected from it there.</p>
+<p><strong>Now:</strong> a device that a Remote uses is <em>wanted</em>. Group the entities of a device with <code>IntegrationHandle::add_device</code>,
+then:</p>
+<ul>
+<li><code>DeviceHandle::wanted</code> tells whether an awake Remote uses one of its entities. Connect while it is wanted,
+disconnect when it is not;</li>
+<li><code>Wanted::woken</code> tells that a Remote woke up, to refresh a connection that may have gone stale;</li>
+<li><code>Supervisor</code> does both for you, with a backoff between failed attempts.</li>
+</ul>
+<p>See the examples <a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/device.rs">device</a> and
+<a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/supervisor.rs">supervisor</a>.</p>
+<h2 id="device-state-the-drivers-not-a-devices"><a class="header" href="#device-state-the-drivers-not-a-devices">Device state: the driver’s, not a device’s</a></h2>
+<p><strong>Before:</strong> the driver set <code>device_state</code> from the connection to its device: <code>CONNECTING</code>, <code>CONNECTED</code>, <code>ERROR</code>.</p>
+<p><strong>Now:</strong> the device state is that of the driver as a whole. It is <code>Connected</code> from the start, and changes only with
+<code>IntegrationHandle::set_device_state</code>. Set <code>Error</code> or <code>Disconnected</code> only when the driver cannot work at all: a Remote
+may stop talking to it. The connection of a device goes to <code>DeviceHandle::set_connection</code> instead: while a device is
+unreachable, and while it connects again after that, its entities show as unavailable
+(<a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/docs/adr/0010-the-device-state-is-the-drivers-not-a-devices.md">ADR 0010</a>).</p>
+<p><code>Connecting</code> is optional, and it keeps the states of the entities when the device was connected or disconnected
+before: entities don’t show as unavailable each time a Remote wakes up or subscribes. <code>Supervisor</code> always reports
+<code>Connecting</code>, and <code>Unreachable</code> when an attempt fails. An entity can still report <code>Unavailable</code> as its own state,
+while its device is connected.</p>
+<h2 id="media-position-report-jumps-not-seconds"><a class="header" href="#media-position-report-jumps-not-seconds">Media position: report jumps, not seconds</a></h2>
+<p><strong>Before:</strong> the driver sent the media position every second, or counted on and filtered what it sent.</p>
+<p><strong>Now:</strong> report the position when it jumps: when playback starts, stops or seeks, and when the track changes, with
+<code>position_updated_at</code> if the device reports when it measured it. The Remote counts on from that time while the state
+is playing. A new position without a time gets the time the library received it. The library sends the position and
+its time as reported, also to a Remote that asks later or wakes up; it never changes them.</p>
+<h2 id="long-commands-answer-then-keep-sending"><a class="header" href="#long-commands-answer-then-keep-sending">Long commands: answer, then keep sending</a></h2>
+<p><strong>Before:</strong> a command handler sent a long sequence or many repetitions, and answered when it was done.</p>
+<p><strong>Now:</strong> the commands of a device run one at a time, in order, and each has a deadline of 10 seconds by default
+(<code>IntegrationBuilder::command_timeout</code>), counted from its arrival. A command that takes longer holds up the next one,
+and is answered as timed out; a command whose time ran out while it waited is not run. Start the sending in a task of
+its own, answer <code>Ok</code> at once, and let the next command stop it between two sends. The example
+<a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/long_command.rs">long_command</a> shows how.</p>
+<h2 id="images-a-url-the-remote-can-fetch"><a class="header" href="#images-a-url-the-remote-can-fetch">Images: a URL the Remote can fetch</a></h2>
+<p><strong>Before:</strong> the driver served images on its WebSocket port, with a plain HTTP request.</p>
+<p><strong>Now:</strong> the library serves only WebSocket on its port. Give <code>MediaPlayerUpdate::image_url</code> a URL of the device, or a
+data URI with a base64 image for a small one. A driver that needs to serve images opens its own listener: the
+Integration API asks for ports above 10000 for a second server socket, and a listener on port 0 gets a free one.</p>
+<h2 id="strict-input-with-a-reason"><a class="header" href="#strict-input-with-a-reason">Strict input, with a reason</a></h2>
+<p><strong>Before:</strong> the driver took what came, and guessed.</p>
+<p><strong>Now:</strong> the library checks the messages of a Remote before they reach the driver. A command with a parameter of the
+wrong type or out of its range is answered with an error, and the handler is not called. A whole number sent as a
+float, such as <code>5.0</code>, is taken. The library is tolerant where a newer Remote may send more: fields and values it does
+not know are ignored.</p>
+<p>An environment variable with an invalid value, such as <code>UC_INTEGRATION_HTTP_PORT=abc</code>, stops the driver at start with
+<code>Error::InvalidEnvironment</code> rather than run with a port nobody chose.</p>
+<h2 id="what-the-library-brings"><a class="header" href="#what-the-library-brings">What the library brings</a></h2>
+<p>Don’t carry these over from the old driver:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>The old driver had</th><th>Use instead</th></tr>
+</thead>
+<tbody>
+<tr><td>Its own mDNS daemon, to find devices</td><td><code>IntegrationHandle::discovery</code> (<a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/docs/adr/0008-discovery-and-advertisement-go-through-providers.md">ADR 0008</a>)</td></tr>
+<tr><td>Its own JSON configuration file</td><td><code>config::ConfigStore</code>, or <code>config::DeviceStore</code> for a list of devices</td></tr>
+<tr><td>A setup with a menu to add, change and remove devices, and to back them up</td><td><code>setup::DeviceSetupFlow</code> with a <code>setup::DeviceSetup</code>: the driver writes how a device is found (<code>discover</code>) and paired (<code>pair</code>); see the <a href="#writing-the-setup-of-a-driver">setup guide</a></td></tr>
+<tr><td>Settings pages after pairing, an extra field on the search or choice page, its own menu entries</td><td><code>DeviceSetup::SETTINGS_PAGES</code> with <code>settings_form</code> and <code>apply_settings</code>; <code>DeviceSetupFlow::search_field</code> and <code>choice_field</code>; <code>DeviceSetup::menu_actions</code> and <code>action</code></td></tr>
+<tr><td>A page that waits for a button press on the device, with a loop that polls</td><td><code>SetupUi::wait_for</code> in the standard flow, <code>SetupContext::wait_for</code> in an own flow</td></tr>
+<tr><td>Its own log setup for the systemd journal</td><td><code>logging::init</code></td></tr>
+<tr><td>A debug option in its setup</td><td><code>DeviceSetupFlow::with_log_level</code>, or <code>LogHandle::override_level</code> in an own flow</td></tr>
+<tr><td>A test client that plays the Remote</td><td><code>RemoteSimulator</code> of the crate <code>ucr-integration-testing</code>, see <a href="#testing-a-driver">Testing a driver</a></td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="panics"><a class="header" href="#panics">Panics</a></h2>
+<p>A panic in a command handler, a setup flow, a voice handler or a media browser is caught: the Remote gets an error,
+and the driver goes on. This needs unwinding: with <code>panic = "abort"</code> in the driver’s profile, a panic ends the
+driver.</p>
+<h2 id="driver-version"><a class="header" href="#driver-version">Driver version</a></h2>
+<p><code>driver_version</code> sends the English name of the driver as <code>name</code>, and the version of the Integration API the library
+implements as <code>api</code> (<code>INTEGRATION_API_VERSION</code>). That is not the version of the <code>uc_api</code> crate.</p>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="testing-a-driver"><a class="header" href="#testing-a-driver">Testing a driver</a></h1>
+<p>A driver is tested without a Remote and without a device. There are two ways:</p>
+<ul>
+<li><strong>Plain functions</strong> are tested as they are. The declared settings pages of a setup are such functions.</li>
+<li><strong>The whole driver</strong> runs against <code>RemoteSimulator</code> of the crate <code>ucr-integration-testing</code>, which plays the Remote.</li>
+</ul>
+<h2 id="declared-settings-pages"><a class="header" href="#declared-settings-pages">Declared settings pages</a></h2>
+<p><code>settings_form</code> and <code>apply_settings</code> of a <code>DeviceSetup</code> are plain functions, so they are tested without a Remote.
+<code>SettingsContext::new(is_new, expert)</code> makes the context of a page, and <code>InputValues</code> can be collected from pairs of
+field id and value. The tests of
+<a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/setup_receiver.rs"><code>setup_receiver</code></a>
+do this:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>#[test]
+fn a_receiver_with_one_zone_has_no_zones_page() {
+    let setup = setup();
+    let office = receiver(
+        "avr-office",
+        "AVR 1000",
+        [192, 168, 1, 52].into(),
+        &amp;["Main"],
+    );
+    let new = SettingsContext::new(true, false);
+    assert!(setup.settings_form("zones", &amp;office, &amp;new).is_none());
+    assert!(setup.settings_form("zones", &amp;living_room(), &amp;new).is_some());
+}
+
+#[tokio::test]
+async fn a_startup_volume_above_the_maximum_is_rejected() {
+    let input: InputValues = [
+        ("volume_step", "1.5"),
+        ("startup_volume", "60"),
+        ("max_volume", "50"),
+    ]
+    .into_iter()
+    .collect();
+    let error = setup()
+        .apply_settings("connection", living_room(), &amp;input)
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind(), SetupErrorKind::InvalidInput);
+}
+<span class="boring">}</span></code></pre>
+<p>Run them with <code>cargo test --example setup_receiver</code>.</p>
+<h2 id="the-simulated-remote"><a class="header" href="#the-simulated-remote">The simulated Remote</a></h2>
+<p><code>RemoteSimulator</code> connects to the driver over WebSocket, sends requests and events, and returns what the driver sends.
+Messages are <code>serde_json::Value</code>s in the form they have on the wire, so a test checks exactly what a Remote would get.</p>
+<p>Add it as a development dependency, next to the library:</p>
+<pre><code class="language-toml">[dependencies]
+ucr-integration = { git = "https://github.com/unfoldedcircle/integration-rust-library" }
+
+[dev-dependencies]
+ucr-integration-testing = { git = "https://github.com/unfoldedcircle/integration-rust-library" }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt"] }
+</code></pre>
+<h3 id="start-the-driver"><a class="header" href="#start-the-driver">Start the driver</a></h3>
+<p>Start the driver on a free port of the loopback interface, without mDNS advertisement, so that tests can run in
+parallel. The driver runs in a task until the test ends:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let metadata = DriverMetadata::new("test-driver", "Test driver", "1.0.0").unwrap();
+let integration = Integration::builder(metadata)
+    .listen(([127, 0, 0, 1], 0))
+    .mdns(false)
+    .bind()
+    .await
+    .unwrap();
+let addr = integration.local_addr();
+let handle = integration.handle();
+// Add the entities, devices or setup flow of the driver here.
+tokio::spawn(integration.run_until(std::future::pending()));
+<span class="boring">}</span></code></pre>
+<p>The address and port are set in code, so the environment variables of the Remote (<code>UC_INTEGRATION_INTERFACE</code>,
+<code>UC_INTEGRATION_HTTP_PORT</code>) don’t change them. Other settings are still read from the environment of the shell that runs
+the tests, <code>UC_SETUP_TIMEOUT</code> for example.</p>
+<h3 id="talk-to-it-as-a-remote"><a class="header" href="#talk-to-it-as-a-remote">Talk to it as a Remote</a></h3>
+<p><code>RemoteSimulator::connect</code> connects and waits until the driver has authenticated it. <code>request</code> sends a request and
+returns the response to it; <code>expect_event</code> returns the next event with that name:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let mut remote = RemoteSimulator::connect(addr).await.unwrap();
+
+// What a Remote does at the start of a session: subscribe, then read the states.
+let subscribe = json!({ "entity_ids": ["switch.lamp"] });
+remote.request("subscribe_events", Some(subscribe)).await.unwrap();
+let states = remote.request("get_entity_states", None).await.unwrap();
+assert_eq!(states["msg_data"][0]["attributes"]["state"], "OFF");
+
+let command = json!({ "entity_id": "switch.lamp", "cmd_id": "on" });
+let response = remote.request("entity_command", Some(command)).await.unwrap();
+assert_eq!(response["code"], 200);
+let change = remote.expect_event("entity_change").await.unwrap();
+assert_eq!(change["msg_data"]["attributes"]["state"], "ON");
+<span class="boring">}</span></code></pre>
+<p>Other messages that arrive meanwhile are kept for the following calls, so a test doesn’t depend on their order. The
+simulator also answers the driver’s requests for the version, the supported entity types and the localization of the
+Remote, and answers pings.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Call</th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>request(msg, msg_data)</code></td><td>sends a request and returns the response to it</td></tr>
+<tr><td><code>send_request(msg, msg_data)</code>, <code>expect_response(id)</code></td><td>the same in two steps, for requests that overlap</td></tr>
+<tr><td><code>send_event(msg, msg_data)</code></td><td>sends an event, such as <code>connect</code>, <code>enter_standby</code> or <code>abort_driver_setup</code></td></tr>
+<tr><td><code>expect_event(msg)</code></td><td>returns the next event with that name</td></tr>
+<tr><td><code>next_message()</code>, <code>expect(what, predicate)</code></td><td>the next message, or the first one that matches</td></tr>
+<tr><td><code>expect_silence(duration)</code>, <code>expect_close()</code></td><td>checks that nothing comes, or waits for the driver to close</td></tr>
+<tr><td><code>send_text(text)</code>, <code>send_binary(bytes)</code></td><td>raw frames, for malformed input</td></tr>
+<tr><td><code>voice_begin</code>, <code>voice_data</code>, <code>voice_end</code></td><td>the audio of a voice session, as the Remote’s microphone sends it</td></tr>
+<tr><td><code>close()</code></td><td>closes the connection</td></tr>
+</tbody>
+</table>
+</div>
+<p><code>RemoteSimulator::builder(addr)</code> changes how the simulator connects and answers, then <code>connect()</code>:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Option</th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>header_token(token)</code></td><td>sends the token of a driver that requires one</td></tr>
+<tr><td><code>manual_authentication()</code></td><td>leaves the first message, <code>authentication</code>, to the test</td></tr>
+<tr><td><code>manual_answers()</code></td><td>leaves the driver’s requests to the test</td></tr>
+<tr><td><code>api_version</code>, <code>core_version</code>, <code>os_version</code></td><td>the versions the simulator reports</td></tr>
+<tr><td><code>timeout(duration)</code></td><td>how long each call waits, 2 seconds by default; then it fails with <code>SimulatorError::Timeout</code></td></tr>
+</tbody>
+</table>
+</div>
+<h3 id="a-setup-flow"><a class="header" href="#a-setup-flow">A setup flow</a></h3>
+<p>A setup is a sequence of messages: <code>setup_driver</code> starts it, each page arrives as a <code>driver_setup_change</code> event, and
+<code>set_driver_user_data</code> answers it. From
+<a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/setup.rs"><code>tests/setup.rs</code></a>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let data = json!({ "setup_data": { "address": "10.0.0.5" } });
+let response = remote.request("setup_driver", Some(data)).await.unwrap();
+assert_eq!(response["code"], 200);
+
+// The flow asks for the PIN.
+let page = remote.expect_event("driver_setup_change").await.unwrap();
+// ...
+let data = json!({ "input_values": { "pin": "1" } });
+remote.request("set_driver_user_data", Some(data)).await.unwrap();
+<span class="boring">}</span></code></pre>
+<p><a href="#testing-a-flow">Testing a flow</a> lists the messages of a setup.
+<a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/device_setup.rs"><code>tests/device_setup.rs</code></a>
+tests the standard flow this way. Keep the store of the test in a directory of its own
+(<code>DeviceStore::with(ConfigStore::at(path))</code>).</p>
+<h2 id="things-to-know"><a class="header" href="#things-to-know">Things to know</a></h2>
+<ul>
+<li><strong>The versions arrive with a delay.</strong> Until the driver has the answers to its requests, it treats the Remote as one
+that reported nothing. A test that depends on what the Remote reports, such as the API version or the entity types,
+sends two requests first, for example <code>get_driver_version</code> twice.</li>
+<li><strong>The current state needs a read first.</strong> A subscription sends the current state of its entities only after the
+Remote has read the states with <code>get_entity_states</code> in this session.</li>
+<li><strong>A page that moves on by itself</strong> may take longer than the simulator waits by default: set a longer <code>timeout</code>.</li>
+<li><strong>A test of a long timeout</strong> skips the wait with Tokio’s paused clock. The crate documentation of
+<code>ucr-integration-testing</code> has an example.</li>
+</ul>
+<p>The <a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration-testing/README.md">README of the crate</a>
+has a whole first test. The tests of the library use the simulator for every part of the API: see
+<a href="https://github.com/unfoldedcircle/integration-rust-library/tree/main/crates/ucr-integration/tests">crates/ucr-integration/tests</a>,
+for example <code>setup.rs</code> for a setup flow, <code>voice.rs</code> for a voice session and <code>entities.rs</code> for subscriptions and
+updates.</p>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="elasticlunr-ef4e11c1.min.js"></script>
+        <script src="mark-09e88c2c.min.js"></script>
+        <script src="searcher-c2a407aa.js"></script>
+
+        <script src="clipboard-1626706a.min.js"></script>
+        <script src="highlight-abc7f01d.js"></script>
+        <script src="book-a0b12cfe.js"></script>
+
+        <!-- Custom JS scripts -->
+
+        <script>
+        window.addEventListener('load', function() {
+            window.setTimeout(window.print, 100);
+        });
+        </script>
+
+
+    </div>
+    </body>
+</html>
