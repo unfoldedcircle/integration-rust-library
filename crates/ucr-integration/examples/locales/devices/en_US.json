@@ -1,4 +1,9 @@
 {
+  "intro": {
+    "label": "About this example",
+    "text": "The standard setup flow with imaginary lamps: two are found in the network, any other is reached by its address. Set the driver up again to manage the lamps.",
+    "title": "Devices example"
+  },
   "pairing": {
     "message": "Press the button on {name} to pair it.",
     "title": "Pairing"

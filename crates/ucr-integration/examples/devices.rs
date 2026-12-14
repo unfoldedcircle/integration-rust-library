@@ -3,7 +3,7 @@
 //! "found in the network", any other is reached by entering an address.
 //!
 //! Run it with `cargo run --example devices`, register it in the Remote as an external
-//! integration with the URL `ws://<address of this computer>:9090` and start its setup.
+//! integration with the URL `ws://<address of this computer>:9094` and start its setup.
 //! Start the setup again to add, remove or reset lamps. The list is kept in `lamps.json`.
 
 use std::collections::HashMap;
@@ -16,7 +16,7 @@ use ucr_integration::entity::{
 };
 use ucr_integration::i18n::{Args, Catalog};
 use ucr_integration::setup::{
-    Candidate, Confirmation, DeviceSetup, DeviceSetupFlow, SetupContext, SetupError,
+    Candidate, Confirmation, DeviceSetup, DeviceSetupFlow, Field, Form, SetupContext, SetupError,
 };
 use ucr_integration::supervisor::{ConnectError, Link, Supervisor};
 use ucr_integration::{DeviceHandle, DriverMetadata, Error, Integration, IntegrationHandle};
@@ -173,11 +173,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The level is info, or what the environment variable `UC_LOG_LEVEL` says.
     let log = ucr_integration::logging::init();
 
-    let metadata = DriverMetadata::new(
-        "devices-example",
-        "Devices example",
-        env!("CARGO_PKG_VERSION"),
-    )?;
     let lamps = DeviceStore::<Lamp>::open("lamps.json").await?;
     // One document per language, here as part of the binary. `Catalog::from_dir` reads
     // them from a directory instead, where a new language is a new file.
@@ -185,6 +180,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .language("en_US", include_str!("locales/devices/en_US.json"))
         .language("de_DE", include_str!("locales/devices/de_DE.json"))
         .build()?;
+    // The first page of the setup only says what the example does: the Remote keeps it until
+    // the version of the driver changes.
+    let intro = Field::label("info", texts.text("intro.label"), texts.text("intro.text"));
+    let metadata = DriverMetadata::new(
+        "devices-example",
+        "Devices example",
+        env!("CARGO_PKG_VERSION"),
+    )?
+    // Its own port, so that several examples can run and be configured at once.
+    .with_port(9094)
+    .with_setup_form(Form::new(texts.text("intro.title")).field(intro));
     let integration = Integration::builder(metadata)
         // The menu of a later setup also offers the log level, as an expert setting.
         .setup(DeviceSetupFlow::new(LampSetup { texts }, lamps.clone()).with_log_level(log))

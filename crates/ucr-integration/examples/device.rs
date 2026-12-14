@@ -2,12 +2,13 @@
 //! second, and the driver is only connected while a Remote uses one of the entities.
 //!
 //! Run it with `cargo run --example device` and register it in the Remote as an external
-//! integration with the URL `ws://<address of this computer>:9090`.
+//! integration with the URL `ws://<address of this computer>:9093`.
 
 use std::time::Duration;
 
 use tracing::info;
 use ucr_integration::entity::{CommandError, EntityHandle, Switch, SwitchCommand, SwitchState};
+use ucr_integration::setup::{Field, Form};
 use ucr_integration::{DeviceConnection, DeviceHandle, DriverMetadata, Error, Integration};
 
 /// Turns a simulated outlet on or off.
@@ -48,7 +49,18 @@ async fn main() -> Result<(), Error> {
         "device-example",
         "Device example",
         env!("CARGO_PKG_VERSION"),
-    )?;
+    )?
+    // Its own port, so that several examples can run and be configured at once.
+    .with_port(9093)
+    // The first page of the setup: the Remote keeps it until the version changes, so it
+    // only says what the example does.
+    .with_setup_form(
+        Form::new("Device example").field(Field::label(
+            "info",
+            "About this example",
+            "A simulated device with two entities. Connecting takes a second, and the driver is only connected while a Remote uses one of the entities.",
+        )),
+    );
     let integration = Integration::builder(metadata).bind().await?;
     let handle = integration.handle();
     info!("listening on {}", integration.local_addr());

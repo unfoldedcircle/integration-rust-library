@@ -12,13 +12,14 @@
 //! ```
 //!
 //! Register it in the Remote as an external integration with the URL
-//! `ws://<address of this computer>:9090`. Stop the echo server to see the entity turn
+//! `ws://<address of this computer>:9100`. Stop the echo server to see the entity turn
 //! unavailable and the supervisor try again.
 
 use std::sync::{Arc, Mutex};
 
 use tracing::{info, warn};
 use ucr_integration::entity::{CommandError, EntityHandle, Switch, SwitchCommand, SwitchState};
+use ucr_integration::setup::{Field, Form};
 use ucr_integration::supervisor::{ConnectError, Link, Supervisor};
 use ucr_integration::{DriverMetadata, Integration};
 use ucr_ws_client::{WebSocketConfig, WsClient, WsEvent};
@@ -104,7 +105,18 @@ async fn main() -> Result<(), ucr_integration::Error> {
         "ws-device-example",
         "WebSocket device example",
         env!("CARGO_PKG_VERSION"),
-    )?;
+    )?
+    // Its own port, so that several examples can run and be configured at once.
+    .with_port(9100)
+    // The first page of the setup: the Remote keeps it until the version changes, so it
+    // only says what the example does.
+    .with_setup_form(
+        Form::new("WebSocket device example").field(Field::label(
+            "info",
+            "About this example",
+            "A device that is reached over WebSocket. The entity is unavailable while the device cannot be reached.",
+        )),
+    );
     let integration = Integration::builder(metadata).bind().await?;
     let handle = integration.handle();
     info!("listening on {}", integration.local_addr());

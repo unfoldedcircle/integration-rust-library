@@ -2,7 +2,7 @@
 //! with their tracks; "playing" a track sets the title, the duration and the position.
 //!
 //! Run it with `cargo run --example media_browse` and register it in the Remote as an
-//! external integration with the URL `ws://<address of this computer>:9090`.
+//! external integration with the URL `ws://<address of this computer>:9098`.
 
 use tracing::info;
 use ucr_integration::entity::{
@@ -12,6 +12,7 @@ use ucr_integration::entity::{
 use ucr_integration::media::{
     BrowseRequest, BrowseResult, MediaBrowser, MediaItem, SearchRequest, SearchResult,
 };
+use ucr_integration::setup::{Field, Form};
 use ucr_integration::{DriverMetadata, Error, Integration};
 
 /// The albums of the library, each with its artist and its tracks.
@@ -149,7 +150,16 @@ async fn main() -> Result<(), Error> {
         "media-browse-example",
         "Media browsing example",
         env!("CARGO_PKG_VERSION"),
-    )?;
+    )?
+    // Its own port, so that several examples can run and be configured at once.
+    .with_port(9098)
+    // The first page of the setup: the Remote keeps it until the version changes, so it
+    // only says what the example does.
+    .with_setup_form(Form::new("Media browsing example").field(Field::label(
+        "info",
+        "About this example",
+        "A media player whose library can be browsed and searched: a few albums with their tracks.",
+    )));
     let integration = Integration::builder(metadata).bind().await?;
     info!("listening on {}", integration.local_addr());
 

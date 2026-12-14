@@ -1,4 +1,8 @@
 {
+  "address": {
+    "label": "IP address",
+    "title": "Connect to the device"
+  },
   "confirm": {
     "footer": "The button is on the back.",
     "message": "Press the button on the device, then continue.",
@@ -7,9 +11,10 @@
   "error": {
     "no_address": "No address was entered."
   },
-  "first_page": {
-    "address": "IP address",
-    "title": "Connect to the device"
+  "intro": {
+    "label": "About this example",
+    "text": "A setup flow with an imaginary device: enter its address, then the PIN 0815 until it is right, and confirm at the end.",
+    "title": "Setup example"
   },
   "pairing": {
     "note": "Note",

@@ -46,6 +46,10 @@
       "invalid_value": "Dr Wärt vo {field} isch ungültig.",
       "missing_value": "Dr Wärt vo {field} fählt.",
       "unexpected": "Ds Setup isch unerwartet fählgschlage."
+    },
+    "start": {
+      "text": "Wähl Wiiter, zum ds Setup z starte.",
+      "title": "Setup"
     }
   }
 }

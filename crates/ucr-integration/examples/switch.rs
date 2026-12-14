@@ -2,7 +2,7 @@
 //! switch off.
 //!
 //! Run it with `cargo run --example switch` and register it in the Remote as an external
-//! integration with the URL `ws://<address of this computer>:9090`.
+//! integration with the URL `ws://<address of this computer>:9092`.
 
 use tracing::info;
 use ucr_integration::entity::{
@@ -10,6 +10,7 @@ use ucr_integration::entity::{
     SwitchState,
 };
 use ucr_integration::logging::Level;
+use ucr_integration::setup::{Field, Form};
 use ucr_integration::{DeviceState, DriverMetadata, Error, Integration, MessageTracing};
 
 #[tokio::main]
@@ -21,7 +22,16 @@ async fn main() -> Result<(), Error> {
         "switch-example",
         "Switch example",
         env!("CARGO_PKG_VERSION"),
-    )?;
+    )?
+    // Its own port, so that several examples can run and be configured at once.
+    .with_port(9092)
+    // The first page of the setup: the Remote keeps it until the version changes, so it
+    // only says what the example does.
+    .with_setup_form(Form::new("Switch example").field(Field::label(
+        "info",
+        "About this example",
+        "Two entities that exist only in memory: a switch, and a button that turns the switch off.",
+    )));
     let integration = Integration::builder(metadata)
         .message_tracing(MessageTracing::All)
         .bind()

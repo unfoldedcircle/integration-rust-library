@@ -404,7 +404,9 @@ impl IntegrationBuilder {
     /// Remote. See [`SetupFlow`].
     ///
     /// Without a flow a setup completes at once, which suits a driver that needs no
-    /// configuration.
+    /// configuration. A driver with a flow should give the metadata a first page with
+    /// [`DriverMetadata::with_setup_form`]; without one it gets a page of the library that
+    /// only says how to start the setup.
     ///
     /// ```no_run
     /// use ucr_integration::setup::{SetupContext, SetupError};
@@ -552,6 +554,10 @@ impl IntegrationBuilder {
         };
 
         let (commands, commands_rx) = mpsc::channel(COMMAND_QUEUE);
+        // The Remote starts a setup flow only for a driver with a first page.
+        if self.setup.is_some() && !self.metadata.has_setup_form() {
+            self.metadata = self.metadata.with_default_setup_form();
+        }
         let metadata = Arc::new(self.metadata);
         let mut core = Core::new(metadata.clone(), self.config.token.clone());
         if self.setup.is_some() {

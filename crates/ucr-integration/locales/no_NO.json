@@ -46,6 +46,10 @@
       "invalid_value": "Verdien for {field} er ikke gyldig.",
       "missing_value": "Verdien for {field} mangler.",
       "unexpected": "Oppsettet mislyktes uventet."
+    },
+    "start": {
+      "text": "Velg Neste for å starte oppsettet.",
+      "title": "Oppsett"
     }
   }
 }
