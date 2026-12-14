@@ -203,6 +203,10 @@ _Changes in the next release_
 
 ### Changed
 
+- `Supervisor`: after a stable connection that ends, the next attempt also waits at least 50 ms. With
+  `stable_after(Duration::ZERO)`, a connect function that returns at once was called again without a pause.
+- `DeviceStore`: a write that fails after its caller stopped waiting, for example in an aborted setup, is logged as
+  an error. Before, nobody learned of it.
 - A setup has no timeout by default; it was 5 minutes. The UI of the Remote has its own timeout, which depends on
   the power supply and is unlimited while the Remote charges, and the library's timeout ended setups that the UI
   still showed. `IntegrationBuilder::setup_timeout` or `UC_SETUP_TIMEOUT` sets one.

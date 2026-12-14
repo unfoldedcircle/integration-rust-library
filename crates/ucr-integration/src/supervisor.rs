@@ -155,7 +155,8 @@ impl Supervisor {
 
     /// How long a connection has to be up for the delays to start over when it ends. The
     /// default is 30 seconds. It keeps a device that drops each connection after a moment
-    /// from being tried without a pause.
+    /// from being tried without a pause. After a stable connection, the next attempt still
+    /// waits at least 50 milliseconds.
     pub fn stable_after(mut self, uptime: Duration) -> Self {
         self.stable_after = uptime;
         self
@@ -289,7 +290,11 @@ impl Supervisor {
             failed = if stable { 0 } else { failed + 1 };
             let delay = match (unauthorized, failed) {
                 (true, _) => None,
-                (false, 0) => continue,
+                (false, 0) => {
+                    // Never in a tight loop, also not after a stable connection.
+                    tokio::time::sleep_until(ended + MIN_GAP).await;
+                    continue;
+                }
                 (false, failed) => {
                     Some(delay(failed, self.initial_delay, self.max_delay, jitter()))
                 }
