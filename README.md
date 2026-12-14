@@ -20,8 +20,10 @@ driver, sets it up, subscribes to its entities and sends them commands. The libr
   environment variables of the Remote, a configuration store, mDNS advertisement, and log output with priorities for the
   systemd journal, or structured records in it with the optional feature `journald`. Secure WebSocket (`wss`) with the
   optional feature `tls`. Discovery of devices with mDNS, through the avahi daemon of the machine or in the process.
-- `ucr-integration-testing`: a simulated Remote for testing a driver without a device, see its
-  [README](crates/ucr-integration-testing/README.md).
+  With the feature `testing`, for the tests of a driver, `setup::SetupScript` answers the pages of a setup without a
+  Remote.
+- `ucr-integration-testing`: a simulated Remote for testing a driver without a device, with a session for running a
+  setup, see its [README](crates/ucr-integration-testing/README.md).
 
 ## Example
 

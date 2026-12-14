@@ -127,6 +127,36 @@ the tests, `UC_SETUP_TIMEOUT` for example.
 | `voice_begin`, `voice_data`, `voice_end` | the audio of a voice session, as the Remote's microphone sends it |
 | `close()` | closes the connection |
 
+## A setup
+
+`start_setup(reconfigure, first_page)` starts the setup of the driver and returns a `SetupSession`. Its `next()`
+returns the next page or the result and passes over progress reports. A page is known by its English title, since the
+page ids of the driver are not sent to the Remote:
+
+```rust
+let mut setup = remote.start_setup(false, json!({})).await?;
+setup.expect_page("Setup mode").await?;
+setup.answer(json!({ "address": "10.0.0.5" })).await?;
+let pin = setup.expect_page("Pairing").await?;
+assert_eq!(pin.field_ids(), ["pin"]);
+setup.answer(json!({ "pin": "1234" })).await?;
+assert_eq!(setup.expect_result().await?, SetupResult::Completed);
+```
+
+| Call | What it does |
+|---|---|
+| `next()` | the next page (`SetupStep::Page`) or the result (`SetupStep::Done`) |
+| `expect_page(title)`, `expect_result()` | the same, and checks that the page or the result comes |
+| `answer(values)`, `confirm()`, `decline()` | answer a form or a confirmation page |
+| `abort()` | aborts the setup, as the user does |
+
+A `SetupPage` gives its `title()`, `field_ids()`, a `field(id)`, the `items(id)` of a dropdown, the `error()` and
+`error_message()` it was shown again with, and the `raw()` event data. `SetupResult` is `Completed` or `Failed` with
+the error code, such as `NOT_FOUND`.
+
+The driver's own part of a setup, without a socket, is tested with `SetupScript` of the library itself: see the
+feature `testing` of [`ucr-integration`](../ucr-integration).
+
 The calls return `SimulatorError`: `Rejected` with the HTTP status if the driver refused the connection, `Timeout` and
 `Closed` while waiting, `Connection` if a message could not be sent, `Unexpected` if something else arrived.
 

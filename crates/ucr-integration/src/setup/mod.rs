@@ -7,6 +7,8 @@
 mod devices;
 mod error;
 mod form;
+#[cfg(any(test, feature = "testing"))]
+mod script;
 mod values;
 
 use std::future::Future;
@@ -26,6 +28,8 @@ pub use self::devices::{
 };
 pub use self::error::{SetupError, SetupErrorKind};
 pub use self::form::{Confirmation, DropdownField, Field, Form, NumberField, TextField};
+#[cfg(any(test, feature = "testing"))]
+pub use self::script::{SetupScript, ShownPage};
 pub use self::values::InputValues;
 use crate::discovery::Discovery;
 use crate::engine::Command;
@@ -166,6 +170,12 @@ pub struct SetupContext {
     pace: Arc<Pace>,
     /// Cancelled when the setup is aborted.
     aborted: CancellationToken,
+    /// The script that answers the pages instead of a Remote, in the tests of a driver.
+    #[cfg(any(test, feature = "testing"))]
+    script: Option<Arc<std::sync::Mutex<script::State>>>,
+    /// Whether the page shown is one of [`wait_for`](Self::wait_for), for the script.
+    #[cfg(any(test, feature = "testing"))]
+    waiting: bool,
 }
 
 impl SetupContext {
@@ -338,6 +348,10 @@ impl SetupContext {
         work: impl Future<Output = T> + Send,
     ) -> Result<T, SetupError> {
         let aborted = self.aborted.clone();
+        #[cfg(any(test, feature = "testing"))]
+        {
+            self.waiting = true;
+        }
         let shown = async {
             match self.show_confirmation(page).await? {
                 // The user continues before the work is done: it goes on.
@@ -345,12 +359,17 @@ impl SetupContext {
                 _ => Err(SetupError::aborted()),
             }
         };
-        tokio::select! {
+        let result = tokio::select! {
             biased;
             () = aborted.cancelled() => Err(SetupError::aborted()),
             value = work => Ok(value),
             result = shown => result,
+        };
+        #[cfg(any(test, feature = "testing"))]
+        {
+            self.waiting = false;
         }
+        result
     }
 
     async fn show_confirmation(
@@ -378,6 +397,11 @@ impl SetupContext {
     /// next one gets the answer to the next one. A late answer to the page it gave up is
     /// dropped.
     async fn show(&mut self, page: Page, invalid: Option<Text>) -> Result<UserData, SetupError> {
+        #[cfg(any(test, feature = "testing"))]
+        if let Some(script) = self.script.clone() {
+            let (waiting, aborted) = (self.waiting, self.aborted.clone());
+            return script::answer(&script, &page, invalid.as_ref(), waiting, &aborted).await;
+        }
         // Answers to pages the flow gave up. The user answered all the same.
         while self.replies.try_recv().is_ok() {
             self.pace.answered();
@@ -446,6 +470,8 @@ impl SetupContext {
                 answered: std::sync::Mutex::new(Instant::now()),
             }),
             aborted: CancellationToken::new(),
+            script: None,
+            waiting: false,
         }
     }
 }
@@ -538,6 +564,10 @@ pub(crate) fn spawn(
         page: 0,
         pace: pace.clone(),
         aborted: aborted.clone(),
+        #[cfg(any(test, feature = "testing"))]
+        script: None,
+        #[cfg(any(test, feature = "testing"))]
+        waiting: false,
     };
     let task = run(flow.clone(), ctx, engine, aborted.clone(), timeout, pace);
     tokio::spawn(task);

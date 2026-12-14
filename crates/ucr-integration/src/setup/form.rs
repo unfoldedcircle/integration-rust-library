@@ -58,6 +58,18 @@ impl Form {
         self.id.as_deref()
     }
 
+    /// The title of the page.
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn title(&self) -> &Text {
+        &self.title
+    }
+
+    /// The ids of the fields, in their order.
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn field_ids(&self) -> Vec<String> {
+        self.fields.iter().map(|field| field.id.clone()).collect()
+    }
+
     /// Adds a field below the ones added before.
     #[must_use]
     pub fn field(mut self, field: impl Into<Field>) -> Self {
@@ -452,6 +464,12 @@ impl Confirmation {
     /// The id of the page, if it has one.
     pub(crate) fn page_id(&self) -> Option<&str> {
         self.id.as_deref()
+    }
+
+    /// The title of the page.
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn title(&self) -> &Text {
+        &self.title
     }
 
     /// Takes the error of the page, which is sent apart from the page.

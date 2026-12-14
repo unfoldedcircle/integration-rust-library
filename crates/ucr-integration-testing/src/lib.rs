@@ -56,6 +56,8 @@
 //! `#[tokio::test]`, which runs on one thread: `tokio::time::pause` panics in a multi-thread
 //! runtime.
 
+mod setup;
+
 use std::collections::VecDeque;
 use std::fmt;
 use std::net::SocketAddr;
@@ -69,6 +71,8 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::{self, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
+
+pub use self::setup::{SetupPage, SetupResult, SetupSession, SetupStep};
 
 /// Why a call of the simulator failed.
 #[derive(Debug, Clone, PartialEq, Eq)]

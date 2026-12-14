@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use tokio::sync::Notify;
 use ucr_integration::entity::{CommandError, EntityHandle, Switch, SwitchCommand};
 use ucr_integration::setup::{Confirmation, Field, Form, SetupContext, SetupError};
-use ucr_integration_testing::RemoteSimulator;
+use ucr_integration_testing::{RemoteSimulator, SetupResult, SetupStep};
 
 const PIN: u16 = 4711;
 
@@ -148,6 +148,74 @@ async fn a_setup_from_the_first_page_to_the_end() {
         setup_event(&mut remote).await,
         json!({ "event_type": "STOP", "state": "OK" })
     );
+}
+
+#[tokio::test]
+async fn the_setup_session_of_the_simulator_runs_a_setup() {
+    let (driver, _) = driver().await;
+    let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+
+    let mut setup = remote
+        .start_setup(false, json!({ "address": "10.0.0.5" }))
+        .await
+        .unwrap();
+    let page = setup.expect_page("Pairing").await.unwrap();
+    assert!(!page.is_confirmation());
+    assert_eq!(page.field_ids(), ["pin"]);
+    assert_eq!(page.error(), None);
+    setup.answer(json!({ "pin": "1" })).await.unwrap();
+    let again = setup.expect_page("Pairing").await.unwrap();
+    assert_eq!(again.error(), Some("INVALID_INPUT"));
+    assert_eq!(again.error_message(), Some("Wrong PIN"));
+    setup
+        .answer(json!({ "pin": PIN.to_string() }))
+        .await
+        .unwrap();
+    // Another page than the one expected.
+    let error = setup.expect_page("Pairing").await.unwrap_err();
+    assert!(error.to_string().contains("Press the button"), "{error}");
+    // That was the confirmation: declined, the setup fails.
+    setup.decline().await.unwrap();
+    assert!(matches!(
+        setup.next().await.unwrap(),
+        SetupStep::Done(SetupResult::Failed(_))
+    ));
+
+    // A failure the flow reports.
+    let mut setup = remote
+        .start_setup(false, json!({ "address": "unknown" }))
+        .await
+        .unwrap();
+    assert_eq!(
+        setup.expect_result().await.unwrap(),
+        SetupResult::Failed("NOT_FOUND".into())
+    );
+
+    // An abort.
+    let mut setup = remote
+        .start_setup(false, json!({ "address": "10.0.0.5" }))
+        .await
+        .unwrap();
+    setup.expect_page("Pairing").await.unwrap();
+    setup.abort().await.unwrap();
+    let mut setup = remote
+        .start_setup(false, json!({ "address": "10.0.0.5" }))
+        .await
+        .unwrap();
+    setup.expect_page("Pairing").await.unwrap();
+    setup
+        .answer(json!({ "pin": PIN.to_string() }))
+        .await
+        .unwrap();
+    assert!(
+        setup
+            .expect_page("Press the button")
+            .await
+            .unwrap()
+            .is_confirmation()
+    );
+    setup.confirm().await.unwrap();
+    assert_eq!(setup.expect_result().await.unwrap(), SetupResult::Completed);
 }
 
 #[tokio::test]

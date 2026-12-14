@@ -1767,3 +1767,43 @@ async fn the_steps_of_a_first_setup_are_logged() {
     assert!(settings.contains("settings.connection"), "{settings}");
     assert!(settings.contains("setup="), "{settings}");
 }
+
+#[cfg(feature = "testing")]
+#[tokio::test]
+async fn the_driver_s_part_runs_with_a_setup_script() {
+    use ucr_integration::setup::SetupScript;
+
+    let tvs = TvSetup::default();
+    // `discover` with the search the user entered.
+    let script = SetupScript::new().expert();
+    let search = script.search([("address", "10.0.0.3")].into_iter().collect());
+    let found = tvs.discover(&search).await.unwrap();
+    assert_eq!(found.len(), 1);
+
+    // `pair`: a wrong PIN, then the right one.
+    let script = SetupScript::new()
+        .expert()
+        .answer("Pairing", [("pin", "0000")])
+        .answer("Pairing", [("pin", "1234")]);
+    let mut ui = script.ui();
+    assert_eq!(tvs.pair(&mut ui, tv("3")).await.unwrap(), tv("3"));
+    let shown = script.shown();
+    assert_eq!(shown.len(), 2);
+    assert_eq!(shown[1].error(), Some("Wrong PIN"));
+    assert!(script.is_done());
+
+    // `action`: a confirmation.
+    let script = SetupScript::new().confirm("Information");
+    let changed = tvs.action(&mut script.ui(), "info", None).await.unwrap();
+    assert_eq!(changed, None);
+    assert_eq!(
+        tvs.calls(),
+        [
+            "discover 10.0.0.3",
+            "search expert",
+            "pair 3",
+            "pair expert",
+            "info none"
+        ]
+    );
+}

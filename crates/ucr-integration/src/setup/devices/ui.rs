@@ -32,7 +32,7 @@ impl std::fmt::Debug for Search {
 impl Search {
     /// The search with the values of the search page, or without a search page none. The
     /// values of the first page come first.
-    pub(super) fn new(ctx: &SetupContext, values: InputValues, expert: bool) -> Self {
+    pub(crate) fn new(ctx: &SetupContext, values: InputValues, expert: bool) -> Self {
         let address = values.get("address").unwrap_or_default().trim();
         Self {
             address: (!address.is_empty()).then(|| address.to_owned()),
@@ -96,7 +96,7 @@ pub struct SetupUi {
 }
 
 impl SetupUi {
-    pub(super) fn new(ctx: SetupContext, texts: Catalog) -> Self {
+    pub(crate) fn new(ctx: SetupContext, texts: Catalog) -> Self {
         Self {
             ctx,
             texts,
@@ -107,7 +107,7 @@ impl SetupUi {
     }
 
     /// Starts a conversation with these answers: it has no form to ask again yet.
-    pub(super) fn start(&mut self, answers: InputValues, expert: bool) {
+    pub(crate) fn start(&mut self, answers: InputValues, expert: bool) {
         self.answers = answers;
         self.last_form = None;
         self.expert = expert;
