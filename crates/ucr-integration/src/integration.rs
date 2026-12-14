@@ -103,6 +103,7 @@ impl Integration {
                 ping_interval: Duration::from_secs(20),
                 idle_timeout: Duration::from_secs(40),
                 max_message_size: 256 * 1024,
+                max_connections: 10,
                 tracing: MessageTracing::Off,
             },
         }
@@ -351,6 +352,17 @@ impl IntegrationBuilder {
         self
     }
 
+    /// Sets how many connections may be open at once, those still in their handshake included.
+    /// A connection over the limit is closed at once, with a warning in the log. The default is
+    /// 10: a driver usually has one connection per Remote, so many more mean that something is
+    /// wrong, and refusing them protects the connections that work.
+    /// It must be more than 0.
+    #[must_use]
+    pub fn max_connections(mut self, connections: usize) -> Self {
+        self.config.max_connections = connections;
+        self
+    }
+
     /// Sets which messages are logged. The default is [`MessageTracing::Off`].
     ///
     /// Traced messages are logged at debug level on the target `ucr_integration::msg`. In them
@@ -491,6 +503,9 @@ impl IntegrationBuilder {
         }
         if config.max_message_size == 0 {
             return invalid("the largest message size must be more than 0");
+        }
+        if config.max_connections == 0 {
+            return invalid("the largest number of connections must be more than 0");
         }
         if self.command_timeout.is_zero() {
             return invalid("the command timeout must be more than 0");
@@ -866,6 +881,7 @@ mod tests {
         assert!(check(builder().heartbeat(Duration::MAX, Duration::MAX)).contains("interval"));
         assert!(check(builder().heartbeat(second * 2, second)).contains("timeout"));
         assert!(check(builder().max_message_size(0)).contains("message size"));
+        assert!(check(builder().max_connections(0)).contains("connections"));
         assert!(check(builder().command_timeout(Duration::ZERO)).contains("command timeout"));
         assert!(builder().heartbeat(second, second).check_settings().is_ok());
         assert!(builder().check_settings().is_ok());

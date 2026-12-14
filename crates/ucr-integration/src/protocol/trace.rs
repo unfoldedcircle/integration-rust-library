@@ -241,19 +241,41 @@ mod tests {
         use crate::strategies::json;
 
         const SECRET: &str = "pr0p-s3cret";
+        // The secrets as the API and the setup define them, written out here so that a key
+        // the redaction misses is not missed by the test as well.
+        /// Keys whose value is a secret.
+        const SECRETS: [&str; 7] = [
+            "token",
+            "access_token",
+            "refresh_token",
+            "password",
+            "pin",
+            "client_secret",
+            "header_value",
+        ];
+        /// Keys of what the user entered during setup.
+        const SETUP: [&str; 2] = ["setup_data", "input_values"];
+        /// Fields of a setup page with free text.
+        const TEXTS: [&str; 3] = ["text", "textarea", "password"];
 
-        /// The places a Remote or a driver puts a secret.
+        /// Every place a Remote or a driver puts a secret.
         fn with_secret() -> impl Strategy<Value = Value> {
-            prop_oneof![
-                Just(json!({ "token": SECRET })),
-                Just(json!({ "password": { "nested": SECRET } })),
-                Just(json!({ "input_values": { "address": SECRET } })),
-                Just(json!({ "setup_data": SECRET })),
-                Just(
-                    json!({ "settings": [{ "id": "a", "field": { "password": { "value": SECRET } } }] })
-                ),
-                Just(json!({ "cookies": [{ "name": "session", "value": SECRET }] })),
-            ]
+            let mut places = Vec::new();
+            for key in SECRETS {
+                places.push(json!({ key: SECRET }));
+                places.push(json!({ key: { "nested": [SECRET] } }));
+            }
+            for key in SETUP {
+                places.push(json!({ key: SECRET }));
+                places.push(json!({ key: { "address": SECRET } }));
+            }
+            for kind in TEXTS {
+                places.push(
+                    json!({ "settings": [{ "id": "a", "field": { kind: { "value": SECRET } } }] }),
+                );
+            }
+            places.push(json!({ "cookies": [{ "name": "session", "value": SECRET }] }));
+            prop::sample::select(places)
         }
 
         /// Puts `secret` into every object of `value`, at any depth.
@@ -268,6 +290,58 @@ mod tests {
             }
         }
 
+        /// Whether every value of `value` that is a secret is hidden: the rules of the
+        /// redaction, as a check of its output.
+        fn hidden(value: &Value) -> bool {
+            match value {
+                Value::Object(map) => map.iter().all(|(key, value)| {
+                    let key = key.as_str();
+                    if SECRETS.contains(&key) {
+                        value == "***"
+                    } else if SETUP.contains(&key) {
+                        match value {
+                            Value::Object(fields) => fields.values().all(|v| v == "***"),
+                            other => other == "***",
+                        }
+                    } else if key == "settings" {
+                        let settings = value.as_array().into_iter().flatten();
+                        let fields = settings.filter_map(|setting| setting.get("field"));
+                        let mut texts = fields.flat_map(|field| {
+                            TEXTS
+                                .iter()
+                                .filter_map(|kind| field.get(kind)?.get("value"))
+                        });
+                        texts.all(|text| text == "***") && hidden(value)
+                    } else if key == "cookies" {
+                        let cookies = value.as_array().into_iter().flatten();
+                        let mut values = cookies.filter_map(|cookie| cookie.get("value"));
+                        values.all(|v| v == "***") && hidden(value)
+                    } else {
+                        hidden(value)
+                    }
+                }),
+                Value::Array(items) => items.iter().all(hidden),
+                _ => true,
+            }
+        }
+
+        /// The text of a JSON value, valid, cut, or with one character changed.
+        fn text() -> impl Strategy<Value = String> {
+            (json(), 0..3_u8, any::<prop::sample::Index>(), any::<char>()).prop_map(
+                |(value, change, at, c)| {
+                    let mut text = value.to_string();
+                    let chars: Vec<(usize, char)> = text.char_indices().collect();
+                    let (index, old) = chars[at.index(chars.len())];
+                    match change {
+                        0 => {}
+                        1 => text.truncate(index),
+                        _ => text.replace_range(index..index + old.len_utf8(), &c.to_string()),
+                    }
+                    text
+                },
+            )
+        }
+
         proptest! {
             #[test]
             fn no_secret_is_logged(mut value in json(), secret in with_secret()) {
@@ -278,19 +352,20 @@ mod tests {
             }
 
             #[test]
-            fn any_text_is_logged_as_json_or_not_at_all(text in ".{0,200}") {
+            fn every_value_under_a_secret_key_is_hidden(value in json()) {
+                let logged = redacted(&value.to_string());
+                let logged: Value = serde_json::from_str(&logged).unwrap();
+                prop_assert!(hidden(&logged), "{}", logged);
+            }
+
+            #[test]
+            fn any_text_is_logged_as_json_or_not_at_all(text in text()) {
                 let logged = redacted(&text);
                 if serde_json::from_str::<Value>(&text).is_ok() {
                     prop_assert!(serde_json::from_str::<Value>(&logged).is_ok(), "{}", logged);
                 } else {
                     prop_assert_eq!(logged, format!("<{} bytes, not JSON>", text.len()));
                 }
-            }
-
-            #[test]
-            fn any_json_is_logged_as_json(value in json()) {
-                let logged = redacted(&value.to_string());
-                prop_assert!(serde_json::from_str::<Value>(&logged).is_ok(), "{}", logged);
             }
         }
     }
