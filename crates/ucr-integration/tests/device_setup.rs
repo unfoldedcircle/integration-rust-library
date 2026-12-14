@@ -543,6 +543,12 @@ async fn a_text_that_is_not_a_backup_changes_nothing() {
     let (text, error) = backup_page(&mut remote).await;
     assert_eq!(text, twice);
     assert_eq!(error, "A device is in the backup more than once.");
+    let no_id = serde_json::to_string(&[tv("2"), tv("")]).unwrap();
+    answer(&mut remote, json!({ "config": no_id })).await;
+    assert_eq!(
+        backup_page(&mut remote).await.1,
+        "A device in the backup has no id."
+    );
     setup.no_change().await;
 
     // An empty list is a backup: it removes all devices.

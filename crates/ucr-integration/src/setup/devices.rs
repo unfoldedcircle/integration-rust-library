@@ -372,6 +372,10 @@ impl<S: DeviceSetup> DeviceSetupFlow<S> {
                         .with("line", error.line())
                         .with("column", error.column()),
                 ),
+                // Its entities could not be named.
+                Ok(devices) if devices.iter().any(|d| d.id().is_empty()) => {
+                    self.text("error.empty_id")
+                }
                 Ok(devices) if has_an_id_twice(&devices) => self.text("error.id_twice"),
                 Ok(devices) if devices == current => return Ok(()),
                 Ok(devices) => return self.store(ctx, self.devices.replace(devices)).await,

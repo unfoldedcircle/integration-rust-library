@@ -77,8 +77,9 @@ impl Entity<MediaPlayer> {
     }
 
     /// Sets commands of the device that no feature covers. The user can put them on buttons;
-    /// the handler receives them as [`MediaPlayerCommand::Simple`]. A name has up to 20
-    /// characters: uppercase letters, digits and the characters `/_.:+#*°@%()?-`.
+    /// the handler receives them as [`MediaPlayerCommand::Simple`]. A name has uppercase letters,
+    /// digits and the characters `/_.:+#*°@%()?-`. The Integration API states up to 20
+    /// characters; a longer name, up to 60, is taken with a warning.
     #[must_use]
     pub fn with_simple_commands<S: Into<String>>(
         mut self,

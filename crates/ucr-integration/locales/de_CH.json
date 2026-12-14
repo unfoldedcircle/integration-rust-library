@@ -18,6 +18,7 @@
         "title": "Wähl dis Grät us"
       },
       "error": {
+        "empty_id": "Es Grät i dr Sicherig het kei ID.",
         "id_twice": "Es Grät isch meh als eimal i dr Sicherig.",
         "none_found": "Es isch kes Grät gfunde worde.",
         "not_a_backup": "Das isch kei Sicherig vo de Grät vo däm Treiber (Zile {line}, Spalte {column}).",

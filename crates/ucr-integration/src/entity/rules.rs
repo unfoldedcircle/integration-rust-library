@@ -62,21 +62,72 @@ pub(crate) fn integer_in(
     }
 }
 
-/// The names in a list option must be simple command names: up to 20 characters, uppercase
-/// letters, digits and `/_.:+#*°@%()?-`.
+/// The texts under `field` of each object in a list option must have a length in the range,
+/// in characters.
+pub(crate) fn lengths_in_list(
+    options: &Map<String, Value>,
+    list: &str,
+    field: &str,
+    range: RangeInclusive<usize>,
+) -> Result<(), String> {
+    let items = options
+        .get(list)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten();
+    for text in items.filter_map(|item| item.get(field)?.as_str()) {
+        if !range.contains(&text.chars().count()) {
+            return Err(format!(
+                "options.{list}: the {field} `{text}` must have {} to {} characters",
+                range.start(),
+                range.end()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The length of a command name that the Integration API states.
+pub(crate) const COMMAND_NAME: usize = 20;
+/// The longest command name that is taken. Drivers use names over 20 characters and the Remote
+/// keeps them; users have them in activities and on pages.
+pub(crate) const MAX_COMMAND_NAME: usize = 60;
+
+/// Logs one warning for the command names of an entity that are longer than the Integration
+/// API states, naming the first of them.
+pub(crate) fn warn_long_names<'a>(entity_part: &str, names: impl IntoIterator<Item = &'a str>) {
+    let mut long = names
+        .into_iter()
+        .filter(|n| n.chars().count() > COMMAND_NAME);
+    if let Some(first) = long.next() {
+        let count = 1 + long.count();
+        warn!(
+            count,
+            first,
+            "{entity_part}: command names over {COMMAND_NAME} characters, longer than the Integration API states"
+        );
+    }
+}
+
+/// The names in a list option must be simple command names: up to 60 characters, uppercase
+/// letters, digits and `/_.:+#*°@%()?-`. A name over 20 characters, the length the Integration
+/// API states, is taken with a warning.
 pub(crate) fn command_names(options: &Map<String, Value>, name: &str) -> Result<(), String> {
     let Some(names) = options.get(name).and_then(Value::as_array) else {
         return Ok(());
     };
-    for command in names.iter().filter_map(Value::as_str) {
+    let names: Vec<&str> = names.iter().filter_map(Value::as_str).collect();
+    for command in &names {
         let allowed =
             |c: char| c.is_ascii_uppercase() || c.is_ascii_digit() || "/_.:+#*°@%()?-".contains(c);
-        if command.is_empty() || command.chars().count() > 20 || !command.chars().all(allowed) {
+        let length = command.chars().count();
+        if length == 0 || length > MAX_COMMAND_NAME || !command.chars().all(allowed) {
             return Err(format!(
                 "options.{name}: `{command}` is not a valid command name"
             ));
         }
     }
+    warn_long_names(&format!("options.{name}"), names);
     Ok(())
 }
 
@@ -112,12 +163,14 @@ mod tests {
         assert!(at_least(&set, "step", 0.01).is_ok());
         let error = command_names(&set, "commands").unwrap_err();
         assert!(error.contains("`Bad`"), "{error}");
-        let set =
-            options(json!({ "commands": ["ZONE2_ON", "A/B:C°(1)?", "123456789012345678901"] }));
+        // Over 20 characters with a warning, over 60 not at all.
+        let set = options(json!({ "commands": ["ZONE2_ON", "A/B:C°(1)?", "A".repeat(60)] }));
+        assert!(command_names(&set, "commands").is_ok());
+        let set = options(json!({ "commands": ["ZONE2_ON", "A/B:C°(1)?", "A".repeat(61)] }));
         assert!(
             command_names(&set, "commands")
                 .unwrap_err()
-                .contains("123456789012345678901")
+                .contains(&"A".repeat(61))
         );
     }
 }

@@ -18,6 +18,7 @@
         "title": "Velg enheten din"
       },
       "error": {
+        "empty_id": "En enhet i sikkerhetskopien har ingen ID.",
         "id_twice": "En enhet finnes mer enn én gang i sikkerhetskopien.",
         "none_found": "Ingen enhet ble funnet.",
         "not_a_backup": "Dette er ikke en sikkerhetskopi av enhetene til denne driveren (linje {line}, kolonne {column}).",

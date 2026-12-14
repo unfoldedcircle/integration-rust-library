@@ -285,11 +285,12 @@ async fn connection<S>(
                 }
                 None => break None,
             },
+            // When the idle time is over, not at the next ping after it.
+            () = tokio::time::sleep_until(last_received + config.idle_timeout) => {
+                info!("closing: nothing received from the Remote");
+                break Some(CLOSE_AWAY);
+            }
             _ = heartbeat.tick() => {
-                if last_received.elapsed() >= config.idle_timeout {
-                    info!("closing: nothing received from the Remote");
-                    break Some(CLOSE_AWAY);
-                }
                 if !write(&mut ws, Message::Ping(Bytes::new())).await {
                     break None;
                 }

@@ -18,6 +18,7 @@
         "title": "Valitse laitteesi"
       },
       "error": {
+        "empty_id": "Varmuuskopiossa olevalla laitteella ei ole tunnusta.",
         "id_twice": "Laite on varmuuskopiossa useammin kuin kerran.",
         "none_found": "Laitetta ei löytynyt.",
         "not_a_backup": "Tämä ei ole tämän ajurin laitteiden varmuuskopio (rivi {line}, sarake {column}).",

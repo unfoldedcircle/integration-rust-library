@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value, json};
 
-use super::{CommandError, Entity, EntityKind, STATE, UNAVAILABLE, UNKNOWN, sealed};
+use super::{CommandError, Entity, EntityKind, STATE, UNAVAILABLE, UNKNOWN, rules, sealed};
 use crate::Text;
 use crate::voice::{AudioConfig, VoiceProfile};
 
@@ -49,7 +49,8 @@ impl Entity<VoiceAssistant> {
         self
     }
 
-    /// Sets the audio format the driver wants. A Remote that cannot provide it sends the
+    /// Sets the audio format the driver wants: 1 or 2 channels, and a sample rate of 8000,
+    /// 11025, 16000, 22050, 24000, 44100 or 48000 Hz. A Remote that cannot provide it sends the
     /// default format; the format of a session is the one of
     /// [`VoiceSession::audio`](crate::voice::VoiceSession::audio).
     #[must_use]
@@ -66,7 +67,7 @@ impl Entity<VoiceAssistant> {
         self
     }
 
-    /// Sets the profiles the user can choose from.
+    /// Sets the profiles the user can choose from. A name has 1 to 50 characters.
     #[must_use]
     pub fn with_profiles(mut self, profiles: impl IntoIterator<Item = VoiceProfile>) -> Self {
         let profile = |profile: VoiceProfile| {
@@ -162,11 +163,34 @@ impl From<VoiceAssistantState> for VoiceAssistantUpdate {
 
 impl sealed::Sealed for VoiceAssistant {}
 
+/// The sample rates the Integration API defines for the audio of a voice assistant.
+const SAMPLE_RATES: [u64; 7] = [8000, 11025, 16000, 22050, 24000, 44100, 48000];
+
 impl EntityKind for VoiceAssistant {
     /// A voice assistant has no commands for a [`CommandHandler`](super::CommandHandler): a
     /// voice command starts a session of its [`VoiceHandler`](crate::voice::VoiceHandler).
     type Command = std::convert::Infallible;
     type Update = VoiceAssistantUpdate;
+
+    /// The rules the Integration API states: 1 or 2 channels, one of its sample rates, and
+    /// profile names of 1 to 50 characters.
+    fn validate(_features: &[String], options: &Map<String, Value>) -> Result<(), String> {
+        use uc_api::VoiceAssistantOptionField as Option;
+        if let Some(audio) = options
+            .get(Option::AudioCfg.as_ref())
+            .and_then(Value::as_object)
+        {
+            rules::integer_in(audio, "channels", 1..=2).map_err(|e| format!("audio_cfg: {e}"))?;
+            if let Some(rate) = audio.get("sample_rate").and_then(Value::as_u64)
+                && !SAMPLE_RATES.contains(&rate)
+            {
+                return Err(format!(
+                    "audio_cfg: the sample rate {rate} is not one of {SAMPLE_RATES:?}"
+                ));
+            }
+        }
+        rules::lengths_in_list(options, Option::Profiles.as_ref(), "name", 1..=50)
+    }
 
     fn parse_command(
         cmd_id: &str,
@@ -240,6 +264,31 @@ mod tests {
             })
         );
         assert_eq!(Value::Object(entity.attributes), json!({ "state": "ON" }));
+    }
+
+    #[test]
+    fn audio_and_profiles_are_checked() {
+        let checked = |entity: Entity<VoiceAssistant>| {
+            VoiceAssistant::validate(&entity.def.features, &entity.def.options)
+        };
+        let audio = |channels, rate| {
+            VoiceAssistant::entity("va-1", "A").with_audio(AudioConfig::new(
+                channels,
+                rate,
+                crate::voice::SampleFormat::I16,
+            ))
+        };
+        assert_eq!(checked(audio(2, 48000)), Ok(()));
+        assert!(checked(audio(3, 16000)).unwrap_err().contains("channels"));
+        assert!(checked(audio(0, 16000)).unwrap_err().contains("channels"));
+        assert!(checked(audio(1, 12345)).unwrap_err().contains("12345"));
+
+        let profile = |name: &str| {
+            VoiceAssistant::entity("va-1", "A").with_profiles([VoiceProfile::new("p", name)])
+        };
+        assert_eq!(checked(profile(&"n".repeat(50))), Ok(()));
+        assert!(checked(profile("")).is_err());
+        assert!(checked(profile(&"n".repeat(51))).is_err());
     }
 
     #[test]
