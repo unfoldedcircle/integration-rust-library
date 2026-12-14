@@ -337,9 +337,10 @@ impl Wanted {
     }
 
     /// Waits until a Remote starts to use the device: it woke up from standby, asked to
-    /// connect (also when it used the device already), or subscribed to the first entity of
-    /// the device. Returns at once if that happened since
-    /// the last call, or since [`DeviceHandle::wanted`] was called.
+    /// connect again (also when it used the device already), or subscribed to the first entity
+    /// of the device. The `connect` that follows the subscription at the start of a session is
+    /// no second wake. Returns at once if that happened since the last call, or since
+    /// [`DeviceHandle::wanted`] was called.
     ///
     /// Other than a change of the value, this is not lost when the device is already wanted
     /// by another Remote, or when a Remote leaves and comes back before the driver looked.

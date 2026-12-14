@@ -290,6 +290,9 @@ struct Session {
     missed_definitions: BTreeMap<String, String>,
     /// The devices the Remote uses, as of the last look.
     using: BTreeSet<String>,
+    /// Whether the Remote sent `connect` in this session. A Remote sends its first one right
+    /// after it subscribed at the start of the session: that is no new use of its devices.
+    connect_seen: bool,
     /// Whether the Remote requested the entity states in this session. Until then a new
     /// subscription sends no states: the response will carry them.
     read_states: bool,
@@ -309,6 +312,7 @@ impl Session {
             missed_changes: BTreeSet::new(),
             missed_definitions: BTreeMap::new(),
             using: BTreeSet::new(),
+            connect_seen: false,
             read_states: false,
         }
     }
@@ -1641,9 +1645,14 @@ impl Core {
             Ok(R2Event::Disconnect) => session.connected = false,
             Ok(R2Event::Connect) => {
                 session.connected = true;
-                // The Remote asks to connect: each device it uses wakes up, also when it used
-                // it already, so that a device that cannot be reached is tried again at once.
-                session.using.clear();
+                // The Remote asks to connect again: each device it uses wakes up, also when it
+                // used it already, so that a device that cannot be reached is tried again at
+                // once. The first `connect` of a session follows the subscription that woke
+                // the devices already.
+                if session.connect_seen {
+                    session.using.clear();
+                }
+                session.connect_seen = true;
                 if session.standby {
                     warn!(conn, "connect in standby ends the standby");
                     self.end_standby(conn, effects);
@@ -3348,6 +3357,29 @@ mod tests {
             woken(add_to(&mut core, "x", Switch::entity("x1", "X1"))),
             ["x"]
         );
+    }
+
+    #[test]
+    fn a_session_start_wakes_a_device_once() {
+        let mut core = core_with(&[1]);
+        core.add_device("x".into(), T).unwrap();
+        add_to(&mut core, "x", Switch::entity("x1", "X1"));
+        let woken = |effects: &[Effect]| {
+            effects
+                .iter()
+                .filter(|e| matches!(e, Effect::Use { woken: true, .. }))
+                .count()
+        };
+
+        // The order of a Remote at the start of a session: subscribe, then connect.
+        let ids = Some(json!({ "entity_ids": ["x1"] }));
+        assert_eq!(
+            woken(&core.handle(request(1, 1, "subscribe_events", ids))),
+            1
+        );
+        assert_eq!(woken(&core.handle(event(1, "connect"))), 0);
+        // A later connect asks to connect again: a wake.
+        assert_eq!(woken(&core.handle(event(1, "connect"))), 1);
     }
 
     #[test]

@@ -460,7 +460,9 @@ impl MediaPlayerUpdate {
     /// [time](Self::position_updated_at) the position was measured, while the state is
     /// playing, so report it when it jumps, not every second.
     ///
-    /// A new position without its time is sent with the time the library received it.
+    /// A new position without its time is sent with the time the library received it, and so
+    /// is the same position with a new state: a player that resumes where it paused counts
+    /// from the resume.
     #[must_use]
     pub fn position(self, seconds: u32) -> Self {
         self.set(Attribute::MediaPosition, seconds)
