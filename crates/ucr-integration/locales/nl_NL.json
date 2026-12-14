@@ -20,24 +20,31 @@
       "error": {
         "empty_id": "Een apparaat in de back-up heeft geen ID.",
         "id_twice": "Een apparaat staat meer dan één keer in de back-up.",
+        "none_chosen": "Selecteer ten minste één apparaat.",
         "none_found": "Er is geen apparaat gevonden.",
         "not_a_backup": "Dit is geen back-up van de apparaten van deze driver (regel {line}, kolom {column}).",
         "not_in_list": "Deze keuze staat niet in de lijst.",
-        "not_stored": "De configuratie kon niet worden opgeslagen."
+        "not_stored": "De configuratie kon niet worden opgeslagen.",
+        "not_valid": "De waarden zijn ongeldig.",
+        "one_device": "Deze driver heeft één apparaat: de back-up bevat er meer dan één.",
+        "only_enhanced": "Zonder de geavanceerde opties valt er niets te configureren."
       },
       "expert": {
+        "options": "Geavanceerde opties configureren"
+      },
+      "log_level": {
         "default": "Standaard ({level})",
-        "log_level": "Logniveau",
         "note": "Voor het zoeken naar fouten. Een ander logniveau dan de standaard blijft tot het teruggezet wordt naar de standaard. Debug en trace maken de driver trager.",
-        "title": "Expertinstellingen"
+        "title": "Logniveau"
       },
       "menu": {
         "action": "Actie",
         "add": "Een nieuw apparaat toevoegen",
         "backup_restore": "Een back-up van de configuratie maken of terugzetten",
-        "configure": "Het geselecteerde apparaat configureren",
+        "configure": "Een apparaat configureren",
         "devices": "Geconfigureerde apparaten",
-        "remove": "Het geselecteerde apparaat verwijderen",
+        "log_level": "Logniveau wijzigen",
+        "remove": "Een apparaat verwijderen",
         "reset": "De configuratie opnieuw instellen en opnieuw beginnen",
         "title": "Configuratiemodus"
       }

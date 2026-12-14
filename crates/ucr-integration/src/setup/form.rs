@@ -25,6 +25,7 @@ const MAX_IMAGE: usize = 32_768;
 /// The user's values come back as [`InputValues`](super::InputValues), by the id of the field.
 #[derive(Debug, Clone)]
 pub struct Form {
+    id: Option<String>,
     title: Text,
     fields: Vec<wire::Setting>,
 }
@@ -33,9 +34,28 @@ impl Form {
     /// A page with a title and no fields yet.
     pub fn new(title: impl Into<Text>) -> Self {
         Self {
+            id: None,
             title: title.into(),
             fields: Vec::new(),
         }
+    }
+
+    /// Names the page in the log of the driver. The id is not sent to the Remote.
+    ///
+    /// ```
+    /// use ucr_integration::setup::{Field, Form};
+    ///
+    /// let form = Form::new("Pairing").id("pin").field(Field::text("pin", "PIN"));
+    /// ```
+    #[must_use]
+    pub fn id(mut self, id: impl Into<String>) -> Self {
+        self.id = Some(id.into());
+        self
+    }
+
+    /// The id of the page, if it has one.
+    pub(crate) fn page_id(&self) -> Option<&str> {
+        self.id.as_deref()
     }
 
     /// Adds a field below the ones added before.
@@ -316,7 +336,8 @@ pub struct DropdownField {
 }
 
 impl DropdownField {
-    /// Sets the item that is selected at first, by its id. Without it the first item is.
+    /// Sets the item that is selected at first, by its id. Without it the first item is: the
+    /// library sends its id, since a UI may otherwise show no item selected.
     #[must_use]
     pub fn selected(mut self, id: impl Into<String>) -> Self {
         self.selected = Some(id.into());
@@ -326,8 +347,9 @@ impl DropdownField {
 
 impl From<DropdownField> for Field {
     fn from(field: DropdownField) -> Self {
+        let first = || field.items.first().map(|item| item.id.clone());
         let wire = wire::Dropdown {
-            value: field.selected,
+            value: field.selected.or_else(first),
             items: field.items,
         };
         Field::new(field.id, field.label, wire::Field::Dropdown(wire))
@@ -346,21 +368,63 @@ impl From<DropdownField> for Field {
 /// ```
 #[derive(Debug, Clone)]
 pub struct Confirmation {
+    id: Option<String>,
     title: Text,
     message: Option<Text>,
     image: Option<String>,
     footer: Option<Text>,
+    error: Option<Text>,
 }
 
 impl Confirmation {
     /// A confirmation page with a title.
     pub fn new(title: impl Into<Text>) -> Self {
         Self {
+            id: None,
             title: title.into(),
             message: None,
             image: None,
             footer: None,
+            error: None,
         }
+    }
+
+    /// Names the page in the log of the driver. The id is not sent to the Remote.
+    ///
+    /// ```
+    /// use ucr_integration::setup::Confirmation;
+    ///
+    /// let confirmation = Confirmation::new("Pairing").id("link_button");
+    /// ```
+    #[must_use]
+    pub fn id(mut self, id: impl Into<String>) -> Self {
+        self.id = Some(id.into());
+        self
+    }
+
+    /// Sets an error that says what went wrong, to show the page again after it, for example
+    /// when the user confirmed but the button on the device was not pressed.
+    ///
+    /// The Remote shows the error with the page. A Remote with an Integration API older than
+    /// 0.19 cannot: it gets the error at the top of the message instead.
+    ///
+    /// ```
+    /// use ucr_integration::setup::{Confirmation, SetupContext, SetupError};
+    ///
+    /// # async fn pressed() -> bool { true }
+    /// async fn link(ctx: &mut SetupContext) -> Result<(), SetupError> {
+    ///     let page = Confirmation::new("Link the hub").message("Press the button on the hub.");
+    ///     ctx.confirm(page.clone()).await?;
+    ///     while !pressed().await {
+    ///         ctx.confirm(page.clone().error("Button not pressed")).await?;
+    ///     }
+    ///     Ok(())
+    /// }
+    /// ```
+    #[must_use]
+    pub fn error(mut self, message: impl Into<Text>) -> Self {
+        self.error = Some(message.into());
+        self
     }
 
     /// Sets the text below the title. Markdown is supported.
@@ -382,6 +446,26 @@ impl Confirmation {
     #[must_use]
     pub fn footer(mut self, footer: impl Into<Text>) -> Self {
         self.footer = Some(footer.into());
+        self
+    }
+
+    /// The id of the page, if it has one.
+    pub(crate) fn page_id(&self) -> Option<&str> {
+        self.id.as_deref()
+    }
+
+    /// Takes the error of the page, which is sent apart from the page.
+    pub(crate) fn take_error(&mut self) -> Option<Text> {
+        self.error.take()
+    }
+
+    /// The page with a text at the top of its message, for a Remote that cannot show an error
+    /// with a page.
+    pub(crate) fn with_message(mut self, message: Text) -> Self {
+        self.message = Some(match self.message {
+            Some(below) => message.above(&below),
+            None => message,
+        });
         self
     }
 
@@ -521,8 +605,14 @@ mod tests {
                 ]
             } })
         );
+        // Without a selected item, the first is.
         assert_eq!(
             field(Field::dropdown("room", "Room", rooms))["field"]["dropdown"]["value"],
+            "living"
+        );
+        let none: [(&str, &str); 0] = [];
+        assert_eq!(
+            field(Field::dropdown("room", "Room", none))["field"]["dropdown"]["value"],
             Value::Null
         );
         assert_eq!(
@@ -534,6 +624,7 @@ mod tests {
     #[test]
     fn a_form_is_a_settings_page() {
         let form = Form::new("Settings")
+            .id("settings")
             .field(Field::text("a", "A"))
             .field(Field::checkbox("b", "B", false));
         let page = serde_json::to_value(form.to_wire()).unwrap();
@@ -545,6 +636,8 @@ mod tests {
             .map(|s| &s["id"])
             .collect();
         assert_eq!(ids, ["a", "b"]);
+        assert_eq!(form.page_id(), Some("settings"));
+        assert_eq!(page.get("id"), None);
 
         // The message for a Remote that cannot show an error comes first.
         let page = serde_json::to_value(form.with_message("Wrong PIN".into()).to_wire()).unwrap();
@@ -575,6 +668,31 @@ mod tests {
                 "image": "aGVsbG8=",
                 "message2": { "en": "It is on the back." }
             })
+        );
+    }
+
+    #[test]
+    fn the_error_of_a_confirmation_is_sent_apart() {
+        let mut page = Confirmation::new("Pairing").id("link").error("Not pressed");
+        assert_eq!(page.page_id(), Some("link"));
+        assert_eq!(page.take_error(), Some(Text::en("Not pressed")));
+        assert_eq!(page.take_error(), None);
+        assert_eq!(page.to_wire().message1, None);
+    }
+
+    #[test]
+    fn the_message_for_an_older_remote_is_at_the_top() {
+        let page = Confirmation::new("Pairing").with_message("Not pressed".into());
+        assert_eq!(
+            serde_json::to_value(page.to_wire()).unwrap()["message1"],
+            json!({ "en": "Not pressed" })
+        );
+        let page = Confirmation::new("Pairing")
+            .message(Text::en("Press it.").with("de", "Drücken."))
+            .with_message("Not pressed".into());
+        assert_eq!(
+            serde_json::to_value(page.to_wire()).unwrap()["message1"],
+            json!({ "en": "Not pressed\n\nPress it.", "de": "Not pressed\n\nDrücken." })
         );
     }
 }

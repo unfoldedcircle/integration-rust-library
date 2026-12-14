@@ -20,24 +20,31 @@
       "error": {
         "empty_id": "Urządzenie w kopii zapasowej nie ma identyfikatora.",
         "id_twice": "Urządzenie występuje w kopii zapasowej więcej niż raz.",
+        "none_chosen": "Wybierz co najmniej jedno urządzenie.",
         "none_found": "Nie znaleziono żadnego urządzenia.",
         "not_a_backup": "To nie jest kopia zapasowa urządzeń tego sterownika (wiersz {line}, kolumna {column}).",
         "not_in_list": "Tego wyboru nie ma na liście.",
-        "not_stored": "Nie udało się zapisać konfiguracji."
+        "not_stored": "Nie udało się zapisać konfiguracji.",
+        "not_valid": "Wartości są nieprawidłowe.",
+        "one_device": "Ten sterownik ma jedno urządzenie: kopia zapasowa zawiera więcej niż jedno.",
+        "only_enhanced": "Bez opcji zaawansowanych nie ma nic do skonfigurowania."
       },
       "expert": {
+        "options": "Skonfiguruj opcje zaawansowane"
+      },
+      "log_level": {
         "default": "Domyślny ({level})",
-        "log_level": "Poziom logowania",
         "note": "Do wyszukiwania błędów. Poziom logowania inny niż domyślny pozostaje, dopóki nie zostanie przywrócony domyślny. Debug i trace spowalniają sterownik.",
-        "title": "Ustawienia zaawansowane"
+        "title": "Poziom logowania"
       },
       "menu": {
         "action": "Akcja",
         "add": "Dodaj nowe urządzenie",
         "backup_restore": "Utwórz kopię zapasową lub przywróć konfigurację",
-        "configure": "Skonfiguruj wybrane urządzenie",
+        "configure": "Skonfiguruj urządzenie",
         "devices": "Skonfigurowane urządzenia",
-        "remove": "Usuń wybrane urządzenie",
+        "log_level": "Zmień poziom logowania",
+        "remove": "Usuń urządzenie",
         "reset": "Zresetuj konfigurację i skonfiguruj ponownie",
         "title": "Tryb konfiguracji"
       }

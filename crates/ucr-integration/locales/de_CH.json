@@ -20,24 +20,31 @@
       "error": {
         "empty_id": "Es Grät i dr Sicherig het kei ID.",
         "id_twice": "Es Grät isch meh als eimal i dr Sicherig.",
+        "none_chosen": "Mindestens eis Grät uswähle.",
         "none_found": "Es isch kes Grät gfunde worde.",
         "not_a_backup": "Das isch kei Sicherig vo de Grät vo däm Treiber (Zile {line}, Spalte {column}).",
         "not_in_list": "Die Uswahl isch nid i dr Lischte.",
-        "not_stored": "D Konfiguration het nid chönne gspicheret wärde."
+        "not_stored": "D Konfiguration het nid chönne gspicheret wärde.",
+        "not_valid": "D Wärt sind ungültig.",
+        "one_device": "Dä Treiber het eis Grät: D Sicherig het meh als eis.",
+        "only_enhanced": "Ohni di erwiterte Optione git's nüt z konfiguriere."
       },
       "expert": {
+        "options": "Erwiterti Optione konfiguriere"
+      },
+      "log_level": {
         "default": "Standard ({level})",
-        "log_level": "Log-Level",
         "note": "Für d Fehlersuechi. Es anders Log-Level als dr Standard blibt, bis es uf dr Standard zrüggsetzt wird. Debug und Trace mache dr Treiber langsamer.",
-        "title": "Expertenistellige"
+        "title": "Log-Level"
       },
       "menu": {
         "action": "Aktion",
         "add": "Nöis Grät hinzuefüege",
         "backup_restore": "Konfiguration sichere oder widerherstelle",
-        "configure": "Usgwählts Grät konfiguriere",
+        "configure": "Es Grät konfiguriere",
         "devices": "Konfigurierti Grät",
-        "remove": "Usgwählts Grät entferne",
+        "log_level": "Log-Level ändere",
+        "remove": "Es Grät entferne",
         "reset": "Konfiguration zrüggsetze und nöi yrichte",
         "title": "Konfigurationsmodus"
       }

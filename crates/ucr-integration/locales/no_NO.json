@@ -20,24 +20,31 @@
       "error": {
         "empty_id": "En enhet i sikkerhetskopien har ingen ID.",
         "id_twice": "En enhet finnes mer enn én gang i sikkerhetskopien.",
+        "none_chosen": "Velg minst én enhet.",
         "none_found": "Ingen enhet ble funnet.",
         "not_a_backup": "Dette er ikke en sikkerhetskopi av enhetene til denne driveren (linje {line}, kolonne {column}).",
         "not_in_list": "Dette valget er ikke i listen.",
-        "not_stored": "Konfigurasjonen kunne ikke lagres."
+        "not_stored": "Konfigurasjonen kunne ikke lagres.",
+        "not_valid": "Verdiene er ikke gyldige.",
+        "one_device": "Denne driveren har én enhet: sikkerhetskopien har mer enn én.",
+        "only_enhanced": "Uten de avanserte alternativene er det ingenting å konfigurere."
       },
       "expert": {
+        "options": "Konfigurer avanserte alternativer"
+      },
+      "log_level": {
         "default": "Standard ({level})",
-        "log_level": "Loggnivå",
         "note": "For feilsøking. Et annet loggnivå enn standarden beholdes til det settes tilbake til standarden. Debug og trace gjør driveren tregere.",
-        "title": "Ekspertinnstillinger"
+        "title": "Loggnivå"
       },
       "menu": {
         "action": "Handling",
         "add": "Legg til en ny enhet",
         "backup_restore": "Sikkerhetskopier eller gjenopprett konfigurasjonen",
-        "configure": "Konfigurer den valgte enheten",
+        "configure": "Konfigurer en enhet",
         "devices": "Konfigurerte enheter",
-        "remove": "Fjern den valgte enheten",
+        "log_level": "Endre loggnivå",
+        "remove": "Fjern en enhet",
         "reset": "Tilbakestill konfigurasjonen og sett opp på nytt",
         "title": "Konfigurasjonsmodus"
       }

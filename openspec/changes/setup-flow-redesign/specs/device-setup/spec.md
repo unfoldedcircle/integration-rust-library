@@ -24,20 +24,20 @@ devices in one write.
 - **THEN** the stored device is removed and the new one added, only after the pairing
 
 ### Requirement: A reconfiguration offers a menu
-When a setup is started as a reconfiguration, the standard flow SHALL show the configured
-devices in a field `choice` and the actions in a field `action`: `add`, `remove`, `reset`,
-`backup_restore`, and `configure` if the driver has settings pages. With an empty list only
-`add` and `backup_restore`. `remove` SHALL remove the chosen device, `reset` SHALL continue as
-a first setup, `configure` SHALL show the driver's settings pages for the chosen device and
-store the result in its place.
+A reconfiguration SHALL show the actions in a field `action`: `add`, `remove`, `reset`,
+`backup_restore`, and `configure` if a configured device has settings pages; with an empty
+list only `add` and `backup_restore`. `configure` SHALL be selected when offered, `add`
+otherwise. `remove` SHALL remove the chosen device, `reset` SHALL continue as a first setup,
+`configure` SHALL show the settings pages for the chosen device and store the result in its
+place.
 
 #### Scenario: Remove
-- **WHEN** the user chooses a device and the action `remove`
+- **WHEN** the user chooses the action `remove` and then a device
 - **THEN** the device is removed from the list and the setup is complete
 
 #### Scenario: A driver without settings
 - **WHEN** the driver has no settings pages
-- **THEN** the menu does not offer `configure`
+- **THEN** the menu does not offer `configure` and has `add` selected
 
 #### Scenario: A changed device with another id
 - **WHEN** the driver's settings pages return the chosen device with a new id
@@ -65,6 +65,53 @@ stored devices.
 - **THEN** nothing is stored, also not the values of the first settings page
 
 ## ADDED Requirements
+
+### Requirement: The menu can offer the log level
+A driver SHALL be able to have the menu of a reconfiguration offer the log level as its last
+action, `log_level`. It SHALL show a page with a field `log_level` to override the default log
+level or set it back, apply the choice and complete the setup, without a device page.
+
+#### Scenario: Debug for a while
+- **WHEN** the user chooses `log_level` and then the level debug
+- **THEN** the driver logs at debug, the devices are unchanged, and the setup is complete
+
+#### Scenario: A driver without the log level
+- **WHEN** the driver does not offer it
+- **THEN** the menu has no action `log_level`
+
+### Requirement: An action for a device asks for the device on its own page
+After the user chose an action for a device in the menu, `configure`, `remove` or an own action
+for a device, the standard flow SHALL show a page with the configured devices in a field
+`device`, for `configure` only those with settings pages, and apply the action to the chosen
+one. With one device to choose from, the page SHALL be skipped. Other actions SHALL show no
+device page.
+
+#### Scenario: Two devices to configure
+- **WHEN** two configured devices have settings pages and the user chooses `configure`
+- **THEN** a page asks for one of the two, and the settings pages of the chosen one follow
+
+#### Scenario: One device
+- **WHEN** one device is configured and the user chooses `remove`
+- **THEN** that device is removed without a device page
+
+#### Scenario: An action for all devices
+- **WHEN** the user chooses `backup_restore`, `add`, `reset` or an own action without a device
+- **THEN** no device page is shown
+
+### Requirement: A driver can offer enhanced options
+A driver SHALL be able to add a checkbox `expert` for enhanced options to the first page of a
+first setup and to the menu. The chosen action SHALL run as without it, and the driver SHALL
+learn the choice when it builds a settings page, pairs, runs an own action or searches. If
+only the enhanced options give a configured device a settings page, `configure` without them
+SHALL show the menu again with a message.
+
+#### Scenario: A page only with the enhanced options
+- **WHEN** the driver builds a settings page only with the enhanced options and the user ticks `expert` in the menu and chooses `configure`
+- **THEN** that page follows the other settings pages, and without the tick it is skipped
+
+#### Scenario: A first setup
+- **WHEN** the user ticks `expert` on the search page
+- **THEN** the driver learns it in the search, the pairing and the settings pages
 
 ### Requirement: The search page is shown again when nothing can be set up
 When the driver finds no device, or rejects the address the user entered as invalid input, the
@@ -121,13 +168,13 @@ values of both pages when it pairs.
 - **THEN** the driver sees `volume` as ticked while it pairs the chosen device
 
 ### Requirement: The menu offers the driver's own actions
-A driver SHALL be able to add its own actions to the field `action` of the menu, each for the
-chosen device or for none. The standard flow SHALL run the chosen action, SHALL store the
+A driver SHALL be able to add its own actions to the field `action` of the menu, each for a
+device or for none. The standard flow SHALL run the chosen action, SHALL store the
 device the action returns in place of the chosen one, and SHALL store nothing when it returns
 none.
 
 #### Scenario: Pair again
-- **WHEN** a driver offers the action `repair` for a device and the user chooses a device and `repair`
+- **WHEN** a driver offers the action `repair` for a device and the user chooses `repair` and a device
 - **THEN** the driver pairs the chosen device again, and the device it returns is stored in its place
 
 #### Scenario: An action without a change
@@ -136,12 +183,18 @@ none.
 
 ### Requirement: A driver can have a single device
 A driver SHALL be able to declare that it has one device, such as a hub, a server or an
-account. Its menu SHALL have no field `choice` and SHALL NOT offer `add` or `remove`; its
-actions SHALL apply to the one stored device.
+account. Its menu SHALL NOT offer `add` or `remove`, and it SHALL show no device page: its
+actions SHALL apply to the one stored device. The standard flow SHALL store at most one device:
+a device an action returns SHALL replace it, and a backup with more than one device SHALL be
+refused on the same page.
 
 #### Scenario: The menu of a hub
 - **WHEN** a driver with a single device is set up again
-- **THEN** the menu has no field `choice` and offers `reset`, `backup_restore`, `configure` if it has settings pages, and its own actions
+- **THEN** the menu offers `reset`, `backup_restore`, `configure` if it has settings pages, and its own actions, and no device page follows
+
+#### Scenario: A backup of two hubs
+- **WHEN** the user restores a backup with two devices for a driver with a single device
+- **THEN** the backup page is shown again with an error, and the stored device stays
 
 ### Requirement: Several devices can be set up at once
 A driver SHALL be able to let the user choose several of the found devices. The standard flow
@@ -163,3 +216,12 @@ the setup it belongs to.
 #### Scenario: A first setup
 - **WHEN** a first setup searches, pairs a device and stores it
 - **THEN** the log names the steps search, discover, choice, pair and store in this order
+
+## REMOVED Requirements
+
+### Requirement: The menu can offer expert settings
+**Reason**: A ticked checkbox `expert` replaced the chosen action with the log level page,
+unlike existing drivers, where enhanced options add settings and the action still runs.
+**Migration**: The log level is the menu action `log_level` ("The menu can offer the log
+level"); `with_expert_options` adds the checkbox for the driver's own enhanced options ("A
+driver can offer enhanced options").

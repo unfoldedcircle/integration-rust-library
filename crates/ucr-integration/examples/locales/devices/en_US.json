@@ -1,11 +1,23 @@
 {
+  "blink": {
+    "action": "Let a lamp blink",
+    "message": "{name} blinks. Continue when you have found it.",
+    "title": "Blinking"
+  },
   "intro": {
     "label": "About this example",
-    "text": "The standard setup flow with imaginary lamps: two are found in the network, any other is reached by its address. Set the driver up again to manage the lamps.",
+    "text": "The standard setup flow with imaginary lamps: two are found in the network, any other is reached by its address. Pairing moves on by itself, two settings pages follow, and the menu of a later setup has an own action. With the enhanced options, a third page asks for the polling interval.",
     "title": "Devices example"
   },
   "pairing": {
-    "message": "Press the button on {name} to pair it.",
+    "message": "Press the button on {name} to pair it. The page moves on by itself.",
     "title": "Pairing"
+  },
+  "settings": {
+    "fade": "Fade time",
+    "name": "Name",
+    "no_name": "The lamp needs a name.",
+    "poll": "Polling interval",
+    "title": "Lamp settings"
   }
 }

@@ -1,6 +1,7 @@
-//! A driver with a setup flow: the user enters an address, then a PIN until it is right (0815),
-//! then confirms. The device is imaginary. The first page only says what the example does: the
-//! Remote keeps it until the version of the driver changes.
+//! A driver with a setup flow: the user enters an address, waits on a page that moves on by
+//! itself while the driver connects, enters a PIN until it is right (0815), then confirms. The
+//! device is imaginary. The first page only says what the example does: the Remote keeps it
+//! until the version of the driver changes.
 //!
 //! Run it with `cargo run --example setup`, register it in the Remote as an external
 //! integration with the URL `ws://<address of this computer>:9095` and start its setup.
@@ -25,6 +26,11 @@ fn texts() -> Result<Catalog, CatalogError> {
 /// The PIN the example asks for.
 const PIN: &str = "0815";
 
+/// Connects to the imaginary device, which takes 2 seconds.
+async fn connect(_address: &str) {
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+}
+
 /// The setup, from the address to its result.
 async fn setup(mut ctx: SetupContext, texts: Catalog) -> Result<(), SetupError> {
     let address = Field::text("address", texts.text("address.label"));
@@ -38,6 +44,12 @@ async fn setup(mut ctx: SetupContext, texts: Catalog) -> Result<(), SetupError> 
     if address.is_empty() {
         return Err(SetupError::not_found(texts.text("error.no_address")));
     }
+
+    // Work while a page is shown: the page moves on by itself when the work is done.
+    let address_arg = Args::new().with("address", address.as_str());
+    let connecting = Confirmation::new(texts.text("connect.title"))
+        .message(texts.format("connect.message", &address_arg));
+    ctx.wait_for(connecting, connect(&address)).await?;
 
     // A question the user can get wrong: ask until the answer is right.
     // A text with a parameter.

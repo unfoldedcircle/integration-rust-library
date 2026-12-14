@@ -1,0 +1,31 @@
+{
+  "allow": {
+    "footer": "Then select Next.",
+    "message": "{name} asks whether to allow the remote. Select **Allow** on its screen.",
+    "not_yet": "The player has not been allowed yet. Select Allow on its screen.",
+    "title": "Allow the remote"
+  },
+  "choice": {
+    "global_volume": "Change the volume of all connected speakers"
+  },
+  "finish": {
+    "message": "{name} stores the pairing. The page moves on by itself.",
+    "title": "Finishing the pairing"
+  },
+  "intro": {
+    "label": "About this example",
+    "text": "A pairing that is a conversation, with imaginary media players: choose one, enter the PIN 1234, allow the remote twice (the first time is not seen), and wait while the pairing is stored. A later setup can pair a player again.",
+    "title": "Setup media example"
+  },
+  "menu": {
+    "pair_again": "Pair a player again"
+  },
+  "pin": {
+    "label": "PIN",
+    "note": "Pairing",
+    "text": "Enter the PIN that {name} shows. In this example it is 1234.",
+    "title": "Enter the PIN",
+    "too_many": "The PIN was wrong too often. Start the setup again.",
+    "wrong": "This is not the PIN the player shows."
+  }
+}

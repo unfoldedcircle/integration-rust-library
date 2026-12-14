@@ -20,24 +20,31 @@
       "error": {
         "empty_id": "Um dispositivo na cópia de segurança não tem ID.",
         "id_twice": "Um dispositivo aparece mais de uma vez na cópia de segurança.",
+        "none_chosen": "Seleciona pelo menos um dispositivo.",
         "none_found": "Não foi encontrado nenhum dispositivo.",
         "not_a_backup": "Isto não é uma cópia de segurança dos dispositivos deste controlador (linha {line}, coluna {column}).",
         "not_in_list": "Esta opção não está na lista.",
-        "not_stored": "Não foi possível guardar a configuração."
+        "not_stored": "Não foi possível guardar a configuração.",
+        "not_valid": "Os valores não são válidos.",
+        "one_device": "Este controlador tem um dispositivo: a cópia de segurança tem mais do que um.",
+        "only_enhanced": "Sem as opções avançadas, não há nada para configurar."
       },
       "expert": {
+        "options": "Configurar opções avançadas"
+      },
+      "log_level": {
         "default": "Predefinido ({level})",
-        "log_level": "Nível de registo",
         "note": "Para procurar erros. Um nível de registo diferente do predefinido mantém-se até ser reposto o predefinido. Debug e trace tornam o controlador mais lento.",
-        "title": "Definições avançadas"
+        "title": "Nível de registo"
       },
       "menu": {
         "action": "Ação",
         "add": "Adicionar um novo dispositivo",
         "backup_restore": "Fazer cópia de segurança ou restaurar a configuração",
-        "configure": "Configurar o dispositivo selecionado",
+        "configure": "Configurar um dispositivo",
         "devices": "Dispositivos configurados",
-        "remove": "Remover o dispositivo selecionado",
+        "log_level": "Alterar o nível de registo",
+        "remove": "Remover um dispositivo",
         "reset": "Repor a configuração e configurar de novo",
         "title": "Modo de configuração"
       }

@@ -20,24 +20,31 @@
       "error": {
         "empty_id": "A mentésben egy eszköznek nincs azonosítója.",
         "id_twice": "Egy eszköz többször szerepel a mentésben.",
+        "none_chosen": "Válassz ki legalább egy eszközt.",
         "none_found": "Nem található eszköz.",
         "not_a_backup": "Ez nem ennek az illesztőprogramnak az eszközmentése (sor: {line}, oszlop: {column}).",
         "not_in_list": "Ez a választás nem szerepel a listában.",
-        "not_stored": "A konfigurációt nem sikerült elmenteni."
+        "not_stored": "A konfigurációt nem sikerült elmenteni.",
+        "not_valid": "Az értékek érvénytelenek.",
+        "one_device": "Ennek az illesztőprogramnak egy eszköze van: a biztonsági mentésben több is van.",
+        "only_enhanced": "A speciális beállítások nélkül nincs mit konfigurálni."
       },
       "expert": {
+        "options": "Speciális beállítások konfigurálása"
+      },
+      "log_level": {
         "default": "Alapértelmezett ({level})",
-        "log_level": "Naplózási szint",
         "note": "Hibakereséshez. Az alapértelmezettől eltérő naplózási szint addig marad, amíg vissza nem állítod az alapértelmezettre. A debug és a trace lelassítja az illesztőprogramot.",
-        "title": "Szakértői beállítások"
+        "title": "Naplózási szint"
       },
       "menu": {
         "action": "Művelet",
         "add": "Új eszköz hozzáadása",
         "backup_restore": "A konfiguráció mentése vagy visszaállítása",
-        "configure": "A kiválasztott eszköz konfigurálása",
+        "configure": "Eszköz konfigurálása",
         "devices": "Konfigurált eszközök",
-        "remove": "A kiválasztott eszköz eltávolítása",
+        "log_level": "Naplózási szint módosítása",
+        "remove": "Eszköz eltávolítása",
         "reset": "Konfiguráció visszaállítása és újbóli beállítás",
         "title": "Konfigurációs mód"
       }

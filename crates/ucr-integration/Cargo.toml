@@ -28,6 +28,7 @@ formatjs_icu_messageformat = { workspace = true }
 futures-util = { workspace = true }
 mdns-sd = { workspace = true, optional = true }
 prost = { workspace = true }
+rust-fsm = { workspace = true }
 rustls = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -95,6 +96,24 @@ required-features = ["logging"]
 [[example]]
 name = "voice"
 required-features = ["logging"]
+
+[[example]]
+name = "setup_tv"
+required-features = ["logging"]
+
+[[example]]
+name = "setup_media"
+required-features = ["logging"]
+
+[[example]]
+name = "setup_hub"
+required-features = ["logging"]
+
+[[example]]
+name = "setup_receiver"
+required-features = ["logging"]
+# Its unit tests run with `cargo test`.
+test = true
 
 [lints]
 workspace = true

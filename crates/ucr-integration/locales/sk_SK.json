@@ -20,24 +20,31 @@
       "error": {
         "empty_id": "Zariadenie v zálohe nemá ID.",
         "id_twice": "Zariadenie je v zálohe viac ako raz.",
+        "none_chosen": "Vyberte aspoň jedno zariadenie.",
         "none_found": "Nenašlo sa žiadne zariadenie.",
         "not_a_backup": "Toto nie je záloha zariadení tohto ovládača (riadok {line}, stĺpec {column}).",
         "not_in_list": "Táto voľba nie je v zozname.",
-        "not_stored": "Nastavenie sa nepodarilo uložiť."
+        "not_stored": "Nastavenie sa nepodarilo uložiť.",
+        "not_valid": "Hodnoty nie sú platné.",
+        "one_device": "Tento ovládač má jedno zariadenie: záloha ich obsahuje viac.",
+        "only_enhanced": "Bez rozšírených možností nie je čo nastaviť."
       },
       "expert": {
+        "options": "Nastaviť rozšírené možnosti"
+      },
+      "log_level": {
         "default": "Predvolená ({level})",
-        "log_level": "Úroveň protokolovania",
         "note": "Na hľadanie chýb. Iná úroveň protokolovania ako predvolená zostane, kým sa nevráti na predvolenú. Debug a trace spomaľujú ovládač.",
-        "title": "Rozšírené nastavenia"
+        "title": "Úroveň protokolovania"
       },
       "menu": {
         "action": "Akcia",
         "add": "Pridať nové zariadenie",
         "backup_restore": "Zálohovať alebo obnoviť nastavenie",
-        "configure": "Nastaviť vybrané zariadenie",
+        "configure": "Nastaviť zariadenie",
         "devices": "Nastavené zariadenia",
-        "remove": "Odstrániť vybrané zariadenie",
+        "log_level": "Zmeniť úroveň protokolovania",
+        "remove": "Odstrániť zariadenie",
         "reset": "Obnoviť nastavenie a nastaviť znova",
         "title": "Režim nastavenia"
       }

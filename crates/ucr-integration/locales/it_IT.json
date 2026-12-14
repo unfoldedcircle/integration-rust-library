@@ -20,24 +20,31 @@
       "error": {
         "empty_id": "Un dispositivo nel backup non ha un ID.",
         "id_twice": "Un dispositivo compare più di una volta nel backup.",
+        "none_chosen": "Seleziona almeno un dispositivo.",
         "none_found": "Nessun dispositivo trovato.",
         "not_a_backup": "Questo non è un backup dei dispositivi di questo driver (riga {line}, colonna {column}).",
         "not_in_list": "Questa scelta non è nell'elenco.",
-        "not_stored": "Non è stato possibile salvare la configurazione."
+        "not_stored": "Non è stato possibile salvare la configurazione.",
+        "not_valid": "I valori non sono validi.",
+        "one_device": "Questo driver ha un solo dispositivo: il backup ne contiene più di uno.",
+        "only_enhanced": "Senza le opzioni avanzate non c'è nulla da configurare."
       },
       "expert": {
+        "options": "Configura le opzioni avanzate"
+      },
+      "log_level": {
         "default": "Predefinito ({level})",
-        "log_level": "Livello di log",
         "note": "Per cercare gli errori. Un livello di log diverso da quello predefinito resta finché non viene riportato al predefinito. Debug e trace rallentano il driver.",
-        "title": "Impostazioni avanzate"
+        "title": "Livello di log"
       },
       "menu": {
         "action": "Azione",
         "add": "Aggiungi un nuovo dispositivo",
         "backup_restore": "Esegui il backup o ripristina la configurazione",
-        "configure": "Configura il dispositivo selezionato",
+        "configure": "Configura un dispositivo",
         "devices": "Dispositivi configurati",
-        "remove": "Rimuovi il dispositivo selezionato",
+        "log_level": "Cambia il livello di log",
+        "remove": "Rimuovi un dispositivo",
         "reset": "Ripristina la configurazione e configura di nuovo",
         "title": "Modalità di configurazione"
       }

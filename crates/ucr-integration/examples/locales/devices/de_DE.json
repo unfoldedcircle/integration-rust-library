@@ -1,11 +1,23 @@
 {
+  "blink": {
+    "action": "Eine Lampe blinken lassen",
+    "message": "{name} blinkt. Fortfahren, wenn sie gefunden ist.",
+    "title": "Blinken"
+  },
   "intro": {
     "label": "Über dieses Beispiel",
-    "text": "Das Standard-Setup mit erfundenen Lampen: zwei werden im Netzwerk gefunden, jede andere über ihre Adresse. Erneut einrichten, um die Lampen zu verwalten.",
+    "text": "Das Standard-Setup mit erfundenen Lampen: zwei werden im Netzwerk gefunden, jede andere über ihre Adresse. Das Koppeln geht von selbst weiter, zwei Einstellungsseiten folgen, und das Menü eines späteren Setups hat eine eigene Aktion. Mit den erweiterten Optionen fragt eine dritte Seite nach dem Abfrageintervall.",
     "title": "Geräte-Beispiel"
   },
   "pairing": {
-    "message": "Taste an {name} drücken, um zu koppeln.",
+    "message": "Taste an {name} drücken, um zu koppeln. Die Seite geht von selbst weiter.",
     "title": "Koppeln"
+  },
+  "settings": {
+    "fade": "Überblendzeit",
+    "name": "Name",
+    "no_name": "Die Lampe braucht einen Namen.",
+    "poll": "Abfrageintervall",
+    "title": "Lampeneinstellungen"
   }
 }

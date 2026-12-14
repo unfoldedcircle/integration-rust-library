@@ -20,24 +20,31 @@
       "error": {
         "empty_id": "Varmuuskopiossa olevalla laitteella ei ole tunnusta.",
         "id_twice": "Laite on varmuuskopiossa useammin kuin kerran.",
+        "none_chosen": "Valitse vähintään yksi laite.",
         "none_found": "Laitetta ei löytynyt.",
         "not_a_backup": "Tämä ei ole tämän ajurin laitteiden varmuuskopio (rivi {line}, sarake {column}).",
         "not_in_list": "Tämä valinta ei ole luettelossa.",
-        "not_stored": "Määritystä ei voitu tallentaa."
+        "not_stored": "Määritystä ei voitu tallentaa.",
+        "not_valid": "Arvot eivät ole kelvollisia.",
+        "one_device": "Tällä ajurilla on yksi laite: varmuuskopiossa on useampi kuin yksi.",
+        "only_enhanced": "Ilman lisäasetuksia ei ole mitään määritettävää."
       },
       "expert": {
+        "options": "Määritä lisäasetukset"
+      },
+      "log_level": {
         "default": "Oletus ({level})",
-        "log_level": "Lokitaso",
         "note": "Virheiden etsimiseen. Oletuksesta poikkeava lokitaso pysyy, kunnes se palautetaan oletukseksi. Debug ja trace hidastavat ajuria.",
-        "title": "Asiantuntija-asetukset"
+        "title": "Lokitaso"
       },
       "menu": {
         "action": "Toiminto",
         "add": "Lisää uusi laite",
         "backup_restore": "Varmuuskopioi tai palauta määritys",
-        "configure": "Määritä valittu laite",
+        "configure": "Määritä laite",
         "devices": "Määritetyt laitteet",
-        "remove": "Poista valittu laite",
+        "log_level": "Muuta lokitasoa",
+        "remove": "Poista laite",
         "reset": "Nollaa määritys ja aloita alusta",
         "title": "Määritystila"
       }

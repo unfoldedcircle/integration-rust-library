@@ -949,9 +949,14 @@ impl Core {
                 let page = RequireUserAction::Input(form.to_wire());
                 (Waiting::Input, page, invalid)
             }
-            (Page::Confirmation(confirmation), _) => {
-                let page = RequireUserAction::Confirmation(confirmation.to_wire());
+            (Page::Confirmation(confirmation), Some(message)) if !modern => {
+                let page = confirmation.with_message(message).to_wire();
+                let page = RequireUserAction::Confirmation(page);
                 (Waiting::Confirmation, page, None)
+            }
+            (Page::Confirmation(confirmation), invalid) => {
+                let page = RequireUserAction::Confirmation(confirmation.to_wire());
+                (Waiting::Confirmation, page, invalid)
             }
         };
         if let Some(current) = &mut self.setup {
@@ -3687,6 +3692,39 @@ mod tests {
             assert_eq!(settings[1]["id"], "pin");
             // The answer is taken as for any form.
             let effects = user_data(&mut core, 1, json!({ "input_values": { "pin": "1" } }));
+            assert_eq!(summary(&effects)[0], ok(1, 20));
+        }
+    }
+
+    #[test]
+    fn a_confirmation_error_depends_on_the_api_version_of_the_remote() {
+        let confirmation = || Page::Confirmation(Confirmation::new("Link").message("Press it."));
+        let mut core = core_with_flow(Some("0.19.0"));
+        let setup = start_setup(&mut core);
+        let effects = show(&mut core, setup, confirmation(), Some("Not pressed"));
+        let event = data(&effects[0]);
+        assert_eq!(event["state"], "WAIT_USER_ACTION");
+        assert_eq!(event["error"], "INVALID_INPUT");
+        assert_eq!(event["error_message"], json!({ "en": "Not pressed" }));
+        assert_eq!(
+            event["require_user_action"]["confirmation"]["message1"],
+            json!({ "en": "Press it." })
+        );
+
+        // An older Remote, and one that did not report its version.
+        for api in [Some("0.18.3"), None] {
+            let mut core = core_with_flow(api);
+            let setup = start_setup(&mut core);
+            let effects = show(&mut core, setup, confirmation(), Some("Not pressed"));
+            let event = data(&effects[0]);
+            assert_eq!(event["error"], Value::Null);
+            assert_eq!(event["error_message"], Value::Null);
+            assert_eq!(
+                event["require_user_action"]["confirmation"]["message1"],
+                json!({ "en": "Not pressed\n\nPress it." })
+            );
+            // The answer is taken as for any confirmation.
+            let effects = user_data(&mut core, 1, json!({ "confirm": true }));
             assert_eq!(summary(&effects)[0], ok(1, 20));
         }
     }

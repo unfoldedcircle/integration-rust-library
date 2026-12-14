@@ -11,6 +11,18 @@ _Changes in the next release_
 
 ### Added
 
+- `SetupContext::wait_for` shows a confirmation page while the flow works and moves on by itself when the work is
+  done. `Confirmation::error` shows a confirmation page again with an error. `Form::id` and `Confirmation::id` name a
+  page in the log.
+- A guide for writing the setup of a driver (`docs/guide/setup-flow.md`) and the examples `setup_tv`, `setup_media`,
+  `setup_hub` and `setup_receiver`, one per part of the standard setup flow; the example `setup` shows `wait_for`.
+- `InputValues` can be collected from pairs of field id and value, to test a driver's `apply_settings` with values.
+- `DeviceSetupFlow::with_expert_options` adds a checkbox `expert` for enhanced options on the first page of a first
+  setup and in the menu. The chosen action still runs; the driver shows more where `SettingsContext::expert`
+  (in `settings_form`), `SetupUi::expert` (in `pair` and `action`) or `Search::expert` (in `discover`) is `true`.
+  `DeviceSetup::settings_form` takes a `SettingsContext` with `is_new` and `expert` instead of `is_new: bool`.
+- A dropdown of a setup page without a selected item is sent with its first item as the value, so every UI shows an
+  item selected.
 - `SetupContext::abort_signal()` returns an `AbortSignal`, which waits for or checks the abort of the setup while the
   context is lent to another call, such as a pairing; `SetupContext::is_aborted()`. The docs of `SetupContext` say
   how its questions are cancel safe, and when a late answer can still count for the next page.
@@ -23,7 +35,7 @@ _Changes in the next release_
   a release. The workflow installs a fixed version of cross.
 - A level the user chooses overrides the default log level (from the code, `UC_LOG_LEVEL` or info) until it is set
   back, also after a restart: `LogHandle::override_level`, `override_field` and `logging::parse_override`.
-  `DeviceSetupFlow::with_log_level` offers it as an expert setting: a checkbox `expert` in the menu of a later setup.
+  `DeviceSetupFlow::with_log_level` offers it as the last action of the menu of a later setup, `log_level`.
 - `logging::init` and `init_with_level` read `RUST_LOG`: its level is the default level, before the level from the code
   and `UC_LOG_LEVEL`, and its levels per target, such as `mdns_sd=info`, apply in addition, also when the level
   changes. Span and field filters are not supported; a value that cannot be read is ignored with a warning.
@@ -145,12 +157,19 @@ _Changes in the next release_
   the device as it was and as it is now (`old`, `new`), so a driver sees what changed. `DeviceStore::update` changes
   one device in place, on the device as it is stored, so a running driver does not write back an older copy over a
   change of the setup. A second device with the same id is left out with a warning.
-- `ucr_integration::setup`: `DeviceSetupFlow` is the standard setup flow of a driver with several devices. The
-  driver implements `DeviceSetup` (`discover`, `pair`, optionally `reconfigure`); the flow provides the menu to add,
-  change, remove and reset devices, the address page, the choice among found devices (`Candidate`) and the check for
-  devices that are configured already. A first setup and `reset` replace the stored devices only once a device is
-  paired, and a device that the driver pairs or changes into the id of another configured device is refused. Its
-  texts come from the catalog of the library, and `DeviceSetupFlow::with_texts` changes single ones.
+- `ucr_integration::setup`: `DeviceSetupFlow` is the standard setup flow of a driver with several devices, a state
+  machine of named steps that are logged at debug level and give their page an id. The driver implements
+  `DeviceSetup`: `discover` finds the devices for a `Search`, `pair` pairs the chosen one through a `SetupUi`, which
+  shows pages and nothing else, and optionally declares settings pages (`SETTINGS_PAGES`, `settings_form`,
+  `apply_settings`), shown after pairing and for `configure`, and its own menu entries (`menu_actions`, `action`,
+  `MenuAction`). The flow provides the menu to add, configure, remove and reset devices, with `configure` selected, or
+  `add` when no device can be configured, and a device page that asks for the device of an action for a device,
+  skipped when there is one device; the search page, which is
+  shown again with a message when nothing is found or the address is rejected, the choice among found devices
+  (`Candidate`) and the check for devices that are configured already. A first setup and `reset` replace the stored
+  devices only at the end, and a device that the driver pairs or changes into the id of another configured device is
+  refused. The options `search_field`, `without_search_page`, `choice_field`, `select_many` and `single_device` adapt
+  the pages. Its texts come from the catalog of the library, and `DeviceSetupFlow::with_texts` changes single ones.
 - `SetupContext::aborted` resolves when the setup is aborted, for a flow that waits on something other than a
   question.
 - `LogHandle::level_field` is a dropdown for a setup page with the log levels; `logging::Level` is written as and
@@ -165,7 +184,7 @@ _Changes in the next release_
   fields and a message of several lines stays one entry. Otherwise the output is as without the feature.
 - `SetupContext::integration` gives a setup flow the `IntegrationHandle`, so it can add the devices and entities it
   set up.
-- A setup ends after a timeout, 5 minutes by default, with the error `TIMEOUT` at the Remote; the flow is ended as on
+- A setup ends after a setup timeout, if one is set, with the error `TIMEOUT` at the Remote; the flow is ended as on
   an abort. `IntegrationBuilder::setup_timeout` or `UC_SETUP_TIMEOUT` (seconds, `0` for none) sets it.
 - `ucr-integration-testing`: `RemoteSimulator`, a simulated Remote for testing a driver without a device.
   `RemoteSimulatorBuilder::api_version` sets the API version it reports.
@@ -173,6 +192,9 @@ _Changes in the next release_
 
 ### Changed
 
+- A setup has no timeout by default; it was 5 minutes. The UI of the Remote has its own timeout, which depends on
+  the power supply and is unlimited while the Remote charges, and the library's timeout ended setups that the UI
+  still showed. `IntegrationBuilder::setup_timeout` or `UC_SETUP_TIMEOUT` sets one.
 - A device that connects keeps the states of its entities, unless it was unreachable before: a subscription or a
   wake-up sent `UNAVAILABLE` and the state again within a millisecond for a device that connects at once, and a
   Remote could keep the `UNAVAILABLE`. An unreachable device still makes its entities unavailable.
@@ -182,8 +204,7 @@ _Changes in the next release_
   version of the driver changes.
 - The examples listen on ports of their own, 9091 to 9100, so that several can be configured on one Remote, and
   their first setup page says what they do.
-- `UC_SETUP_TIMEOUT` overrides the setup timeout set with `IntegrationBuilder::setup_timeout`, which is now the
-  default instead of 5 minutes. Before, the value of the code won, and the variable could not change it.
+- `UC_SETUP_TIMEOUT` overrides the setup timeout set with `IntegrationBuilder::setup_timeout`. Before, the value of the code won, and the variable could not change it.
 - Message tracing also hides secrets and shortens long strings next to the `cookies` of a web view: before, only
   the value of each cookie was hidden.
 - A driver whose `run` future is dropped still withdraws its mDNS advertisement, and the mDNS daemon thread stops.

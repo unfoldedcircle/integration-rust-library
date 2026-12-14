@@ -28,8 +28,6 @@ use crate::{DeviceState, DriverMetadata, Error, MessageTracing};
 
 /// The port a driver listens on if neither an address nor the metadata names one.
 const DEFAULT_PORT: u16 = 9090;
-/// How long a setup may take, unless the driver or the environment says otherwise.
-const DEFAULT_SETUP_TIMEOUT: Duration = Duration::from_secs(300);
 /// The longest heartbeat interval or timeout: far beyond any use, and safe to add to an instant.
 const MAX_DURATION: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -429,7 +427,8 @@ impl IntegrationBuilder {
         self
     }
 
-    /// Sets the default of how long a setup may take, instead of 5 minutes. A setup that takes
+    /// Sets how long a setup may take. By default there is no limit: the UI of the Remote has
+    /// its own, which depends on the power supply, and aborts the setup. A setup that takes
     /// longer ends with the error `TIMEOUT` at the Remote, and its flow is ended as on an
     /// abort. Zero means no limit. The environment variable `UC_SETUP_TIMEOUT`, in seconds,
     /// overrides it.
@@ -491,10 +490,10 @@ impl IntegrationBuilder {
     }
 
     /// The setup timeout, `None` for no limit: from the environment, or else the code, or else
-    /// the default.
+    /// none.
     fn resolve_setup_timeout(&self, environment: &Environment) -> Option<Duration> {
         let timeout = environment.setup_timeout.or(self.setup_timeout);
-        Some(timeout.unwrap_or(DEFAULT_SETUP_TIMEOUT)).filter(|timeout| !timeout.is_zero())
+        timeout.filter(|timeout| !timeout.is_zero())
     }
 
     /// Rejects settings that would fail later, in every connection.
@@ -901,17 +900,14 @@ mod tests {
     }
 
     #[test]
-    fn the_setup_timeout_comes_from_environment_code_or_default() {
+    fn the_setup_timeout_comes_from_environment_or_code_and_is_none_by_default() {
         let env = |seconds| Environment {
             setup_timeout: Some(Duration::from_secs(seconds)),
             ..Environment::default()
         };
         let timeout =
             |builder: IntegrationBuilder, environment| builder.resolve_setup_timeout(&environment);
-        assert_eq!(
-            timeout(builder(), Environment::default()),
-            Some(DEFAULT_SETUP_TIMEOUT)
-        );
+        assert_eq!(timeout(builder(), Environment::default()), None);
         assert_eq!(timeout(builder(), env(600)), Some(Duration::from_secs(600)));
         assert_eq!(timeout(builder(), env(0)), None);
         let in_code = || builder().setup_timeout(Duration::from_secs(3600));

@@ -76,6 +76,8 @@ Its `package.sh` builds the archive that installs the driver on the Remote.
 
 Porting a driver from the Python or Node.js library? Read [docs/porting.md](docs/porting.md) first.
 
+Writing the setup of a driver? Read [docs/guide/setup-flow.md](docs/guide/setup-flow.md).
+
 ## Development
 
 Non-trivial work is planned as an [OpenSpec](https://openspec.dev) change before it is implemented, and architecture

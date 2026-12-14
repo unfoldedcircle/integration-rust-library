@@ -1,0 +1,26 @@
+{
+  "connection": {
+    "address": "IP-Adresse",
+    "db": "dB",
+    "max": "Maximale Lautstärke",
+    "startup": "Lautstärke beim Einschalten",
+    "step": "Lautstärkeschritt",
+    "title": "Verbindung und Lautstärke",
+    "too_loud": "Die Lautstärke beim Einschalten darf nicht über der maximalen Lautstärke von {max} liegen."
+  },
+  "error": {
+    "not_an_address": "Das ist keine IP-Adresse."
+  },
+  "intro": {
+    "label": "Über dieses Beispiel",
+    "text": "Einstellungsseiten mit erfundenen AV-Receivern: zwei werden im Netzwerk gefunden, jeder andere über seine IP-Adresse. Eine Lautstärkeseite folgt, und eine Seite für die Zonen eines Receivers mit mehr als einer. Eine Einschaltlautstärke über dem Maximum wird abgelehnt. Ein späteres Setup konfiguriert einen Receiver aus dem Menü.",
+    "title": "Setup-Beispiel Receiver"
+  },
+  "zones": {
+    "empty": "Jede Zone braucht einen Namen.",
+    "label": "Zonen",
+    "note": "Die Namen der Zonen, wie die Fernbedienung sie anzeigt.",
+    "title": "Zonen",
+    "zone": "Zone {number}"
+  }
+}

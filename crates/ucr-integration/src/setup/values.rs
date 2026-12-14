@@ -76,6 +76,30 @@ impl InputValues {
     }
 }
 
+/// Values by the id of their field, as the user would have entered them. For tests of a
+/// driver's own functions, such as
+/// [`DeviceSetup::apply_settings`](super::DeviceSetup::apply_settings):
+///
+/// ```
+/// use ucr_integration::setup::InputValues;
+///
+/// let input: InputValues = [("port", "8080"), ("name", "Living room")].into_iter().collect();
+/// assert_eq!(input.parse::<u16>("port").unwrap(), 8080);
+/// assert_eq!(input.get("name"), Some("Living room"));
+/// ```
+///
+/// A later value of the same field replaces an earlier one.
+impl<K: Into<String>, V: Into<String>> FromIterator<(K, V)> for InputValues {
+    fn from_iter<I: IntoIterator<Item = (K, V)>>(values: I) -> Self {
+        Self(
+            values
+                .into_iter()
+                .map(|(id, value)| (id.into(), value.into()))
+                .collect(),
+        )
+    }
+}
+
 impl fmt::Debug for InputValues {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // The ids only: the values may be secrets.

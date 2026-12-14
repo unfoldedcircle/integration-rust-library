@@ -54,6 +54,21 @@ impl Text {
             .or_else(|| self.0.values().next().map(String::as_str))
     }
 
+    /// This text with another one below it, in every language of either. A language one of
+    /// them does not have takes its English text, or else its text in any language.
+    pub(crate) fn above(&self, below: &Text) -> Text {
+        let text = |text: &Text, language: &str| {
+            let found = text.get(language).or_else(|| text.any());
+            found.unwrap_or_default().to_owned()
+        };
+        let languages = self.0.keys().chain(below.0.keys());
+        let joined = languages.map(|language| {
+            let joined = format!("{}\n\n{}", text(self, language), text(below, language));
+            (language.clone(), joined)
+        });
+        Text(joined.collect())
+    }
+
     /// The first language key that is not a valid language code of the Integration API. Valid
     /// codes are two lowercase letters with an optional region, such as `en` or `de_CH`.
     pub(crate) fn invalid_language(&self) -> Option<&str> {
@@ -116,6 +131,16 @@ mod tests {
         let text = Text::en("Hello").with("de", "Hallo").with("en", "Hi");
         assert_eq!(text.get("en"), Some("Hi"));
         assert_eq!(text.get("de"), Some("Hallo"));
+    }
+
+    #[test]
+    fn above_joins_in_every_language() {
+        let top = Text::en("Error").with("fr", "Erreur");
+        let below = Text::en("Text").with("de", "Text DE");
+        let joined = top.above(&below);
+        assert_eq!(joined.get("en"), Some("Error\n\nText"));
+        assert_eq!(joined.get("de"), Some("Error\n\nText DE"));
+        assert_eq!(joined.get("fr"), Some("Erreur\n\nText"));
     }
 
     #[test]

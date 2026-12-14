@@ -1,0 +1,26 @@
+{
+  "connection": {
+    "address": "IP address",
+    "db": "dB",
+    "max": "Maximum volume",
+    "startup": "Volume when switched on",
+    "step": "Volume step",
+    "title": "Connection and volume",
+    "too_loud": "The volume when switched on must not be above the maximum volume of {max}."
+  },
+  "error": {
+    "not_an_address": "This is not an IP address."
+  },
+  "intro": {
+    "label": "About this example",
+    "text": "Settings pages with imaginary AV receivers: two are found in the network, any other by its IP address. A volume page follows, and a page for the zones of a receiver with more than one. A volume when switched on above the maximum is rejected. A later setup configures a receiver from the menu.",
+    "title": "Setup receiver example"
+  },
+  "zones": {
+    "empty": "Every zone needs a name.",
+    "label": "Zones",
+    "note": "The names of the zones, as the remote shows them.",
+    "title": "Zones",
+    "zone": "Zone {number}"
+  }
+}
