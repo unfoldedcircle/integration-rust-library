@@ -7,6 +7,8 @@
 pub(crate) mod core;
 mod position;
 
+pub(crate) use self::position::timestamp;
+
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
