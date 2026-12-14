@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use common::Driver;
 use serde_json::{Value, json};
+use tokio::sync::Notify;
 use ucr_integration::entity::{CommandError, EntityHandle, Switch, SwitchCommand};
 use ucr_integration::setup::{Confirmation, Field, Form, SetupContext, SetupError};
 use ucr_integration_testing::RemoteSimulator;
@@ -392,6 +393,181 @@ async fn a_setup_ends_after_the_timeout() {
         .await
         .unwrap();
     assert_eq!(*log.lock().unwrap(), ["start 10.0.0.5", "end 10.0.0.5"]);
+}
+
+fn link_page() -> Confirmation {
+    Confirmation::new("Link the hub").message("Press the button.")
+}
+
+/// Logs when it is dropped: the work of a page is stopped.
+struct Work(Log);
+
+impl Drop for Work {
+    fn drop(&mut self) {
+        self.0.lock().unwrap().push("work dropped".to_owned());
+    }
+}
+
+/// A flow that links a hub. At the address `error`, the user confirms the link page and is
+/// shown it again with an error. Otherwise the page waits for the button, which the test
+/// presses, and the flow then confirms the link.
+async fn linking_flow(
+    mut ctx: SetupContext,
+    button: Arc<Notify>,
+    log: Log,
+) -> Result<(), SetupError> {
+    if ctx.values().text("address")? == "error" {
+        ctx.confirm(link_page()).await?;
+        return ctx
+            .confirm(link_page().id("link").error("Button not pressed"))
+            .await;
+    }
+    let work = async {
+        let _work = Work(log.clone());
+        button.notified().await;
+        "token"
+    };
+    let linked = ctx.wait_for(link_page().id("link"), work).await;
+    let kind = linked.as_ref().map_err(SetupError::kind);
+    log.lock().unwrap().push(format!("{kind:?}"));
+    linked?;
+    ctx.confirm(Confirmation::new("Linked")).await
+}
+
+/// A driver with the linking flow, its button and its log, and a Remote that has reported its
+/// API version.
+async fn linking(api: &str) -> (Driver, RemoteSimulator, Arc<Notify>, Log) {
+    let (button, log) = (Arc::new(Notify::new()), Log::default());
+    let (for_flow, log_for_flow) = (button.clone(), log.clone());
+    let driver = Driver::start_with(|b| {
+        b.setup(move |ctx| linking_flow(ctx, for_flow.clone(), log_for_flow.clone()))
+    })
+    .await;
+    let mut remote = RemoteSimulator::builder(driver.addr)
+        .api_version(api)
+        .connect()
+        .await
+        .unwrap();
+    // Let the driver learn the version of the Remote.
+    for _ in 0..3 {
+        remote.request("get_driver_version", None).await.unwrap();
+    }
+    (driver, remote, button, log)
+}
+
+#[tokio::test]
+async fn a_confirmation_is_shown_again_with_an_error() {
+    let (_driver, mut remote, _, _) = linking("0.20.0").await;
+    start(&mut remote, "error").await;
+    let first = setup_event(&mut remote).await;
+    answer(&mut remote, json!({ "confirm": true })).await;
+
+    let page = setup_event(&mut remote).await;
+    assert_eq!(page["state"], "WAIT_USER_ACTION");
+    assert_eq!(page["error"], "INVALID_INPUT");
+    assert_eq!(page["error_message"], json!({ "en": "Button not pressed" }));
+    assert_eq!(
+        page["require_user_action"], first["require_user_action"],
+        "the same page"
+    );
+}
+
+#[tokio::test]
+async fn an_older_remote_gets_the_confirmation_error_in_the_text() {
+    let (_driver, mut remote, _, _) = linking("0.18.0").await;
+    start(&mut remote, "error").await;
+    setup_event(&mut remote).await;
+    answer(&mut remote, json!({ "confirm": true })).await;
+
+    let page = setup_event(&mut remote).await;
+    assert_eq!(page["state"], "WAIT_USER_ACTION");
+    assert_eq!(page["error"], Value::Null);
+    assert_eq!(page["error_message"], Value::Null);
+    assert_eq!(
+        page["require_user_action"]["confirmation"],
+        json!({
+            "title": { "en": "Link the hub" },
+            "message1": { "en": "Button not pressed\n\nPress the button." }
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_waiting_page_moves_on_when_the_work_is_done() {
+    let (_driver, mut remote, button, log) = linking("0.20.0").await;
+    start(&mut remote, "10.0.0.5").await;
+    let page = setup_event(&mut remote).await;
+    assert_eq!(
+        page["require_user_action"]["confirmation"]["title"],
+        json!({ "en": "Link the hub" })
+    );
+
+    // The button is pressed a while later; the Remote sends nothing.
+    remote
+        .expect_silence(Duration::from_millis(300))
+        .await
+        .unwrap();
+    button.notify_one();
+    let page = setup_event(&mut remote).await;
+    assert_eq!(
+        page["require_user_action"]["confirmation"]["title"],
+        json!({ "en": "Linked" })
+    );
+    assert_eq!(*log.lock().unwrap(), ["work dropped", r#"Ok("token")"#]);
+}
+
+#[tokio::test]
+async fn a_waiting_page_confirmed_too_early_waits_for_the_work() {
+    let (_driver, mut remote, button, _) = linking("0.20.0").await;
+    start(&mut remote, "10.0.0.5").await;
+    setup_event(&mut remote).await;
+
+    let response = answer(&mut remote, json!({ "confirm": true })).await;
+    assert_eq!(response["code"], 200);
+    remote
+        .expect_silence(Duration::from_millis(300))
+        .await
+        .unwrap();
+    button.notify_one();
+    let page = setup_event(&mut remote).await;
+    assert_eq!(
+        page["require_user_action"]["confirmation"]["title"],
+        json!({ "en": "Linked" })
+    );
+}
+
+#[tokio::test]
+async fn an_abort_while_waiting_drops_the_work() {
+    let (_driver, mut remote, _, log) = linking("0.20.0").await;
+    start(&mut remote, "10.0.0.5").await;
+    setup_event(&mut remote).await;
+    // Even after the user confirmed the page.
+    answer(&mut remote, json!({ "confirm": true })).await;
+
+    remote
+        .send_event("abort_driver_setup", Some(json!({ "error": "NONE" })))
+        .await
+        .unwrap();
+    remote
+        .expect_silence(Duration::from_millis(150))
+        .await
+        .unwrap();
+    assert_eq!(*log.lock().unwrap(), ["work dropped", "Err(Aborted)"]);
+}
+
+#[tokio::test]
+async fn a_declined_waiting_page_drops_the_work() {
+    let (_driver, mut remote, _, log) = linking("0.20.0").await;
+    start(&mut remote, "10.0.0.5").await;
+    setup_event(&mut remote).await;
+
+    answer(&mut remote, json!({ "confirm": false })).await;
+    let stop = setup_event(&mut remote).await;
+    assert_eq!(
+        (&stop["event_type"], &stop["state"]),
+        (&json!("STOP"), &json!("ERROR"))
+    );
+    assert_eq!(*log.lock().unwrap(), ["work dropped", "Err(Aborted)"]);
 }
 
 async fn ignore(_: EntityHandle<Switch>, _: SwitchCommand) -> Result<(), CommandError> {

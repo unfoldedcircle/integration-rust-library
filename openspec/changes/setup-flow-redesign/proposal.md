@@ -46,7 +46,18 @@ configurator showed that the Remote already supports what a better flow needs:
     instead of failing the setup.
   - The menu offers *Configure* when the driver has settings pages.
   - The menu offers the driver's own actions.
-  - With `single_device`, the menu has no device list, no *Add* and no *Remove*.
+  - The menu shows only the actions, with *Configure* selected, or *Add* without a device to
+    configure. An action for a device asks for the device on a page of its own, which is skipped
+    when there is one device.
+  - With `single_device`, the menu has no *Add* and no *Remove*.
+- **Enhanced options:** `with_expert_options` adds a checkbox `expert` to the first page and the
+  menu; the chosen action still runs, and the driver shows more where it learns the choice
+  (`SettingsContext`, `SetupUi::expert`, `Search::expert`). The log level becomes the last menu
+  action instead of replacing the chosen action.
+- **No setup timeout by default:** the UI of the Remote has its own, which depends on the power
+  supply. A driver can still set one.
+- **A dropdown is sent with an item selected:** the selected one or the first, so every UI shows
+  a selection.
 - **Free-form flows** (`SetupFlow`, `SetupContext`) stay. They gain:
   - `SetupContext::wait_for`;
   - a confirmation page with an error: `Confirmation::error`;
@@ -65,11 +76,16 @@ None.
 - `device-setup`:
   - nothing found shows the search page again;
   - the menu offers *Configure* for settings pages and the driver's own actions;
+  - the menu has the actions only; an action for a device asks for the device on its own page;
+  - the log level is a menu action instead of an expert checkbox; a driver can offer enhanced
+    options;
   - new requirements for settings pages, extra fields, a single device, several devices at
     once, and abort during settings.
 - `driver-setup`:
   - a page shown while the flow works moves on by itself;
-  - a confirmation page can be shown again with an error.
+  - a confirmation page can be shown again with an error;
+  - a dropdown is sent with an item selected;
+  - a setup has no timeout unless one is set.
 
 ## Impact
 

@@ -20,24 +20,31 @@
       "error": {
         "empty_id": "Ein Gerät in der Sicherung hat keine ID.",
         "id_twice": "Ein Gerät ist mehrfach in der Sicherung.",
+        "none_chosen": "Mindestens ein Gerät auswählen.",
         "none_found": "Es wurde kein Gerät gefunden.",
         "not_a_backup": "Das ist keine Sicherung der Geräte dieses Treibers (Zeile {line}, Spalte {column}).",
         "not_in_list": "Diese Auswahl ist nicht in der Liste.",
-        "not_stored": "Die Konfiguration konnte nicht gespeichert werden."
+        "not_stored": "Die Konfiguration konnte nicht gespeichert werden.",
+        "not_valid": "Die Werte sind ungültig.",
+        "one_device": "Dieser Treiber hat ein Gerät: Die Sicherung hat mehr als eines.",
+        "only_enhanced": "Ohne die erweiterten Optionen gibt es nichts zu konfigurieren."
       },
       "expert": {
+        "options": "Erweiterte Optionen konfigurieren"
+      },
+      "log_level": {
         "default": "Standard ({level})",
-        "log_level": "Log-Level",
         "note": "Für die Fehlersuche. Ein anderes Log-Level als der Standard bleibt, bis es auf den Standard zurückgesetzt wird. Debug und Trace verlangsamen den Treiber.",
-        "title": "Experteneinstellungen"
+        "title": "Log-Level"
       },
       "menu": {
         "action": "Aktion",
         "add": "Neues Gerät hinzufügen",
         "backup_restore": "Konfiguration sichern oder wiederherstellen",
-        "configure": "Ausgewähltes Gerät konfigurieren",
+        "configure": "Ein Gerät konfigurieren",
         "devices": "Konfigurierte Geräte",
-        "remove": "Ausgewähltes Gerät entfernen",
+        "log_level": "Log-Level ändern",
+        "remove": "Ein Gerät entfernen",
         "reset": "Konfiguration zurücksetzen und neu einrichten",
         "title": "Konfigurationsmodus"
       }

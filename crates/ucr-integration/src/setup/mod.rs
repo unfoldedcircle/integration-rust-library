@@ -21,7 +21,9 @@ use tokio::time::{Instant, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, error};
 
-pub use self::devices::{Candidate, DeviceSetup, DeviceSetupFlow};
+pub use self::devices::{
+    Candidate, DeviceSetup, DeviceSetupFlow, MenuAction, Search, SettingsContext, SetupUi,
+};
 pub use self::error::{SetupError, SetupErrorKind};
 pub use self::form::{Confirmation, DropdownField, Field, Form, NumberField, TextField};
 pub use self::values::InputValues;
@@ -81,9 +83,11 @@ pub(crate) const SETUP_PAGE_DELAY: Duration = Duration::from_millis(100);
 ///
 /// # When a setup is aborted
 ///
-/// The user can abort a setup at any time, and the library ends one that takes longer than the
-/// setup timeout, 5 minutes by default (see
-/// [`IntegrationBuilder::setup_timeout`](crate::IntegrationBuilder::setup_timeout)). The flow
+/// The user can abort a setup at any time, and the UI of the Remote aborts one after its own
+/// timeout. The library ends a setup that takes longer than a setup timeout only if the driver
+/// sets one (see
+/// [`IntegrationBuilder::setup_timeout`](crate::IntegrationBuilder::setup_timeout)); there is
+/// none by default. The flow
 /// sees it as a [`SetupError`] of the kind
 /// [`Aborted`](SetupErrorKind::Aborted) from the question it is waiting on, or from its next
 /// one. Return it, as `?` does, after releasing what the setup holds, such as a pairing mode of
@@ -137,10 +141,10 @@ pub(crate) enum UserData {
 ///
 /// # Cancel safety
 ///
-/// [`ask`](Self::ask), [`ask_again`](Self::ask_again) and [`confirm`](Self::confirm) are cancel
-/// safe: a flow can give up a question, for example with a timeout, and ask the next one. The
-/// next question gets the answer to its own page; an answer to the page given up that arrives
-/// while the flow waits for the next one is dropped.
+/// [`ask`](Self::ask), [`ask_again`](Self::ask_again), [`confirm`](Self::confirm) and
+/// [`wait_for`](Self::wait_for) are cancel safe: a flow can give up a question, for example
+/// with a timeout, and ask the next one. The next question gets the answer to its own page; an
+/// answer to the page given up that arrives while the flow waits for the next one is dropped.
 ///
 /// One case remains, because the answer of the Remote does not say which page it answers: an
 /// answer to the page given up that reaches the driver only after the flow sent the next page
@@ -284,15 +288,77 @@ impl SetupContext {
     ///
     /// Cancel safe, see [cancel safety](Self#cancel-safety).
     ///
+    /// To show the page again with what went wrong, give it an
+    /// [`error`](Confirmation::error).
+    ///
     /// # Errors
     ///
     /// A [`SetupError`] of the kind [`Aborted`](SetupErrorKind::Aborted) if the user declined
     /// or the setup was aborted.
     pub async fn confirm(&mut self, confirmation: Confirmation) -> Result<(), SetupError> {
-        match self.show(Page::Confirmation(confirmation), None).await? {
+        match self.show_confirmation(confirmation).await? {
             UserData::Confirm(true) => Ok(()),
             _ => Err(SetupError::aborted()),
         }
+    }
+
+    /// Shows the user a confirmation page while the flow does some work, and returns the
+    /// value of the work when it is done, without waiting for the user. The next page or the
+    /// result of the flow then replaces the page on the Remote.
+    ///
+    /// Use it for a page that waits for something the user does elsewhere, such as pressing
+    /// the button of a device:
+    ///
+    /// ```
+    /// use ucr_integration::setup::{Confirmation, SetupContext, SetupError};
+    ///
+    /// # struct Hub;
+    /// # impl Hub {
+    /// #     async fn button_pressed(&self) -> String { String::new() }
+    /// # }
+    /// async fn link(ctx: &mut SetupContext, hub: &Hub) -> Result<String, SetupError> {
+    ///     let page = Confirmation::new("Link the hub").message("Press the button on the hub.");
+    ///     let token = ctx.wait_for(page, hub.button_pressed()).await?;
+    ///     Ok(token)
+    /// }
+    /// ```
+    ///
+    /// If the user continues before the work is done, the Remote waits for the next page as
+    /// after any page. There is no time limit of its own; the setup timeout applies.
+    ///
+    /// Cancel safe, see [cancel safety](Self#cancel-safety).
+    ///
+    /// # Errors
+    ///
+    /// A [`SetupError`] of the kind [`Aborted`](SetupErrorKind::Aborted) if the user declined
+    /// or the setup was aborted. The work is dropped then.
+    pub async fn wait_for<T>(
+        &mut self,
+        page: Confirmation,
+        work: impl Future<Output = T> + Send,
+    ) -> Result<T, SetupError> {
+        let aborted = self.aborted.clone();
+        let shown = async {
+            match self.show_confirmation(page).await? {
+                // The user continues before the work is done: it goes on.
+                UserData::Confirm(true) => std::future::pending().await,
+                _ => Err(SetupError::aborted()),
+            }
+        };
+        tokio::select! {
+            biased;
+            () = aborted.cancelled() => Err(SetupError::aborted()),
+            value = work => Ok(value),
+            result = shown => result,
+        }
+    }
+
+    async fn show_confirmation(
+        &mut self,
+        mut confirmation: Confirmation,
+    ) -> Result<UserData, SetupError> {
+        let error = confirmation.take_error();
+        self.show(Page::Confirmation(confirmation), error).await
     }
 
     async fn input(
@@ -318,6 +384,16 @@ impl SetupContext {
         }
         self.pace.wait().await;
         self.page += 1;
+        let id = match &page {
+            Page::Input(form) => form.page_id(),
+            Page::Confirmation(confirmation) => confirmation.page_id(),
+        };
+        debug!(
+            setup = self.setup,
+            number = self.page,
+            id,
+            "shows a setup page"
+        );
         let page = Input::SetupPage {
             setup: self.setup,
             number: self.page,
@@ -338,6 +414,38 @@ impl SetupContext {
                 }
                 None => return Err(SetupError::aborted()),
             }
+        }
+    }
+}
+
+#[cfg(test)]
+impl SetupContext {
+    /// A context for a unit test that shows no page: nobody answers, and a question fails as
+    /// aborted.
+    pub(crate) fn for_test(reconfigure: bool) -> Self {
+        let (engine, _) = mpsc::channel(1);
+        let (_, replies) = mpsc::channel(1);
+        let request = SetupRequest {
+            reconfigure,
+            values: InputValues::default(),
+            language: None,
+            page_delay: Duration::ZERO,
+        };
+        Self {
+            setup: 1,
+            request,
+            integration: IntegrationHandle::new(
+                engine,
+                Duration::from_secs(10),
+                Discovery::new(Vec::new()),
+            ),
+            replies,
+            page: 0,
+            pace: Arc::new(Pace {
+                delay: Duration::ZERO,
+                answered: std::sync::Mutex::new(Instant::now()),
+            }),
+            aborted: CancellationToken::new(),
         }
     }
 }

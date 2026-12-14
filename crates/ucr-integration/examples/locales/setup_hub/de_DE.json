@@ -1,0 +1,34 @@
+{
+  "error": {
+    "not_an_address": "Das ist keine IP-Adresse."
+  },
+  "intro": {
+    "label": "Über dieses Beispiel",
+    "text": "Erfundene Hubs, die mit einer Taste verbunden werden: zwei werden im Netzwerk gefunden, jeder andere über seine IP-Adresse. Mehrere können auf einmal eingerichtet werden. Die Taste wird beim ersten Mal zu spät gedrückt. Ein späteres Setup verbindet einen Hub neu, sucht nach Lampen und hat die Sicherung und die Experteneinstellungen.",
+    "title": "Setup-Beispiel Hub"
+  },
+  "lights": {
+    "message": "Die Hubs suchen nach neuen Lampen. Die Seite geht von selbst weiter.",
+    "title": "Suche nach Lampen"
+  },
+  "link": {
+    "message": "Die Verbindungstaste oben auf {name} drücken. Die Seite geht von selbst weiter.",
+    "not_pressed": "Der Hub hat keinen Tastendruck erkannt. Jetzt drücken.",
+    "timeout": "Die Verbindungstaste wurde nicht gedrückt.",
+    "title": "Hub verbinden"
+  },
+  "menu": {
+    "link_again": "Einen Hub neu verbinden",
+    "search_lights": "Nach neuen Lampen suchen"
+  },
+  "settings": {
+    "groups": "Räume und Zonen als Lampen hinzufügen",
+    "poll": "Sensoren lesen alle",
+    "scenes": "Szenen",
+    "scenes_all": "Alle Szenen",
+    "scenes_favorites": "Nur Lieblingsszenen",
+    "scenes_none": "Keine Szenen",
+    "seconds": "s",
+    "title": "Einstellungen von {name}"
+  }
+}

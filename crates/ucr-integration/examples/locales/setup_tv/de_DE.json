@@ -1,0 +1,26 @@
+{
+  "error": {
+    "not_an_address": "Das ist keine IPv4-Adresse.",
+    "wrong_key": "Der Fernseher nimmt diesen Schlüssel nicht an."
+  },
+  "intro": {
+    "label": "Über dieses Beispiel",
+    "text": "Das kleinste Standard-Setup mit einem erfundenen Fernseher: eine beliebige IPv4-Adresse und den Schlüssel 0000 eingeben. Eine Einstellungsseite folgt. Ein späteres Setup konfiguriert den Fernseher, richtet ihn neu ein oder sichert ihn.",
+    "title": "Setup-Beispiel Fernseher"
+  },
+  "search": {
+    "key": "Pre-Shared Key"
+  },
+  "settings": {
+    "name": "Name",
+    "title": "Fernseher-Einstellungen",
+    "wake": "Fernseher mit Wake-on-LAN einschalten"
+  },
+  "setup": {
+    "devices": {
+      "address": {
+        "note": "IP-Adresse und Pre-Shared Key des Fernsehers eingeben. Der Fernseher wird im Netzwerk nicht gefunden."
+      }
+    }
+  }
+}

@@ -128,6 +128,9 @@ struct Shared<D> {
     devices: watch::Sender<Arc<Vec<D>>>,
     /// Held while the list is changed, so that the file and the list agree.
     writing: Arc<Mutex<()>>,
+    /// How often the file was written, for the tests.
+    #[cfg(test)]
+    writes: std::sync::atomic::AtomicUsize,
 }
 
 impl<D> Clone for DeviceStore<D> {
@@ -174,6 +177,8 @@ impl<D: DeviceConfig> DeviceStore<D> {
             file,
             devices: watch::Sender::new(Arc::new(devices)),
             writing: Arc::new(Mutex::new(())),
+            #[cfg(test)]
+            writes: std::sync::atomic::AtomicUsize::new(0),
         };
         Ok(Self {
             shared: Arc::new(shared),
@@ -303,6 +308,27 @@ impl<D: DeviceConfig> DeviceStore<D> {
         .await
     }
 
+    /// Adds the devices, or replaces the devices with their ids, in one write.
+    pub(crate) async fn add_all(&self, devices: Vec<D>) -> Result<(), ConfigError> {
+        self.change(|list| {
+            for device in devices {
+                match list.iter_mut().find(|known| known.id() == device.id()) {
+                    Some(known) => *known = device,
+                    None => list.push(device),
+                }
+            }
+        })
+        .await
+    }
+
+    /// How often the file was written.
+    #[cfg(test)]
+    pub(crate) fn writes(&self) -> usize {
+        self.shared
+            .writes
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// Changes the list: first in the file, then for everyone.
     ///
     /// A change whose write has started always ends, with the file and the list in agreement,
@@ -318,6 +344,10 @@ impl<D: DeviceConfig> DeviceStore<D> {
         let write = tokio::spawn(async move {
             let _writing = writing;
             shared.file.store(&devices).await?;
+            #[cfg(test)]
+            shared
+                .writes
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             shared.devices.send_replace(Arc::new(devices));
             Ok(())
         });
@@ -660,6 +690,22 @@ mod tests {
         assert_eq!(devices.all(), [tv("a", "10.0.0.9"), tv("c", "10.0.0.1")]);
         devices.replace_one("x", tv("e", "10.0.0.5")).await.unwrap();
         assert_eq!(devices.all().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn devices_are_added_in_one_write() {
+        let dir = TestDir::new();
+        let devices = open(&dir).await;
+        devices.add_or_update(tv("a", "10.0.0.1")).await.unwrap();
+        let writes = devices.writes();
+
+        // A new device is added at the end, one with a known id takes its place.
+        let added = vec![tv("b", "10.0.0.2"), tv("a", "10.0.0.9")];
+        devices.add_all(added).await.unwrap();
+        assert_eq!(devices.writes(), writes + 1);
+        let expected = [tv("a", "10.0.0.9"), tv("b", "10.0.0.2")];
+        assert_eq!(devices.all(), expected);
+        assert_eq!(open(&dir).await.all(), expected);
     }
 
     #[tokio::test]

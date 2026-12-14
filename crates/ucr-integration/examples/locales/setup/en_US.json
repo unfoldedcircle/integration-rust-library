@@ -8,12 +8,16 @@
     "message": "Press the button on the device, then continue.",
     "title": "Almost done"
   },
+  "connect": {
+    "message": "Connecting to {address}. The page moves on by itself.",
+    "title": "Connecting"
+  },
   "error": {
     "no_address": "No address was entered."
   },
   "intro": {
     "label": "About this example",
-    "text": "A setup flow with an imaginary device: enter its address, then the PIN 0815 until it is right, and confirm at the end.",
+    "text": "A setup flow with an imaginary device: enter its address, wait while the driver connects, then enter the PIN 0815 until it is right, and confirm at the end.",
     "title": "Setup example"
   },
   "pairing": {

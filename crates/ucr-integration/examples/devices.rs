@@ -1,12 +1,20 @@
-//! A driver with several devices: the standard setup flow finds, pairs and stores them, and
-//! the running driver follows the stored list. The devices are imaginary lamps: two are
-//! "found in the network", any other is reached by entering an address.
+//! A driver with several devices: the standard setup flow finds, pairs, configures and stores
+//! them, and the running driver follows the stored list. The devices are imaginary lamps: two
+//! are "found in the network", any other is reached by entering an address.
+//!
+//! The driver's part of the setup: pairing waits on a page until the button of the lamp is
+//! "pressed" (after 3 seconds), two settings pages follow, and the menu of a later setup has
+//! an own action that lets a lamp blink, chosen on the device page. With the enhanced options
+//! ticked, a third settings page asks for the polling interval. The menu also offers the log
+//! level, as its last action.
 //!
 //! Run it with `cargo run --example devices`, register it in the Remote as an external
 //! integration with the URL `ws://<address of this computer>:9094` and start its setup.
-//! Start the setup again to add, remove or reset lamps. The list is kept in `lamps.json`.
+//! Start the setup again to add, configure, remove or reset lamps. The list is kept in
+//! `lamps.json`.
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
@@ -16,7 +24,8 @@ use ucr_integration::entity::{
 };
 use ucr_integration::i18n::{Args, Catalog};
 use ucr_integration::setup::{
-    Candidate, Confirmation, DeviceSetup, DeviceSetupFlow, Field, Form, SetupContext, SetupError,
+    Candidate, Confirmation, DeviceSetup, DeviceSetupFlow, Field, Form, InputValues, MenuAction,
+    Search, SettingsContext, SetupError, SetupUi,
 };
 use ucr_integration::supervisor::{ConnectError, Link, Supervisor};
 use ucr_integration::{DeviceHandle, DriverMetadata, Error, Integration, IntegrationHandle};
@@ -27,6 +36,17 @@ struct Lamp {
     id: String,
     name: String,
     address: String,
+    /// How long the lamp takes to switch, in milliseconds. A file of an older version of the
+    /// example has none.
+    #[serde(default)]
+    fade_ms: u32,
+    /// How often the driver asks the lamp for its state, in seconds: an enhanced option.
+    #[serde(default = "default_poll_s")]
+    poll_s: u32,
+}
+
+fn default_poll_s() -> u32 {
+    30
 }
 
 impl DeviceConfig for Lamp {
@@ -44,27 +64,31 @@ fn lamp(name: &str, address: &str) -> Lamp {
         id: format!("lamp-{}", address.replace('.', "-")),
         name: name.to_owned(),
         address: address.to_owned(),
+        fade_ms: 500,
+        poll_s: default_poll_s(),
     }
 }
 
-/// How a lamp is found and paired. Everything else of the setup is the standard flow, whose
-/// pages the library has in its own languages.
+/// Waits until the button of the lamp is pressed. The imaginary user presses it after 3 s.
+async fn button_pressed(_lamp: &Lamp) {
+    tokio::time::sleep(Duration::from_secs(3)).await;
+}
+
+/// How a lamp is found, paired and configured. Everything else of the setup is the standard
+/// flow, whose pages the library has in its own languages.
 struct LampSetup {
-    /// The texts of the pairing page, from `examples/locales/devices`.
+    /// The texts of the driver's pages, from `examples/locales/devices`.
     texts: Catalog,
 }
 
 impl DeviceSetup for LampSetup {
     type Device = Lamp;
     type Found = Lamp;
+    const SETTINGS_PAGES: &'static [&'static str] = &["name", "fade", "polling"];
 
-    async fn discover(
-        &self,
-        _ctx: &SetupContext,
-        address: Option<&str>,
-    ) -> Result<Vec<Candidate<Lamp>>, SetupError> {
-        // A real driver searches with `_ctx.discovery()`, or asks the device at the address.
-        let found = match address {
+    async fn discover(&self, search: &Search) -> Result<Vec<Candidate<Lamp>>, SetupError> {
+        // A real driver searches with `search.discovery()`, or asks the device at the address.
+        let found = match search.address() {
             Some(address) => vec![lamp("Lamp", address)],
             None => vec![
                 lamp("Desk lamp", "192.168.1.21"),
@@ -78,12 +102,88 @@ impl DeviceSetup for LampSetup {
         Ok(found.into_iter().map(candidate).collect())
     }
 
-    async fn pair(&self, ctx: &mut SetupContext, found: Lamp) -> Result<Lamp, SetupError> {
+    async fn pair(&self, ui: &mut SetupUi, found: Lamp) -> Result<Lamp, SetupError> {
+        // The page moves on by itself once the button is pressed.
         let name = Args::new().with("name", found.name.as_str());
         let page = Confirmation::new(self.texts.text("pairing.title"))
+            .id("pairing")
             .message(self.texts.format("pairing.message", &name));
-        ctx.confirm(page).await?;
+        ui.wait_for(page, button_pressed(&found)).await?;
         Ok(found)
+    }
+
+    fn settings_form(&self, page: &str, lamp: &Lamp, ctx: &SettingsContext) -> Option<Form> {
+        let texts = &self.texts;
+        match page {
+            "name" => {
+                let name = Field::text("name", texts.text("settings.name")).value(&lamp.name);
+                Some(Form::new(texts.text("settings.title")).field(name))
+            }
+            "fade" => {
+                let fade = Field::number("fade_ms", texts.text("settings.fade"), lamp.fade_ms)
+                    .min(0)
+                    .max(5000)
+                    .unit("ms");
+                Some(Form::new(texts.text("settings.title")).field(fade))
+            }
+            // Only when the user ticked the enhanced options.
+            "polling" if ctx.expert() => {
+                let poll = Field::number("poll_s", texts.text("settings.poll"), lamp.poll_s)
+                    .min(5)
+                    .max(300)
+                    .unit("s");
+                Some(Form::new(texts.text("settings.title")).field(poll))
+            }
+            _ => None,
+        }
+    }
+
+    async fn apply_settings(
+        &self,
+        page: &str,
+        mut lamp: Lamp,
+        input: &InputValues,
+    ) -> Result<Lamp, SetupError> {
+        match page {
+            "name" => {
+                let name = input.text("name")?.trim();
+                if name.is_empty() {
+                    // The same page again, with the message.
+                    return Err(SetupError::invalid_input(
+                        self.texts.text("settings.no_name"),
+                    ));
+                }
+                lamp.name = name.to_owned();
+            }
+            "fade" => lamp.fade_ms = input.parse("fade_ms")?,
+            _ => lamp.poll_s = input.parse("poll_s")?,
+        }
+        Ok(lamp)
+    }
+
+    fn menu_actions(&self) -> Vec<MenuAction> {
+        vec![MenuAction::for_device(
+            "blink",
+            self.texts.text("blink.action"),
+        )]
+    }
+
+    async fn action(
+        &self,
+        ui: &mut SetupUi,
+        action: &str,
+        lamp: Option<Lamp>,
+    ) -> Result<Option<Lamp>, SetupError> {
+        let (Some(lamp), "blink") = (lamp, action) else {
+            return Err(SetupError::not_supported());
+        };
+        let name = Args::new().with("name", lamp.name.as_str());
+        let page = Confirmation::new(self.texts.text("blink.title"))
+            .id("blink")
+            .message(self.texts.format("blink.message", &name));
+        ui.confirm(page).await?;
+        // Nothing to store.
+        Ok(None)
     }
 }
 
@@ -143,7 +243,8 @@ async fn follow(handle: IntegrationHandle, lamps: DeviceStore<Lamp>) -> Result<(
             }
             DeviceChange::Updated { old, new: lamp } => {
                 if old.address == lamp.address {
-                    // Only the name changed: the connection stays, the entity gets the name.
+                    // The name or the fade time changed: the connection stays, the entity gets
+                    // the name.
                     if let Some(running) = devices.get(&lamp.id) {
                         running.switch.redefine(entity(&lamp)).await?;
                     }
@@ -191,11 +292,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Its own port, so that several examples can run and be configured at once.
     .with_port(9094)
     .with_setup_form(Form::new(texts.text("intro.title")).field(intro));
-    let integration = Integration::builder(metadata)
-        // The menu of a later setup also offers the log level, as an expert setting.
-        .setup(DeviceSetupFlow::new(LampSetup { texts }, lamps.clone()).with_log_level(log))
-        .bind()
-        .await?;
+    let flow = DeviceSetupFlow::new(LampSetup { texts }, lamps.clone())
+        // A checkbox for the enhanced options on the first page and in the menu.
+        .with_expert_options()
+        // The menu of a later setup also offers the log level, as its last action.
+        .with_log_level(log);
+    let integration = Integration::builder(metadata).setup(flow).bind().await?;
     info!("listening on {}", integration.local_addr());
 
     let handle = integration.handle();

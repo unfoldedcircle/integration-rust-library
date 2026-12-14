@@ -1,0 +1,34 @@
+{
+  "error": {
+    "not_an_address": "This is not an IP address."
+  },
+  "intro": {
+    "label": "About this example",
+    "text": "Imaginary hubs that are linked with a button: two are found in the network, any other by its IP address. Several can be set up at once. The button is pressed too late the first time. A later setup links a hub again, searches for lights, and has the backup and the expert settings.",
+    "title": "Setup hub example"
+  },
+  "lights": {
+    "message": "The hubs search for new lights. The page moves on by itself.",
+    "title": "Searching for lights"
+  },
+  "link": {
+    "message": "Press the link button on top of {name}. The page moves on by itself.",
+    "not_pressed": "The hub did not see the button press. Press it now.",
+    "timeout": "The link button was not pressed.",
+    "title": "Link the hub"
+  },
+  "menu": {
+    "link_again": "Link a hub again",
+    "search_lights": "Search for new lights"
+  },
+  "settings": {
+    "groups": "Add rooms and zones as lights",
+    "poll": "Read the sensors every",
+    "scenes": "Scenes",
+    "scenes_all": "All scenes",
+    "scenes_favorites": "Favorite scenes only",
+    "scenes_none": "No scenes",
+    "seconds": "s",
+    "title": "Settings of {name}"
+  }
+}

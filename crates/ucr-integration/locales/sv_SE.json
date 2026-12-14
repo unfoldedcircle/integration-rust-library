@@ -20,24 +20,31 @@
       "error": {
         "empty_id": "En enhet i säkerhetskopian saknar id.",
         "id_twice": "En enhet finns mer än en gång i säkerhetskopian.",
+        "none_chosen": "Välj minst en enhet.",
         "none_found": "Ingen enhet hittades.",
         "not_a_backup": "Det här är inte en säkerhetskopia av den här drivrutinens enheter (rad {line}, kolumn {column}).",
         "not_in_list": "Det här valet finns inte i listan.",
-        "not_stored": "Konfigurationen kunde inte sparas."
+        "not_stored": "Konfigurationen kunde inte sparas.",
+        "not_valid": "Värdena är inte giltiga.",
+        "one_device": "Den här drivrutinen har en enhet: säkerhetskopian har fler än en.",
+        "only_enhanced": "Utan de avancerade alternativen finns det inget att konfigurera."
       },
       "expert": {
+        "options": "Konfigurera avancerade alternativ"
+      },
+      "log_level": {
         "default": "Standard ({level})",
-        "log_level": "Loggnivå",
         "note": "För felsökning. En annan loggnivå än standard behålls tills den återställs till standard. Debug och trace gör drivrutinen långsammare.",
-        "title": "Expertinställningar"
+        "title": "Loggnivå"
       },
       "menu": {
         "action": "Åtgärd",
         "add": "Lägg till en ny enhet",
         "backup_restore": "Säkerhetskopiera eller återställ konfigurationen",
-        "configure": "Konfigurera den valda enheten",
+        "configure": "Konfigurera en enhet",
         "devices": "Konfigurerade enheter",
-        "remove": "Ta bort den valda enheten",
+        "log_level": "Ändra loggnivå",
+        "remove": "Ta bort en enhet",
         "reset": "Återställ konfigurationen och konfigurera igen",
         "title": "Konfigurationsläge"
       }

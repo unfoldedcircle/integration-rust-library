@@ -1,0 +1,26 @@
+{
+  "error": {
+    "not_an_address": "This is not an IPv4 address.",
+    "wrong_key": "The TV does not accept this key."
+  },
+  "intro": {
+    "label": "About this example",
+    "text": "The smallest standard setup with one imaginary TV: enter any IPv4 address and the key 0000. One settings page follows. A later setup configures the TV, sets it up again or backs it up.",
+    "title": "Setup TV example"
+  },
+  "search": {
+    "key": "Pre-shared key"
+  },
+  "settings": {
+    "name": "Name",
+    "title": "TV settings",
+    "wake": "Switch the TV on with Wake-on-LAN"
+  },
+  "setup": {
+    "devices": {
+      "address": {
+        "note": "Enter the IP address of the TV and its pre-shared key. The TV is not found in the network."
+      }
+    }
+  }
+}

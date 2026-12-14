@@ -20,24 +20,31 @@
       "error": {
         "empty_id": "En enhed i sikkerhedskopien har intet id.",
         "id_twice": "En enhed findes mere end én gang i sikkerhedskopien.",
+        "none_chosen": "Vælg mindst én enhed.",
         "none_found": "Der blev ikke fundet nogen enhed.",
         "not_a_backup": "Dette er ikke en sikkerhedskopi af denne drivers enheder (linje {line}, kolonne {column}).",
         "not_in_list": "Dette valg er ikke på listen.",
-        "not_stored": "Konfigurationen kunne ikke gemmes."
+        "not_stored": "Konfigurationen kunne ikke gemmes.",
+        "not_valid": "Værdierne er ikke gyldige.",
+        "one_device": "Denne driver har én enhed: sikkerhedskopien har mere end én.",
+        "only_enhanced": "Uden de udvidede indstillinger er der intet at konfigurere."
       },
       "expert": {
+        "options": "Konfigurer udvidede indstillinger"
+      },
+      "log_level": {
         "default": "Standard ({level})",
-        "log_level": "Logniveau",
         "note": "Til fejlfinding. Et andet logniveau end standarden bevares, indtil det sættes tilbage til standarden. Debug og trace gør driveren langsommere.",
-        "title": "Ekspertindstillinger"
+        "title": "Logniveau"
       },
       "menu": {
         "action": "Handling",
         "add": "Tilføj en ny enhed",
         "backup_restore": "Sikkerhedskopiér eller gendan konfigurationen",
-        "configure": "Konfigurer den valgte enhed",
+        "configure": "Konfigurer en enhed",
         "devices": "Konfigurerede enheder",
-        "remove": "Fjern den valgte enhed",
+        "log_level": "Skift logniveau",
+        "remove": "Fjern en enhed",
         "reset": "Nulstil konfigurationen, og opsæt igen",
         "title": "Konfigurationstilstand"
       }

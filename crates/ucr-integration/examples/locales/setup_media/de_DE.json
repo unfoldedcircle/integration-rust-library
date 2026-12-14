@@ -1,0 +1,31 @@
+{
+  "allow": {
+    "footer": "Dann Weiter wählen.",
+    "message": "{name} fragt, ob die Fernbedienung erlaubt werden soll. Auf dem Bildschirm **Erlauben** wählen.",
+    "not_yet": "Der Player wurde noch nicht erlaubt. Auf seinem Bildschirm Erlauben wählen.",
+    "title": "Fernbedienung erlauben"
+  },
+  "choice": {
+    "global_volume": "Lautstärke aller verbundenen Lautsprecher ändern"
+  },
+  "finish": {
+    "message": "{name} speichert die Kopplung. Die Seite geht von selbst weiter.",
+    "title": "Kopplung abschließen"
+  },
+  "intro": {
+    "label": "Über dieses Beispiel",
+    "text": "Eine Kopplung als Dialog, mit erfundenen Media-Playern: einen wählen, die PIN 1234 eingeben, die Fernbedienung zweimal erlauben (das erste Mal wird nicht erkannt) und warten, bis die Kopplung gespeichert ist. Ein späteres Setup kann einen Player neu koppeln.",
+    "title": "Setup-Beispiel Media-Player"
+  },
+  "menu": {
+    "pair_again": "Einen Player neu koppeln"
+  },
+  "pin": {
+    "label": "PIN",
+    "note": "Koppeln",
+    "text": "Die PIN eingeben, die {name} anzeigt. In diesem Beispiel ist sie 1234.",
+    "title": "PIN eingeben",
+    "too_many": "Die PIN war zu oft falsch. Das Setup neu starten.",
+    "wrong": "Das ist nicht die PIN, die der Player anzeigt."
+  }
+}

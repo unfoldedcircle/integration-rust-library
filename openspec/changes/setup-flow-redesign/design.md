@@ -20,7 +20,7 @@ See proposal.md (Why). Current State Analysis at commit `05e8451` (`main`), path
   sent as `INVALID_INPUT`, or for an API below 0.19 as a text at the top of the form (`:940-943`).
 - Users of the trait:
   - the example `examples/devices.rs` (205 lines);
-  - `tests/device_setup.rs` (703 lines, 21 tests);
+  - `tests/device_setup.rs` (703 lines, 10 tests);
   - `docs/porting.md:105-107`.
 - Live tests on a Remote with its web configurator (the local example `setup_wait`):
   - a page or the result that the driver sends while a confirmation waits replaces it;
@@ -52,7 +52,7 @@ See proposal.md (Why). Current State Analysis at commit `05e8451` (`main`), path
 
 | Kind | Pages | Built by | Shown, shown again, aborted by |
 |---|---|---|---|
-| Library page | menu, search, choice, backup, expert | library; driver adds fields | library |
+| Library page | menu, device, search, choice, backup, log level | library; driver adds fields | library |
 | Declared page | the driver's settings pages | driver: `settings_form` | library |
 | Conversation | pages in `pair`, `action` | driver, through `SetupUi` | driver, through `SetupUi` |
 
@@ -68,17 +68,25 @@ hand. Alternatives:
 The route is a `StateMachineImpl` (rust-fsm 0.8, `default-features = false, features =
 ["std"]`), internal to the library:
 
-- States: `Step { Start, Menu, Search, Discover, Choice, Pair, Settings(usize), Action, Backup,
-  Expert, Store, Done }`.
+- States: `Step { Start, Menu, Device, Search, Discover, Choice, Pair, Settings(usize), Action,
+  Backup, LogLevel, Store, Done }`.
 - Events: `Event { Begin { configured }, Chose(MenuChoice), Searched, Found, SearchAgain, Chosen,
   Next(Option<usize>), NextDevice, Rejected, Finished { changed }, Stored }`.
 - Outputs: `Enter(step)`, or `Reshow` for `Rejected`.
 
 A runner does the work of a step, turns its result into an event and feeds it to the machine.
 - **Steps a setup does not need** are passed at once with their event, so the log shows every
-  step: the choice for one device at an entered address, and a settings page without a form.
+  step: the choice for one device at an entered address, the device page with one device to
+  choose from, and a settings page without a form.
+  The choice at an address is shown all the same when the driver added a field to it
+  (`choice_field`): the user has to answer that field.
 - **An event the machine refuses** is a bug of the library: logged as an error, and the setup
   ends with `OTHER`.
+- **Errors are not events.** An abort, a failed pairing, a store that cannot be written, nothing
+  found without a search page, or all found devices configured already end the setup in any
+  step, outside the machine. With `select_many`, one failure ends it before anything is stored.
+- **Page names:** the machine knows a settings page by its index; the runner maps it to the
+  name in `SETTINGS_PAGES` for the page id `settings.<page>`.
 
 The rules of the route:
 - settings pages only go forward;
@@ -107,7 +115,7 @@ pub trait DeviceSetup: Send + Sync + 'static {
         -> impl Future<Output = Result<Vec<Candidate<Self::Found>>, SetupError>> + Send;
     fn pair(&self, ui: &mut SetupUi, found: Self::Found)
         -> impl Future<Output = Result<Self::Device, SetupError>> + Send;
-    fn settings_form(&self, page: &str, device: &Self::Device, is_new: bool) -> Option<Form> { None }
+    fn settings_form(&self, page: &str, device: &Self::Device, ctx: &SettingsContext) -> Option<Form> { None }
     fn apply_settings(&self, page: &str, device: Self::Device, input: &InputValues)
         -> impl Future<Output = Result<Self::Device, SetupError>> + Send { async { Ok(device) } }
     fn menu_actions(&self) -> Vec<MenuAction> { Vec::new() }
@@ -123,7 +131,14 @@ impl<S: DeviceSetup> DeviceSetupFlow<S> {
     pub fn select_many(self) -> Self;
     pub fn single_device(self) -> Self;
     pub fn with_texts(self, texts: &Catalog) -> Self;
+    pub fn with_expert_options(self) -> Self;
     pub fn with_log_level(self, log: LogHandle) -> Self;          // feature `logging`
+}
+
+impl SettingsContext {  // what a settings page is built for
+    pub fn new(is_new: bool, expert: bool) -> Self;
+    pub fn is_new(&self) -> bool;
+    pub fn expert(&self) -> bool;
 }
 
 impl Search {   // what the user entered on the search page
@@ -131,6 +146,7 @@ impl Search {   // what the user entered on the search page
     pub fn values(&self) -> &InputValues;
     pub fn discovery(&self) -> Discovery;
     pub fn language(&self) -> Option<&str>;
+    pub fn expert(&self) -> bool;
 }
 
 impl SetupUi {  // a conversation: pages, nothing else
@@ -140,6 +156,7 @@ impl SetupUi {  // a conversation: pages, nothing else
     pub async fn wait_for<T>(&mut self, page: Confirmation, work: impl Future<Output = T> + Send)
         -> Result<T, SetupError>;
     pub fn answers(&self) -> &InputValues;
+    pub fn expert(&self) -> bool;
     pub fn discovery(&self) -> Discovery;
     pub fn language(&self) -> Option<&str>;
     pub fn text(&self, key: &str) -> Text;
@@ -196,6 +213,12 @@ impl DeviceSetup for ReceiverSetup {
 `Search` and `SetupUi` wrap the `SetupContext` of the setup; `SetupUi` lends it for the
 conversation and gives no access to the store, the integration handle or the steps.
 
+The values of the first page of the driver metadata (`SetupContext::values`) are not lost:
+`Search::values` has them before those of the search page, and `SetupUi::answers` has the first
+page, then the search page, then the choice page; a later page wins for the same id. In an
+action, `answers` has the values of the first page. `Search::address` is the address of the
+search page only.
+
 **Breaking:** `DeviceSetup` and `DeviceSetupFlow` change, as listed in the proposal.
 `SetupFlow`, `SetupContext`, `Form`, `Confirmation` and `Candidate` stay; their additions are
 not breaking.
@@ -208,7 +231,9 @@ not breaking.
   values back, and never a password;
 - for an API below 0.19 the message goes at the top of the page, as today.
 
-`SetupContext::ask_again(form, message)` keeps its signature.
+`SetupContext::ask_again(form, message)` keeps its signature. `SetupUi::ask_again` without an
+`ask` before it in the same conversation is a bug of the driver: logged as an error, and the setup
+ends with `OTHER`.
 
 ### D5. `wait_for`
 
@@ -238,8 +263,8 @@ that.
 ### D7. Page ids and log
 
 `Form::id(id)` and `Confirmation::id(id)` name a page. They are not sent today; with E4 they
-would be. Library pages get their step name as id: `search`, `choice`, `menu`, `backup`,
-`expert`, and `settings.<page>` for a settings page. Entering a step is logged at debug with
+would be. Library pages get their step name as id: `search`, `choice`, `menu`, `device`,
+`backup`, `log_level`, and `settings.<page>` for a settings page. Entering a step is logged at debug with
 the step, the page id and the setup.
 
 ### D8. Nothing found shows the search page again
@@ -248,36 +273,71 @@ the step, the page id and the setup.
 again with the message. This is a dead end today: the user has to start the setup again to
 correct an address. Without a search page there is nothing to correct, so the setup fails as
 not found, as today. If all found devices are configured already, adding fails as already
-configured, as today.
+configured, as today. A device found a second time, by its id, is left out with a warning, so
+the choice and the checkboxes of `select_many` name each device once.
 
 ### D9. Settings pages
 
 - **The pages** come from `SETTINGS_PAGES`, in that order. Each page is built from the device as
   the earlier pages left it, and `None` skips it.
 - **Configure:** the menu offers `configure` if, for any configured device, at least one page
-  has a form (`settings_form` without I/O makes this cheap). A chosen device without a form
-  gives the menu again with a message.
+  has a form (`settings_form` without I/O makes this cheap). The device page offers only the
+  devices with a form.
 - **Ids:** a device returned with the id of another configured device fails as already
-  configured, as today.
+  configured, as today. The id is checked after pairing and again after the last settings page,
+  before the device is kept for the store: against the devices of the same setup
+  (`select_many`), and when adding or configuring against the configured devices.
 - **Storing:** values are kept in memory between pages; the device is stored after the last
   page.
 
 ### D10. The menu
 
+- **The menu has the actions only**, in the field `action`. `configure` is selected when
+  offered, else `add`, else (`single_device`) `reset`: most existing integrations open on
+  *Configure*.
+- **An action for a device** (`configure`, `remove`, an own action made with `for_device`)
+  enters `Step::Device`: a page `device` with the dropdown `device` of the configured devices,
+  titled with the label of the action. With one device to choose from, the step is passed with
+  that device. The Integration API cannot show a field depending on another one, so one page
+  with a device dropdown for every action would ask for a device that `add`, `reset` and
+  `backup_restore` do not use.
+- **Enhanced options** (`with_expert_options`), as existing drivers have them ("Configure
+  enhanced options"): a checkbox `expert` on the first page of a first setup (search page, or
+  choice page without one) and in the menu. The chosen action runs as without it; the driver
+  sees the choice in `SettingsContext::expert` (`settings_form`, which takes a
+  `SettingsContext` with `is_new` instead of a `bool`), `SetupUi::expert` (`pair`, `action`)
+  and `Search::expert` (`discover`). `configure` is offered if a device has a form with or
+  without them; chosen without them when only they give a form, the menu is shown again with
+  `error.only_enhanced`. Before, the checkbox replaced the chosen action with the log level
+  page.
+- **The log level** (`with_log_level`) is the last action of the menu, `log_level`, an id the
+  library reserves. Its page (`Step::LogLevel`) needs no device and changes no device.
+- **A dropdown is sent with an item selected**: the one set with `DropdownField::selected`, or
+  the first. A UI is not expected to select the first item of a dropdown without a value.
 - **Own actions:**
   - they come after the library's actions;
   - an id that is one of the library's (`add`, `configure`, `remove`, `reset`,
     `backup_restore`) is left out, with an error in the log;
   - an action made with `for_device` is offered only with configured devices, and gets the
-    chosen device.
+    chosen device;
+  - a device the action returns takes the place of the chosen device; an action without a device
+    adds it, or replaces the device with its id.
 - **`single_device`:**
-  - the menu has no `choice` and no `add`/`remove`;
+  - the menu has no `add`/`remove`, and there is no device page;
   - `configure` and the device actions get the one stored device;
-  - a first setup replaces it, as today.
+  - `reset` is offered also when no device is stored: it is the way to set one up;
+  - a first setup replaces it, as today;
+  - `select_many` has no effect;
+  - the store keeps one device: a device that an action without a device returns replaces it, and
+    a backup with more than one device is refused on the backup page with a message.
 - **`select_many`:**
-  - the choice page has a checkbox per found device;
+  - the choice page has a checkbox per found device, with the id `choice.<device id>`; none
+    ticked shows the page again with a message;
   - the devices are paired and configured one after the other (`NextDevice`) and stored in one
     write; if one fails, none are stored.
+- **New texts** of the catalog under `setup.devices.error`: `one_device` (a backup with more than one device for
+  `single_device`), `none_chosen` (`select_many` without a tick) and `not_valid` (an
+  invalid-input error of `apply_settings` without a message).
 
 ### D11. Storing and abort
 
@@ -298,8 +358,10 @@ Failure Mode Analysis (setup dispatch, engine pages, files in the config directo
 - [`wait_for` work that never ends] → the setup timeout ends the setup and drops the work.
 - [A Remote below API 0.19 with a confirmation error] → the message is sent as text at the top
   of the page, as for forms.
-- [An older Remote that needs a pause between pages] → the 100 ms pause of the engine applies to
-  every page, also to the ones `wait_for` and the frame send.
+- [An older Remote that needs a pause between pages] → a page, also one that `wait_for` or the
+  frame sends, and the result go out no sooner than 100 ms after the user's last answer or the
+  start of the setup (`Pace`). A page that follows a page the user did not answer, such as the
+  next page after `wait_for`, waits only for what is left of those 100 ms.
 - [`select_many` with many devices] → a store write per setup, not per device; the store's own
   limits apply.
 
@@ -324,3 +386,7 @@ Trade-offs:
 - Back navigation (E12) needs an Integration API change first; the frame takes one more event
   then.
 - Whether the two models (D1) hold up: to review after three drivers are ported.
+- Testing a driver: `InputValues` implements `FromIterator<(K, V)>`, so `settings_form` and
+  `apply_settings` are tested as plain functions. A follow-up adds test helpers for `Search`
+  and a scripted `SetupUi` to `ucr-integration-testing`, so `discover` and conversations can
+  be tested without the Remote simulator.

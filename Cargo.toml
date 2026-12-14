@@ -27,6 +27,8 @@ proptest = { version = "1.12", default-features = false, features = ["std"] }
 mdns-sd = "0.22"
 prost = "0.14"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "crypto", "pem"] }
+# The steps of the standard setup flow. Without the DSL macro.
+rust-fsm = { version = "0.8", default-features = false, features = ["std"] }
 # No crypto provider: the driver installs the one it wants.
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
 serde = { version = "1", features = ["derive"] }

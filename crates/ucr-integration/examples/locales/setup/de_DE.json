@@ -8,12 +8,16 @@
     "message": "Taste am Gerät drücken, dann fortfahren.",
     "title": "Fast fertig"
   },
+  "connect": {
+    "message": "Verbindung zu {address}. Die Seite geht von selbst weiter.",
+    "title": "Verbinden"
+  },
   "error": {
     "no_address": "Es wurde keine Adresse eingegeben."
   },
   "intro": {
     "label": "Über dieses Beispiel",
-    "text": "Ein Setup mit einem erfundenen Gerät: Adresse eingeben, dann die PIN 0815, bis sie stimmt, und zuletzt bestätigen.",
+    "text": "Ein Setup mit einem erfundenen Gerät: Adresse eingeben, warten, bis der Treiber verbunden ist, dann die PIN 0815, bis sie stimmt, und zuletzt bestätigen.",
     "title": "Setup-Beispiel"
   },
   "pairing": {
