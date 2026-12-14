@@ -368,4 +368,45 @@ mod tests {
         let service = MdnsService::new("Name", TYPE).with_host("host.local", 80);
         assert_eq!(services.line(line, TYPE), Some(Change::Found(service)));
     }
+
+    mod properties {
+        use proptest::prelude::*;
+
+        use super::*;
+
+        /// A line of the tool, or something like it: its fields with escapes, quotes and the
+        /// separator in random places.
+        fn line() -> impl Strategy<Value = String> {
+            let piece = prop_oneof![
+                Just(";".to_owned()),
+                Just("\\".to_owned()),
+                Just("\"".to_owned()),
+                "\\\\[0-9]{0,3}",
+                "[=+-]",
+                ".{0,12}",
+            ];
+            let text = prop::collection::vec(piece, 0..12).prop_map(|pieces| pieces.concat());
+            // An event and its fields, so that the resolved and removed services are read too.
+            let fields = (
+                prop::sample::select(vec!["+", "=", "-"]),
+                prop::collection::vec(text.clone(), 0..11),
+            )
+                .prop_map(|(event, fields)| format!("{event};{}", fields.join(";")));
+            prop_oneof![text, fields]
+        }
+
+        proptest! {
+            /// Names and TXT records come from any device on the network: whatever the tool
+            /// prints, the parser does not panic.
+            #[test]
+            fn any_line_is_read_without_a_panic(lines in prop::collection::vec(line(), 1..8)) {
+                let mut services = Services::default();
+                for line in &lines {
+                    services.line(line, TYPE);
+                    unescape(line);
+                    txt_record(line);
+                }
+            }
+        }
+    }
 }

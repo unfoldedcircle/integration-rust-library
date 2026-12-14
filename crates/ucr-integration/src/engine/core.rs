@@ -740,6 +740,10 @@ impl Core {
                 return effects;
             }
             Input::VoiceFrame { conn, frame } => {
+                // A well-formed message, as a text one: malformed ones are no longer in a row.
+                if let Some(session) = self.sessions.get_mut(&conn) {
+                    session.malformed = 0;
+                }
                 self.voice_frame(conn, frame, &mut effects);
                 return effects;
             }
@@ -2077,6 +2081,20 @@ mod tests {
                 json!({ "close": 1, "code": 1008 })
             ]
         );
+    }
+
+    #[test]
+    fn a_voice_frame_resets_the_count_of_malformed_messages() {
+        let mut core = core_with(&[1]);
+        for _ in 0..9 {
+            core.handle(malformed(1, None));
+        }
+        // A frame of a session the driver does not know is still a well-formed message.
+        frame(&mut core, 1, VoiceFrame::End { session_id: 3 });
+        for _ in 0..9 {
+            let effects = core.handle(malformed(1, None));
+            assert!(!effects.iter().any(|e| matches!(e, Effect::Close { .. })));
+        }
     }
 
     #[test]

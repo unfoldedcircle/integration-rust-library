@@ -29,8 +29,10 @@ pub(crate) fn key() -> impl Strategy<Value = String> {
     ]
 }
 
-const KEYS: [&str; 24] = [
+const KEYS: [&str; 26] = [
     "token",
+    "access_token",
+    "refresh_token",
     "password",
     "pin",
     "client_secret",

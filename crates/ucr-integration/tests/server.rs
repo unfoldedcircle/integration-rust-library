@@ -72,6 +72,33 @@ async fn an_oversized_message_closes_only_that_connection() {
 }
 
 #[tokio::test]
+async fn connections_over_the_limit_are_refused() {
+    let driver = Driver::start_with(|builder| builder.max_connections(2)).await;
+    let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+    // A connection that never completes its handshake takes a place as well.
+    let pending = tokio::net::TcpStream::connect(driver.addr).await.unwrap();
+
+    assert!(RemoteSimulator::connect(driver.addr).await.is_err());
+    // The connections that are open are still served.
+    let response = remote.request("get_driver_version", None).await.unwrap();
+    assert_eq!(response["code"], 200);
+
+    // A place that is free again is taken.
+    drop(pending);
+    let next = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Ok(remote) = RemoteSimulator::connect(driver.addr).await {
+                break remote;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    });
+    let mut next = next.await.expect("a place is free again");
+    let response = next.request("get_driver_version", None).await.unwrap();
+    assert_eq!(response["code"], 200);
+}
+
+#[tokio::test]
 async fn shutdown_closes_connections_with_1001() {
     let driver = Driver::start().await;
     let handle = driver.handle.clone();

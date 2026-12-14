@@ -1,15 +1,15 @@
 //! The WebSocket server: accepts Remotes and runs one task per connection.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use futures_util::future::join_all;
 use futures_util::{SinkExt, StreamExt};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TrySendError;
+use tokio::sync::{Semaphore, mpsc};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, MissedTickBehavior, timeout};
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
@@ -48,6 +48,8 @@ pub(crate) struct Config {
     pub(crate) ping_interval: Duration,
     pub(crate) idle_timeout: Duration,
     pub(crate) max_message_size: usize,
+    /// How many connections may be open at once, in their handshake or not.
+    pub(crate) max_connections: usize,
     pub(crate) tracing: MessageTracing,
 }
 
@@ -74,12 +76,17 @@ pub(crate) async fn serve(
     commands: mpsc::Sender<Command>,
     shutdown: CancellationToken,
 ) {
-    // The listeners number their connections together.
+    // The listeners number and count their connections together.
     let last_conn = Arc::new(AtomicU64::new(0));
+    let open = Arc::new(Open {
+        slots: Arc::new(Semaphore::new(config.max_connections)),
+        refusing: AtomicBool::new(false),
+    });
     let accepting = listeners.into_iter().map(|listener| {
         accept(
             listener,
             last_conn.clone(),
+            open.clone(),
             config.clone(),
             commands.clone(),
             shutdown.clone(),
@@ -88,10 +95,20 @@ pub(crate) async fn serve(
     join_all(accepting).await;
 }
 
+/// The connections that are open, of all listeners.
+struct Open {
+    /// One for each connection that may still open.
+    slots: Arc<Semaphore>,
+    /// Whether connections are refused since the last one was taken, so that a flood of them
+    /// logs one warning.
+    refusing: AtomicBool,
+}
+
 /// Accepts the connections of one listener until `shutdown` is cancelled, then closes them.
 async fn accept(
     listener: Listener,
     last_conn: Arc<AtomicU64>,
+    open: Arc<Open>,
     config: Arc<Config>,
     commands: mpsc::Sender<Command>,
     shutdown: CancellationToken,
@@ -104,6 +121,18 @@ async fn accept(
             Some(_) = connections.join_next() => {}
             accepted = listener.socket.accept() => match accepted {
                 Ok((stream, peer)) => {
+                    // Many more connections than Remotes mean that something is wrong: more
+                    // of them would only take from the ones that work.
+                    let Ok(slot) = open.slots.clone().try_acquire_owned() else {
+                        if !open.refusing.swap(true, Ordering::Relaxed) {
+                            warn!(%peer, max = config.max_connections, "refusing connections: too many are open");
+                        }
+                        drop(stream);
+                        continue;
+                    };
+                    if open.refusing.swap(false, Ordering::Relaxed) {
+                        info!("accepting connections again");
+                    }
                     let conn: ConnId = last_conn.fetch_add(1, Ordering::Relaxed) + 1;
                     let span = info_span!("conn", id = conn, %peer);
                     let task = secure(
@@ -114,7 +143,10 @@ async fn accept(
                         commands.clone(),
                         shutdown.clone(),
                     );
-                    connections.spawn(task.instrument(span));
+                    connections.spawn(async move {
+                        task.instrument(span).await;
+                        drop(slot);
+                    });
                 }
                 Err(error) => {
                     warn!(%error, "cannot accept a connection");

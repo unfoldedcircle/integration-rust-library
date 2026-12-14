@@ -41,6 +41,8 @@ _Changes in the next release_
   clear one part.
 - `ucr-integration`: the WebSocket server of a driver (`Integration`, `IntegrationBuilder`, `IntegrationHandle`).
   It serves several Remotes, detects idle connections, bounds message sizes and queues, and shuts down gracefully.
+  At most 10 connections are open at once, those in their handshake included (`IntegrationBuilder::max_connections`);
+  one over the limit is closed at once, with a warning.
 - Authentication of Remotes with a token, in the `auth-token` header or with an `auth` message.
 - Driver metadata from `driver.json` or built in code (`DriverMetadata`, `Developer`, `Text`), answered to
   `get_driver_metadata` and `get_driver_version`.
@@ -205,10 +207,11 @@ _Changes in the next release_
   format than PCM ends the session as audio not in the announced format, instead of reaching the handler as PCM.
 - What a newer Remote adds does not break a message: an unknown `cat` or other field of a message, an extra field of a
   setup answer and `entity_ids: null` are accepted. A binary message the library does not know is ignored; a binary
-  frame that is not protobuf counts as malformed but is not answered with a JSON `result`.
+  frame that is not protobuf counts as malformed but is not answered with a JSON `result`. A voice frame, as a
+  well-formed message, resets the count of malformed messages in a row.
 - `IntegrationBuilder::bind` rejects settings that would fail in every connection (`Error::InvalidSetting`): a
-  heartbeat interval of zero or over a day, a timeout shorter than the interval, a largest message size or a command
-  timeout of zero. It also rejects metadata with an empty version or a language key that is not a valid language code.
+  heartbeat interval of zero or over a day, a timeout shorter than the interval, a largest message size, a largest
+  number of connections or a command timeout of zero. It also rejects metadata with an empty version or a language key that is not a valid language code.
   Valid keys are two lowercase letters with an optional region, such as `en` or `de_CH`.
 - Entities are checked against the option rules of the entity documentation when they are added: steps, decimals,
   simple command names, and numbers that are not finite. An update leaves out a number that is not finite, with a
