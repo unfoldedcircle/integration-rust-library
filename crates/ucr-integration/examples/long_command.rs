@@ -4,7 +4,7 @@
 //! the task in the middle of a send could leave the device with half a command.
 //!
 //! Run it with `cargo run --example long_command` and register it in the Remote as an external
-//! integration with the URL `ws://<address of this computer>:9090`.
+//! integration with the URL `ws://<address of this computer>:9097`.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -12,6 +12,7 @@ use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 use tracing::info;
 use ucr_integration::entity::{CommandError, EntityHandle, Remote, RemoteCommand, RemoteState};
+use ucr_integration::setup::{Field, Form};
 use ucr_integration::{DeviceState, DriverMetadata, Error, Integration};
 
 /// The pause between repetitions when the Remote does not say.
@@ -31,7 +32,18 @@ async fn main() -> Result<(), Error> {
         "long-command-example",
         "Long command example",
         env!("CARGO_PKG_VERSION"),
-    )?;
+    )?
+    // Its own port, so that several examples can run and be configured at once.
+    .with_port(9097)
+    // The first page of the setup: the Remote keeps it until the version changes, so it
+    // only says what the example does.
+    .with_setup_form(
+        Form::new("Long command example").field(Field::label(
+            "info",
+            "About this example",
+            "A remote entity whose commands take a while. The next command stops what is still being sent.",
+        )),
+    );
     let integration = Integration::builder(metadata).bind().await?;
     let handle = integration.handle();
 

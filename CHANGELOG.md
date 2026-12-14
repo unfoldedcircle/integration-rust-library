@@ -173,6 +173,12 @@ _Changes in the next release_
 
 ### Changed
 
+- A driver with a setup flow and without a first setup page reports a first page of the library, with a note that
+  says how to start the setup: the Remote starts a setup flow only for a driver with a first page. The rustdoc of
+  `DriverMetadata::with_setup_form` says to keep that page static, since the Remote reads it again only when the
+  version of the driver changes.
+- The examples listen on ports of their own, 9091 to 9100, so that several can be configured on one Remote, and
+  their first setup page says what they do.
 - `UC_SETUP_TIMEOUT` overrides the setup timeout set with `IntegrationBuilder::setup_timeout`, which is now the
   default instead of 5 minutes. Before, the value of the code won, and the variable could not change it.
 - Message tracing also hides secrets and shortens long strings next to the `cookies` of a web view: before, only

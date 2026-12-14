@@ -46,6 +46,10 @@
       "invalid_value": "De waarde van {field} is niet geldig.",
       "missing_value": "De waarde van {field} ontbreekt.",
       "unexpected": "De installatie is onverwacht mislukt."
+    },
+    "start": {
+      "text": "Kies Volgende om de installatie te starten.",
+      "title": "Installatie"
     }
   }
 }

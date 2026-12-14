@@ -1,4 +1,9 @@
 {
+  "intro": {
+    "label": "Über dieses Beispiel",
+    "text": "Das Standard-Setup mit erfundenen Lampen: zwei werden im Netzwerk gefunden, jede andere über ihre Adresse. Erneut einrichten, um die Lampen zu verwalten.",
+    "title": "Geräte-Beispiel"
+  },
   "pairing": {
     "message": "Taste an {name} drücken, um zu koppeln.",
     "title": "Koppeln"

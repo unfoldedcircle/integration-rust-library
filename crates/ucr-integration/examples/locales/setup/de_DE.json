@@ -1,4 +1,8 @@
 {
+  "address": {
+    "label": "IP-Adresse",
+    "title": "Mit dem Gerät verbinden"
+  },
   "confirm": {
     "footer": "Die Taste ist auf der Rückseite.",
     "message": "Taste am Gerät drücken, dann fortfahren.",
@@ -7,9 +11,10 @@
   "error": {
     "no_address": "Es wurde keine Adresse eingegeben."
   },
-  "first_page": {
-    "address": "IP-Adresse",
-    "title": "Mit dem Gerät verbinden"
+  "intro": {
+    "label": "Über dieses Beispiel",
+    "text": "Ein Setup mit einem erfundenen Gerät: Adresse eingeben, dann die PIN 0815, bis sie stimmt, und zuletzt bestätigen.",
+    "title": "Setup-Beispiel"
   },
   "pairing": {
     "note": "Hinweis",

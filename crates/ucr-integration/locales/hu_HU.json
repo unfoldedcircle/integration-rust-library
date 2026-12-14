@@ -46,6 +46,10 @@
       "invalid_value": "A(z) {field} értéke érvénytelen.",
       "missing_value": "A(z) {field} értéke hiányzik.",
       "unexpected": "A beállítás váratlanul meghiúsult."
+    },
+    "start": {
+      "text": "A beállítás indításához válaszd a Tovább lehetőséget.",
+      "title": "Beállítás"
     }
   }
 }

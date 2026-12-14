@@ -46,6 +46,10 @@
       "invalid_value": "El valor de {field} no es válido.",
       "missing_value": "Falta el valor de {field}.",
       "unexpected": "La configuración ha fallado de forma inesperada."
+    },
+    "start": {
+      "text": "Selecciona Siguiente para iniciar la configuración.",
+      "title": "Configuración"
     }
   }
 }

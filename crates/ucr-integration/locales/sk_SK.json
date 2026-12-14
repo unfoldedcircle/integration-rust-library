@@ -46,6 +46,10 @@
       "invalid_value": "Hodnota poľa {field} nie je platná.",
       "missing_value": "Hodnota poľa {field} chýba.",
       "unexpected": "Nastavenie neočakávane zlyhalo."
+    },
+    "start": {
+      "text": "Nastavenie spustíš výberom možnosti Ďalej.",
+      "title": "Nastavenie"
     }
   }
 }

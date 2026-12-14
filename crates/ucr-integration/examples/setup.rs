@@ -1,8 +1,9 @@
-//! A driver with a setup flow: the user enters an address on the first page, then a PIN until
-//! it is right (0815), then confirms. The device is imaginary.
+//! A driver with a setup flow: the user enters an address, then a PIN until it is right (0815),
+//! then confirms. The device is imaginary. The first page only says what the example does: the
+//! Remote keeps it until the version of the driver changes.
 //!
 //! Run it with `cargo run --example setup`, register it in the Remote as an external
-//! integration with the URL `ws://<address of this computer>:9090` and start its setup.
+//! integration with the URL `ws://<address of this computer>:9095` and start its setup.
 
 use tracing::info;
 use ucr_integration::i18n::{Args, Catalog, CatalogError};
@@ -21,12 +22,14 @@ fn texts() -> Result<Catalog, CatalogError> {
         .build()
 }
 
-/// The setup, from the values of the first page to its result.
 /// The PIN the example asks for.
 const PIN: &str = "0815";
 
+/// The setup, from the address to its result.
 async fn setup(mut ctx: SetupContext, texts: Catalog) -> Result<(), SetupError> {
-    let address = ctx.values().text("address")?.to_owned();
+    let address = Field::text("address", texts.text("address.label"));
+    let form = Form::new(texts.text("address.title")).field(address.pattern(r"^[0-9a-zA-Z.:-]*$"));
+    let address = ctx.ask(form).await?.text("address")?.to_owned();
     info!(
         reconfigure = ctx.reconfigure(),
         language = ctx.language(),
@@ -68,13 +71,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     ucr_integration::logging::init_with_level(Level::Debug);
 
     // The first page of the setup is part of the metadata: the Remote shows it before it
-    // starts the flow.
+    // starts the flow, and keeps it until the version of the driver changes. So it only says
+    // what the example does; the questions are in the flow.
     let texts = texts()?;
-    let address = Field::text("address", texts.text("first_page.address"));
-    let first_page =
-        Form::new(texts.text("first_page.title")).field(address.pattern(r"^[0-9a-zA-Z.:-]*$"));
+    let intro = Field::label("info", texts.text("intro.label"), texts.text("intro.text"));
+    let first_page = Form::new(texts.text("intro.title")).field(intro);
     let metadata =
         DriverMetadata::new("setup-example", "Setup example", env!("CARGO_PKG_VERSION"))?
+            // Its own port, so that several examples can run and be configured at once.
+            .with_port(9095)
             .with_setup_form(first_page);
 
     let integration = Integration::builder(metadata)

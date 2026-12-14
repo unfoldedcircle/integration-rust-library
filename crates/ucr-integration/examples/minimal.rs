@@ -2,10 +2,11 @@
 //! see its device state.
 //!
 //! Run it with `cargo run --example minimal` and register it in the Remote as an external
-//! integration with the URL `ws://<address of this computer>:9090`.
+//! integration with the URL `ws://<address of this computer>:9091`.
 
 use tracing::info;
 use ucr_integration::logging::Level;
+use ucr_integration::setup::{Field, Form};
 use ucr_integration::{DeviceState, DriverMetadata, Error, Integration, MessageTracing};
 
 #[tokio::main]
@@ -15,7 +16,18 @@ async fn main() -> Result<(), Error> {
 
     let metadata = DriverMetadata::new("minimal", "Minimal example", env!("CARGO_PKG_VERSION"))?
         .with_icon("uc:integration")
-        .with_description("A driver without entities.");
+        .with_description("A driver without entities.")
+    // Its own port, so that several examples can run and be configured at once.
+    .with_port(9091)
+    // The first page of the setup: the Remote keeps it until the version changes, so it
+    // only says what the example does.
+    .with_setup_form(
+        Form::new("Minimal example").field(Field::label(
+            "info",
+            "About this example",
+            "A driver without entities. A Remote can connect to it, read its metadata and see its device state.",
+        )),
+    );
     let integration = Integration::builder(metadata)
         .message_tracing(MessageTracing::All)
         .bind()

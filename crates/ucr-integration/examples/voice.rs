@@ -1,11 +1,12 @@
 //! A driver with a voice assistant that understands nothing, but tells how much it heard.
 //!
 //! Run it with `cargo run --example voice`, register it in the Remote as an external
-//! integration with the URL `ws://<address of this computer>:9090`, add the entity to a page
+//! integration with the URL `ws://<address of this computer>:9099`, add the entity to a page
 //! and hold the voice button of the Remote.
 
 use tracing::info;
 use ucr_integration::entity::{VoiceAssistant, VoiceAssistantFeature, VoiceAssistantState};
+use ucr_integration::setup::{Field, Form};
 use ucr_integration::voice::{VoiceError, VoiceSession};
 use ucr_integration::{DeviceState, DriverMetadata, Error, Integration};
 
@@ -40,7 +41,16 @@ async fn main() -> Result<(), Error> {
     ucr_integration::logging::init();
 
     let metadata =
-        DriverMetadata::new("voice-example", "Voice example", env!("CARGO_PKG_VERSION"))?;
+        DriverMetadata::new("voice-example", "Voice example", env!("CARGO_PKG_VERSION"))?
+            // Its own port, so that several examples can run and be configured at once.
+            .with_port(9099)
+            // The first page of the setup: the Remote keeps it until the version changes, so it
+            // only says what the example does.
+            .with_setup_form(Form::new("Voice example").field(Field::label(
+                "info",
+                "About this example",
+                "A voice assistant that understands nothing, but tells how much it heard.",
+            )));
     let integration = Integration::builder(metadata).bind().await?;
     let handle = integration.handle();
     info!("listening on {}", integration.local_addr());

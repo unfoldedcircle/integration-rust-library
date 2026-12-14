@@ -46,6 +46,10 @@
       "invalid_value": "Der Wert von {field} ist ungültig.",
       "missing_value": "Der Wert von {field} fehlt.",
       "unexpected": "Die Einrichtung ist unerwartet fehlgeschlagen."
+    },
+    "start": {
+      "text": "Wähle Weiter, um die Einrichtung zu starten.",
+      "title": "Einrichtung"
     }
   }
 }

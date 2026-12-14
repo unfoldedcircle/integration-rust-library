@@ -425,3 +425,27 @@ async fn a_flow_adds_the_entities_it_set_up() {
     let entities = &response["msg_data"]["available_entities"];
     assert_eq!(entities[0]["entity_id"], "lamp", "{entities}");
 }
+
+#[tokio::test]
+async fn a_flow_without_a_first_page_gets_the_page_of_the_library() {
+    let driver =
+        Driver::start_with(|b| b.setup(|_ctx: SetupContext| async { Ok::<(), SetupError>(()) }))
+            .await;
+    let mut remote = RemoteSimulator::builder(driver.addr)
+        .connect()
+        .await
+        .unwrap();
+
+    let response = remote.request("get_driver_metadata", None).await.unwrap();
+    let page = &response["msg_data"]["setup_data_schema"];
+    // The Remote starts a setup flow only for a driver with a first page.
+    assert_eq!(page["title"]["en"], "Setup");
+    assert_eq!(page["title"]["de_DE"], "Einrichtung");
+    let note = &page["settings"][0];
+    assert_eq!(note["id"], "info");
+    assert_eq!(
+        note["field"]["label"]["value"]["en"],
+        "Select Next to start the setup."
+    );
+    assert_eq!(page["settings"].as_array().unwrap().len(), 1);
+}

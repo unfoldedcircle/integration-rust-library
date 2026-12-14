@@ -3,7 +3,7 @@
 //! connected.
 //!
 //! Run it with `cargo run --example supervisor` and register it in the Remote as an external
-//! integration with the URL `ws://<address of this computer>:9090`.
+//! integration with the URL `ws://<address of this computer>:9096`.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use tracing::info;
 use ucr_integration::entity::{EntityHandle, NoCommands, Sensor, SensorDeviceClass, SensorUpdate};
+use ucr_integration::setup::{Field, Form};
 use ucr_integration::supervisor::{ConnectError, Link, Supervisor};
 use ucr_integration::{DriverMetadata, Error, Integration};
 
@@ -56,7 +57,18 @@ async fn main() -> Result<(), Error> {
         "supervisor-example",
         "Supervisor example",
         env!("CARGO_PKG_VERSION"),
-    )?;
+    )?
+    // Its own port, so that several examples can run and be configured at once.
+    .with_port(9096)
+    // The first page of the setup: the Remote keeps it until the version changes, so it
+    // only says what the example does.
+    .with_setup_form(
+        Form::new("Supervisor example").field(Field::label(
+            "info",
+            "About this example",
+            "A simulated device that a supervisor keeps connected. It cannot be reached at first, and reports a new temperature every few seconds once it is connected.",
+        )),
+    );
     let integration = Integration::builder(metadata).bind().await?;
     let handle = integration.handle();
     info!("listening on {}", integration.local_addr());

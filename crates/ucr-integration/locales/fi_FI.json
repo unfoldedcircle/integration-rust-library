@@ -46,6 +46,10 @@
       "invalid_value": "Kentän {field} arvo ei kelpaa.",
       "missing_value": "Kentän {field} arvo puuttuu.",
       "unexpected": "Asennus epäonnistui odottamatta."
+    },
+    "start": {
+      "text": "Aloita asennus valitsemalla Seuraava.",
+      "title": "Asennus"
     }
   }
 }
