@@ -46,7 +46,7 @@ needs phase 4.
 - [x] 5.2 `docs/porting.md:105-107`
 - [x] 5.3 `CHANGELOG.md` under `### Changed` (**BREAKING**) and `### Added`
 - [x] 5.4 Gates: fmt; clippy and tests with default, `--no-default-features` and `--all-features`; `cargo +1.92.0 check --lib`; docs; `openspec validate --changes --strict`
-- [ ] 5.5 Manual run of `examples/devices.rs` against a Remote and its web configurator
+- [x] 5.5 Manual run of `examples/devices.rs` against a Remote and its web configurator
 - [x] 5.6 Examples `setup_tv`, `setup_media`, `setup_hub` and `setup_receiver` (ports 9101–9104), each with its catalogs in `examples/locales/<example>`, together showing every option of `DeviceSetupFlow`, every method of `DeviceSetup`, the methods of `SetupUi` but `discovery`, and `MenuAction`; `examples/setup.rs` shows `SetupContext::wait_for`
 - [x] 5.7 The guide `docs/guide/setup-flow.md`: how a setup runs, the standard flow and an own flow, a walk through the examples, a table of feature and example, and the reference; linked from `README.md` and `docs/porting.md`
 
