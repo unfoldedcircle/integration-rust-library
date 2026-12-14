@@ -18,6 +18,7 @@
         "title": "Gerät auswählen"
       },
       "error": {
+        "empty_id": "Ein Gerät in der Sicherung hat keine ID.",
         "id_twice": "Ein Gerät ist mehrfach in der Sicherung.",
         "none_found": "Es wurde kein Gerät gefunden.",
         "not_a_backup": "Das ist keine Sicherung der Geräte dieses Treibers (Zeile {line}, Spalte {column}).",

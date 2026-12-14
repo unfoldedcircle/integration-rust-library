@@ -27,7 +27,8 @@ pub enum Error {
     /// text names the problem.
     #[error("invalid setting: {0}")]
     InvalidSetting(String),
-    /// The driver metadata is incomplete or not valid JSON. The text names the problem.
+    /// The driver metadata is incomplete, not valid JSON, or breaks a rule of the Integration
+    /// API. The text names the problem.
     #[error("invalid driver metadata: {0}")]
     InvalidMetadata(String),
     /// An entity with this id exists already.

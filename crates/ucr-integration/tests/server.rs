@@ -48,6 +48,23 @@ async fn a_remote_that_stops_responding_is_disconnected() {
 }
 
 #[tokio::test]
+async fn an_idle_connection_is_closed_when_the_timeout_is_over() {
+    // The timeout ends between two pings: the close comes when it ends, not at the next ping.
+    let (ping, idle) = (Duration::from_millis(300), Duration::from_millis(400));
+    let driver = Driver::start_with(|builder| builder.heartbeat(ping, idle)).await;
+    let mut remote = RemoteSimulator::builder(driver.addr)
+        .timeout(Duration::from_millis(100))
+        .connect()
+        .await
+        .unwrap();
+
+    // Not read, so the ping is not answered. The close is due at 400 ms; the ping after it
+    // would be at 600 ms.
+    tokio::time::sleep(Duration::from_millis(450)).await;
+    assert_eq!(remote.expect_close().await, Ok(Some(1001)));
+}
+
+#[tokio::test]
 async fn a_quiet_remote_that_answers_pings_stays_connected() {
     let driver = Driver::start_with(|builder| builder.heartbeat(PING, IDLE)).await;
     let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();

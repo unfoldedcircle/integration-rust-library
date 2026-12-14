@@ -277,15 +277,27 @@ impl From<NumberField> for Field {
             // Saturates at the limits of `i32`.
             Some(wire::IntOrFloat::Int(rounded as i32))
         };
+        let min = field.min.and_then(|min| number("min", min));
+        let max = field.max.and_then(|max| number("max", max));
+        // A value that cannot be sent is 0, or the nearest limit if 0 is out of the range.
+        let as_f64 = |n: &wire::IntOrFloat| match *n {
+            wire::IntOrFloat::Int(n) => f64::from(n),
+            wire::IntOrFloat::Float(n) => f64::from(n),
+        };
         let zero = if whole {
             wire::IntOrFloat::Int(0)
         } else {
             wire::IntOrFloat::Float(0.0)
         };
+        let fallback = match (&min, &max) {
+            (Some(min), _) if as_f64(min) > 0.0 => min.clone(),
+            (_, Some(max)) if as_f64(max) < 0.0 => max.clone(),
+            _ => zero,
+        };
         let wire = wire::Number {
-            value: number("value", field.value).unwrap_or(zero),
-            min: field.min.and_then(|min| number("min", min)),
-            max: field.max.and_then(|max| number("max", max)),
+            value: number("value", field.value).unwrap_or(fallback),
+            min,
+            max,
             steps: field.steps.and_then(|steps| number("steps", steps)),
             decimals: field.decimals,
             unit: field.unit.map(|unit| unit.to_map()),
@@ -464,6 +476,20 @@ mod tests {
         assert_eq!(
             field(float)["field"],
             json!({ "number": { "value": 0.0, "decimals": 2 } })
+        );
+        // With 0 out of the range, the value that cannot be sent is the nearest limit.
+        let above = Field::number("n", "N", f64::NAN).min(5.0).max(10.0);
+        assert_eq!(
+            field(above)["field"],
+            json!({ "number": { "value": 5, "min": 5, "max": 10 } })
+        );
+        let below = Field::number("n", "N", f64::INFINITY)
+            .min(-10.0)
+            .max(-2.5)
+            .decimals(1);
+        assert_eq!(
+            field(below)["field"],
+            json!({ "number": { "value": -2.5, "min": -10.0, "max": -2.5, "decimals": 1 } })
         );
     }
 

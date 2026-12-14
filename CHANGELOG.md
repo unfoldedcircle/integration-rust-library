@@ -25,7 +25,8 @@ _Changes in the next release_
   back, also after a restart: `LogHandle::override_level`, `override_field` and `logging::parse_override`.
   `DeviceSetupFlow::with_log_level` offers it as an expert setting: a checkbox `expert` in the menu of a later setup.
 - The menu of `DeviceSetupFlow` offers `backup_restore`: the configured devices as JSON text to copy, and a backup
-  pasted back replaces them. A text that is not a backup is refused and changes nothing. `DeviceStore::replace` sets
+  pasted back replaces them. A text that is not a backup, or one with a device without an id, is refused and changes
+  nothing. `DeviceStore::replace` sets
   all devices at once.
 - A guide for porting a driver from the Python or Node.js library (`docs/porting.md`), and the example `long_command`
   for a command that takes longer than its deadline. The handler traits say how a panic is handled, `DeviceHandle`
@@ -212,14 +213,19 @@ _Changes in the next release_
 - `IntegrationBuilder::bind` rejects settings that would fail in every connection (`Error::InvalidSetting`): a
   heartbeat interval of zero or over a day, a timeout shorter than the interval, a largest message size, a largest
   number of connections or a command timeout of zero. It also rejects metadata with an empty version or a language key that is not a valid language code.
-  Valid keys are two lowercase letters with an optional region, such as `en` or `de_CH`.
+  Valid keys are two lowercase letters with an optional region, such as `en` or `de_CH`. Metadata over the lengths of
+  the Integration API (`version`, `min_core_api`, `icon`, `home_page`, the developer's `name`, `url` and `email`) and a
+  `release_date` that is not `YYYY-MM-DD` are rejected as well.
 - Entities are checked against the option rules of the entity documentation when they are added: steps, decimals,
   simple command names, and numbers that are not finite. An update leaves out a number that is not finite, with a
-  warning, instead of sending `null`.
+  warning, instead of sending `null`. IR emitter ports have ids of 1 to 32 and names of 1 to 50 characters; a voice
+  assistant has 1 or 2 channels, a sample rate of the Integration API and profile names of 1 to 50 characters. A
+  simple command name has up to 60 characters; one over the 20 the Integration API states is taken with a warning.
 - A setup page is sent even with a number or an image it cannot carry: the value is left out or limited, with a
-  warning. A mDNS TXT value over 255 bytes is cut instead of stopping the advertisement.
+  warning; a number value that cannot be sent is 0, or the nearest limit when 0 is out of the range. A mDNS TXT value over 255 bytes is cut instead of stopping the advertisement.
 - `driver_version.name` is the name of the driver (in English, or else another language), not its id.
-- A connection whose task panics is forgotten by the engine.
+- A connection whose task panics is forgotten by the engine. An idle connection is closed when the timeout is over,
+  not at the next ping.
 - The minimum supported Rust version is 1.92 (was 1.88), which the message formatter of the new translation
   catalogs needs.
 - A setup flow starts only after the flow of the setup before it has returned. A setup started over while an aborted

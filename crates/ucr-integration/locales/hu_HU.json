@@ -18,6 +18,7 @@
         "title": "Válaszd ki az eszközödet"
       },
       "error": {
+        "empty_id": "A mentésben egy eszköznek nincs azonosítója.",
         "id_twice": "Egy eszköz többször szerepel a mentésben.",
         "none_found": "Nem található eszköz.",
         "not_a_backup": "Ez nem ennek az illesztőprogramnak az eszközmentése (sor: {line}, oszlop: {column}).",

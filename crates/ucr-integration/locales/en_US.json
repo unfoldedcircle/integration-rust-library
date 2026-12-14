@@ -18,6 +18,7 @@
         "title": "Select your device"
       },
       "error": {
+        "empty_id": "A device in the backup has no id.",
         "id_twice": "A device is in the backup more than once.",
         "none_found": "No device was found.",
         "not_a_backup": "This is not a backup of the devices of this driver (line {line}, column {column}).",

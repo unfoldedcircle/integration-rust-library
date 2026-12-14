@@ -18,6 +18,7 @@
         "title": "Vælg din enhed"
       },
       "error": {
+        "empty_id": "En enhed i sikkerhedskopien har intet id.",
         "id_twice": "En enhed findes mere end én gang i sikkerhedskopien.",
         "none_found": "Der blev ikke fundet nogen enhed.",
         "not_a_backup": "Dette er ikke en sikkerhedskopi af denne drivers enheder (linje {line}, kolonne {column}).",

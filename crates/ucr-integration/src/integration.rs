@@ -462,7 +462,9 @@ impl IntegrationBuilder {
     ///
     /// [`Error::Bind`] if an address cannot be listened on, [`Error::InvalidEnvironment`] if
     /// one of the variables has a value that cannot be used, [`Error::InvalidSetting`] if a
-    /// setting cannot be used, such as a heartbeat interval of zero.
+    /// setting cannot be used, such as a heartbeat interval of zero, [`Error::InvalidMetadata`]
+    /// if the metadata breaks a rule of the Integration API, such as an empty or too long
+    /// version, a text longer than allowed, or a release date that is not `YYYY-MM-DD`.
     pub async fn bind(self) -> Result<Integration, Error> {
         let environment = Environment::of_process()?;
         self.bind_in(environment).await

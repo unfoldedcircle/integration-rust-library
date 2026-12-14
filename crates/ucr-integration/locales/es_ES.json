@@ -18,6 +18,7 @@
         "title": "Selecciona tu dispositivo"
       },
       "error": {
+        "empty_id": "Un dispositivo de la copia de seguridad no tiene ID.",
         "id_twice": "Un dispositivo aparece más de una vez en la copia de seguridad.",
         "none_found": "No se ha encontrado ningún dispositivo.",
         "not_a_backup": "Esto no es una copia de seguridad de los dispositivos de este controlador (línea {line}, columna {column}).",

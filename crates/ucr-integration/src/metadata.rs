@@ -112,6 +112,37 @@ impl DriverMetadata {
         if self.version.is_empty() {
             return Err(Error::InvalidMetadata("`version` is empty".into()));
         }
+        // The lengths the Integration API states, in characters.
+        let developer = self.developer.as_ref();
+        let lengths = [
+            ("version", Some(&self.version), 20),
+            ("min_core_api", self.min_core_api.as_ref(), 20),
+            ("icon", self.icon.as_ref(), 255),
+            ("home_page", self.home_page.as_ref(), 255),
+            (
+                "developer.name",
+                developer.and_then(|d| d.name.as_ref()),
+                50,
+            ),
+            ("developer.url", developer.and_then(|d| d.url.as_ref()), 255),
+            (
+                "developer.email",
+                developer.and_then(|d| d.email.as_ref()),
+                100,
+            ),
+        ];
+        for (field, text, max) in lengths {
+            if text.is_some_and(|text| text.chars().count() > max) {
+                let problem = format!("`{field}` is longer than {max} characters");
+                return Err(Error::InvalidMetadata(problem));
+            }
+        }
+        if let Some(date) = &self.release_date
+            && !is_date(date)
+        {
+            let problem = format!("`release_date` is `{date}`, not a date such as `2026-12-31`");
+            return Err(Error::InvalidMetadata(problem));
+        }
         let texts = [
             ("name", Some(&self.name)),
             ("description", self.description.as_ref()),
@@ -205,7 +236,8 @@ impl DriverMetadata {
         self
     }
 
-    /// Sets the release date of this version, as `YYYY-MM-DD`.
+    /// Sets the release date of this version, as `YYYY-MM-DD`. Another text fails when the driver
+    /// is bound.
     #[must_use]
     pub fn with_release_date(mut self, date: impl Into<String>) -> Self {
         self.release_date = Some(date.into());
@@ -266,6 +298,33 @@ impl Developer {
         self.email = Some(email.into());
         self
     }
+}
+
+/// Whether a text is a date of the calendar as `YYYY-MM-DD`, the `date` format of the
+/// Integration API.
+fn is_date(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let digits = |range: std::ops::Range<usize>| {
+        bytes[range.clone()]
+            .iter()
+            .all(u8::is_ascii_digit)
+            .then(|| text[range].parse::<u32>().ok())?
+    };
+    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+        return false;
+    }
+    let (Some(year), Some(month), Some(day)) = (digits(0..4), digits(5..7), digits(8..10)) else {
+        return false;
+    };
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    (1..=days).contains(&day)
 }
 
 #[cfg(test)]
@@ -340,6 +399,39 @@ mod tests {
         .unwrap()
         .with_version("1.2.3");
         assert_eq!(metadata.version(), "1.2.3");
+    }
+
+    #[test]
+    fn lengths_and_the_release_date_are_checked() {
+        let metadata = || DriverMetadata::from_json(DRIVER_JSON).unwrap();
+        assert!(metadata().check().is_ok());
+        let problem = |metadata: DriverMetadata| match metadata.check() {
+            Err(Error::InvalidMetadata(text)) => text,
+            other => panic!("expected InvalidMetadata, got {other:?}"),
+        };
+        assert!(problem(metadata().with_version("1".repeat(21))).contains("`version`"));
+        assert!(problem(metadata().with_min_core_api("1".repeat(21))).contains("min_core_api"));
+        assert!(problem(metadata().with_home_page("h".repeat(256))).contains("home_page"));
+        assert!(problem(metadata().with_icon("i".repeat(256))).contains("icon"));
+        let developer = Developer::named("n".repeat(51));
+        assert!(problem(metadata().with_developer(developer)).contains("developer.name"));
+        assert!(metadata().with_version("1".repeat(20)).check().is_ok());
+
+        for date in ["2028-02-29", "2026-12-31", "2000-02-29"] {
+            assert!(metadata().with_release_date(date).check().is_ok(), "{date}");
+        }
+        for date in [
+            "2026-2-1",
+            "2026-13-01",
+            "2026-02-29",
+            "1900-02-29",
+            "26-12-11",
+            "2026/12/11",
+            "２０２６-12-11",
+        ] {
+            let text = problem(metadata().with_release_date(date));
+            assert!(text.contains("release_date"), "{date}: {text}");
+        }
     }
 
     #[test]

@@ -18,6 +18,7 @@
         "title": "Vyberte svoje zariadenie"
       },
       "error": {
+        "empty_id": "Zariadenie v zálohe nemá ID.",
         "id_twice": "Zariadenie je v zálohe viac ako raz.",
         "none_found": "Nenašlo sa žiadne zariadenie.",
         "not_a_backup": "Toto nie je záloha zariadení tohto ovládača (riadok {line}, stĺpec {column}).",

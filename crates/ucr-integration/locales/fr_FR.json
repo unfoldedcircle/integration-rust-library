@@ -18,6 +18,7 @@
         "title": "Sélectionnez votre appareil"
       },
       "error": {
+        "empty_id": "Un appareil de la sauvegarde n'a pas d'identifiant.",
         "id_twice": "Un appareil figure plus d'une fois dans la sauvegarde.",
         "none_found": "Aucun appareil n'a été trouvé.",
         "not_a_backup": "Ce n'est pas une sauvegarde des appareils de ce pilote (ligne {line}, colonne {column}).",

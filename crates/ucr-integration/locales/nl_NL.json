@@ -18,6 +18,7 @@
         "title": "Selecteer je apparaat"
       },
       "error": {
+        "empty_id": "Een apparaat in de back-up heeft geen ID.",
         "id_twice": "Een apparaat staat meer dan één keer in de back-up.",
         "none_found": "Er is geen apparaat gevonden.",
         "not_a_backup": "Dit is geen back-up van de apparaten van deze driver (regel {line}, kolom {column}).",

@@ -6,7 +6,7 @@ use serde_json::{Map, Value, json};
 use uc_api::intg::{IntgIrEmitterCommand, IntgIrEmitterFeature, IntgIrEmitterOptionField};
 
 use super::params::Params;
-use super::{CommandError, Entity, EntityKind, STATE, UNAVAILABLE, UNKNOWN, sealed};
+use super::{CommandError, Entity, EntityKind, STATE, UNAVAILABLE, UNKNOWN, rules, sealed};
 use crate::Text;
 
 /// The format of an IR code if a command names none.
@@ -41,8 +41,8 @@ impl IrEmitter {
 }
 
 impl Entity<IrEmitter> {
-    /// Sets the outputs of the emitter, each with an id and a name for the user. An emitter
-    /// with one output needs none.
+    /// Sets the outputs of the emitter, each with an id of 1 to 32 characters and a name for the
+    /// user of 1 to 50 characters. An emitter with one output needs none.
     #[must_use]
     pub fn with_ports<I: Into<String>, N: Into<String>>(
         mut self,
@@ -141,6 +141,12 @@ impl EntityKind for IrEmitter {
     type Command = IrEmitterCommand;
     type Update = IrEmitterUpdate;
 
+    fn validate(_features: &[String], options: &Map<String, Value>) -> Result<(), String> {
+        let ports = IntgIrEmitterOptionField::Ports.as_ref();
+        rules::lengths_in_list(options, ports, "id", 1..=32)?;
+        rules::lengths_in_list(options, ports, "name", 1..=50)
+    }
+
     fn parse_command(
         cmd_id: &str,
         params: Map<String, Value>,
@@ -182,6 +188,25 @@ impl EntityKind for IrEmitter {
 mod tests {
     use super::*;
     use crate::entity::params::tests::map;
+
+    #[test]
+    fn port_ids_and_names_are_checked() {
+        let checked = |ports: Vec<(String, String)>| {
+            let entity = IrEmitter::entity("ir-1", "Emitter").with_ports(ports);
+            IrEmitter::validate(&entity.def.features, &entity.def.options)
+        };
+        let port = |id: &str, name: &str| vec![(id.to_owned(), name.to_owned())];
+        assert_eq!(checked(port(&"i".repeat(32), &"n".repeat(50))), Ok(()));
+        for (id, name, problem) in [
+            ("", "Front", "the id `` must have 1 to 32 characters"),
+            (&*"i".repeat(33), "Front", "the id"),
+            ("1", "", "the name `` must have 1 to 50 characters"),
+            ("1", &*"n".repeat(51), "the name"),
+        ] {
+            let error = checked(port(id, name)).unwrap_err();
+            assert!(error.contains(problem), "{error}");
+        }
+    }
 
     #[test]
     fn definition() {

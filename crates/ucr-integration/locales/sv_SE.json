@@ -18,6 +18,7 @@
         "title": "Välj din enhet"
       },
       "error": {
+        "empty_id": "En enhet i säkerhetskopian saknar id.",
         "id_twice": "En enhet finns mer än en gång i säkerhetskopian.",
         "none_found": "Ingen enhet hittades.",
         "not_a_backup": "Det här är inte en säkerhetskopia av den här drivrutinens enheter (rad {line}, kolumn {column}).",

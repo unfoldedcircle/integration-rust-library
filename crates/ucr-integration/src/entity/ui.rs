@@ -41,6 +41,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::remote::{MAX_MILLIS, MAX_REPEAT};
+use super::rules;
 
 /// A command of the remote entity, sent by a physical button or an item of a page.
 ///
@@ -549,8 +550,6 @@ pub enum BackgroundAlign {
 
 /// The widest and the highest grid a page can have.
 const MAX_GRID: (u32, u32) = (8, 12);
-/// The longest name of a command, in characters.
-const MAX_COMMAND_NAME: usize = 20;
 /// The longest image identifier of a background.
 const MAX_IMAGE: usize = 255;
 /// The strongest darkening of a background, in percent.
@@ -572,6 +571,7 @@ pub(crate) fn check(features: &[String], options: &Map<String, Value>) -> Result
     for name in &simple {
         check_name(name).map_err(|problem| format!("simple command `{name}` {problem}"))?;
     }
+    rules::warn_long_names("simple commands", simple.iter().map(String::as_str));
     let has = |feature: &str| features.iter().any(|f| f == feature);
     let commands = Commands {
         simple: &simple,
@@ -627,8 +627,8 @@ fn read<T: serde::de::DeserializeOwned>(
 fn check_name(name: &str) -> Result<(), &'static str> {
     if name.is_empty() {
         Err("is empty")
-    } else if name.chars().count() > MAX_COMMAND_NAME {
-        Err("is longer than 20 characters")
+    } else if name.chars().count() > rules::MAX_COMMAND_NAME {
+        Err("is longer than 60 characters")
     } else if name.chars().any(char::is_whitespace) {
         Err("contains whitespace")
     } else if ENTITY_COMMANDS.contains(&name) {
@@ -958,15 +958,22 @@ mod tests {
                 "simple command `on` is the name of a command of the entity itself",
             ),
             (
-                "A_NAME_OF_21_CHARS_XX",
-                "simple command `A_NAME_OF_21_CHARS_XX` is longer than 20 characters",
+                &"A".repeat(61),
+                &format!(
+                    "simple command `{}` is longer than 60 characters",
+                    "A".repeat(61)
+                ),
             ),
         ] {
             let entity = Remote::entity("remote-1", "Remote").with_simple_commands([name]);
             assert_eq!(checked(&entity), Err(problem.to_owned()));
         }
-        let entity =
-            Remote::entity("remote-1", "Remote").with_simple_commands(["MODE_16/9", "ÄÖÜ"]);
+        // Over 20 characters, the length the API states, with a warning.
+        let entity = Remote::entity("remote-1", "Remote").with_simple_commands([
+            "MODE_16/9",
+            "ÄÖÜ",
+            "EFFECT_SPEAKER_SELECTION_SURROUND_BACK_FRONT_HEIGHT",
+        ]);
         assert_eq!(checked(&entity), Ok(()));
     }
 
