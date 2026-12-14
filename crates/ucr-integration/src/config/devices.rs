@@ -98,7 +98,14 @@ pub enum DeviceChange<D> {
 ///             let device = handle.add_device(tv.id()).await?;
 ///             // Add its entities and connect to it.
 ///         }
-///         DeviceChange::Updated { old, new } => { /* Connect again if `old` and `new` differ in what the connection uses. */ }
+///         DeviceChange::Updated { old, new } => {
+///             // Compare: a setup, a restored backup and the driver's own `update` all
+///             // come here. The device and its entities stay; adding them again fails.
+///             // - Entities: add new ones, `redefine` changed ones, such as a new name,
+///             //   and `remove` the ones that are gone.
+///             // - Connect again only if what the connection uses changed, such as the
+///             //   address or the credentials.
+///         }
 ///         DeviceChange::Removed(tv) => { /* Remove the device. */ }
 ///         _ => {}
 ///     }
