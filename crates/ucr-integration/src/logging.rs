@@ -14,6 +14,9 @@
 //! ```
 //!
 //! Records of libraries that use the `log` facade appear in the same output.
+//!
+//! `RUST_LOG` works as usual, for example `RUST_LOG=debug,mdns_sd=info`: its default level is
+//! the default level of the driver, and its levels per target apply in addition.
 
 use std::fmt;
 use std::io::IsTerminal;
@@ -23,6 +26,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use tracing::level_filters::LevelFilter;
 use tracing::{Event, Subscriber};
+use tracing_subscriber::filter::Targets;
 use tracing_subscriber::fmt::format::{Format, Writer};
 use tracing_subscriber::fmt::{FmtContext, FormatEvent, FormatFields, MakeWriter};
 use tracing_subscriber::layer::SubscriberExt;
@@ -36,6 +40,8 @@ use crate::setup::{DropdownField, Field};
 
 /// The environment variable with the log level.
 const LEVEL_VARIABLE: &str = "UC_LOG_LEVEL";
+/// The usual environment variable with the log level and the levels per target.
+const FILTER_VARIABLE: &str = "RUST_LOG";
 /// The file in the configuration directory with the level the user chose.
 const LEVEL_FILE: &str = "log_level.json";
 /// Set by systemd for a service whose output goes to the journal.
@@ -66,6 +72,11 @@ impl Level {
             Self::Warn => LevelFilter::WARN,
             Self::Error => LevelFilter::ERROR,
         }
+    }
+
+    /// The level of a filter; `None` for `off`.
+    fn of(filter: LevelFilter) -> Option<Self> {
+        LEVELS.into_iter().find(|level| level.filter() == filter)
     }
 
     /// The name of the level, as in the environment variable `UC_LOG_LEVEL`.
@@ -116,8 +127,10 @@ impl FromStr for Level {
 /// [`override_level`](Self::override_level)).
 #[derive(Debug, Clone)]
 pub struct LogHandle {
-    filter: reload::Handle<LevelFilter, Registry>,
-    /// The level from the code, `UC_LOG_LEVEL` or info.
+    filter: reload::Handle<Targets, Registry>,
+    /// The levels per target of `RUST_LOG`, which stay when the level changes.
+    targets: Targets,
+    /// The level from `RUST_LOG`, the code, `UC_LOG_LEVEL` or info.
     default: Level,
     /// The level the user chose instead, as in the file.
     overridden: Arc<Mutex<Option<Level>>>,
@@ -137,32 +150,37 @@ const LEVELS: [Level; 5] = [
 ];
 
 impl LogHandle {
-    fn new(filter: reload::Handle<LevelFilter, Registry>, default: Level) -> Self {
+    fn new(filter: reload::Handle<Targets, Registry>, targets: Targets, default: Level) -> Self {
         Self {
             filter,
+            targets,
             default,
             overridden: Arc::default(),
             file: config_dir().join(LEVEL_FILE),
         }
     }
 
-    /// Sets the log level from now on, until the driver ends.
+    /// Sets the log level from now on, until the driver ends. The levels per target of
+    /// `RUST_LOG` stay.
     pub fn set_level(&self, level: Level) {
         // An error means the subscriber is gone, and with it the output.
-        let _ = self.filter.reload(level.filter());
+        let _ = self
+            .filter
+            .reload(self.targets.clone().with_default(level.filter()));
     }
 
-    /// The current log level.
+    /// The current log level, apart from the levels per target of `RUST_LOG`.
     pub fn level(&self) -> Level {
-        let filter = self.filter.clone_current().unwrap_or(LevelFilter::OFF);
-        [Level::Trace, Level::Debug, Level::Info, Level::Warn]
-            .into_iter()
-            .find(|level| level.filter() == filter)
+        let filter = self.filter.with_current(Targets::default_level);
+        filter
+            .ok()
+            .flatten()
+            .and_then(Level::of)
             .unwrap_or(Level::Error)
     }
 
-    /// The level the driver has without an override: the one given in code, or else the one
-    /// in `UC_LOG_LEVEL`, or else info.
+    /// The level the driver has without an override: the one in `RUST_LOG`, or else the one
+    /// given in code, or else the one in `UC_LOG_LEVEL`, or else info.
     pub fn default_level(&self) -> Level {
         self.default
     }
@@ -252,6 +270,12 @@ pub fn parse_override(value: &str) -> Result<Option<Level>, UnknownLevel> {
 /// `UC_LOG_LEVEL` (`trace`, `debug`, `info`, `warn` or `error`), or else info, as the
 /// default. A level the user chose with [`LogHandle::override_level`] overrides it.
 ///
+/// `RUST_LOG` takes precedence: its level, such as `debug` in `RUST_LOG=debug,mdns_sd=info`, is
+/// the default, and its levels per target, such as `mdns_sd=info`, apply in addition, also when
+/// the level changes. It is read in the form of [`Targets`]: a level, and `target=level`
+/// entries, separated by commas; the span and field filters of `EnvFilter` are not supported.
+/// A value that cannot be read, such as an unknown level, is ignored with a warning.
+///
 /// The output goes to standard output. If systemd sends it to the journal, as on the Remote,
 /// every line starts with the priority of its level (`<3>` for an error, for example) and has
 /// no timestamp, since the journal records both. Otherwise a line has the time and the level,
@@ -292,13 +316,23 @@ fn stored_level(file: &std::path::Path) -> Result<Option<Level>, String> {
 }
 
 /// Sets up the log output of the process as [`init`] does, with the given level as the
-/// default. A level the user chose with [`LogHandle::override_level`] overrides it.
+/// default unless `RUST_LOG` has a level. A level the user chose with
+/// [`LogHandle::override_level`] overrides it.
 ///
 /// # Panics
 ///
 /// If the process has a log output already.
 pub fn init_with_level(level: Level) -> LogHandle {
-    let log = output(level);
+    let rust_log = std::env::var(FILTER_VARIABLE).ok();
+    let (targets, unread) = match rust_log.as_deref().map(str::parse::<Targets>) {
+        Some(Ok(targets)) => (targets, None),
+        Some(Err(error)) => (Targets::new(), Some(error)),
+        None => (Targets::new(), None),
+    };
+    let log = output(level, targets);
+    if let Some(error) = unread {
+        tracing::warn!(%error, "RUST_LOG is ignored");
+    }
     match stored_level(&log.file) {
         Ok(stored) => {
             if let Some(stored) = stored {
@@ -313,19 +347,28 @@ pub fn init_with_level(level: Level) -> LogHandle {
     log
 }
 
-/// Installs the log output with the level: to the journal, or lines.
-fn output(level: Level) -> LogHandle {
+/// The filter of the output, and the default level: that of `targets` if it has one, else
+/// `level`.
+fn filter(level: Level, targets: Targets) -> (Targets, Targets, Level) {
+    let default = targets.default_level().and_then(Level::of).unwrap_or(level);
+    let filter = targets.clone().with_default(default.filter());
+    (filter, targets, default)
+}
+
+/// Installs the log output with the level and the levels per target: to the journal, or lines.
+fn output(level: Level, targets: Targets) -> LogHandle {
     let journal_stream = std::env::var(JOURNAL_VARIABLE).ok();
     let journal_stream = journal_stream.filter(|stream| !stream.is_empty());
     #[cfg(feature = "journald")]
     if let Some(journal) = journal_stream.as_deref().and_then(journald::layer) {
-        let (filter, handle) = reload::Layer::new(level.filter());
+        let (filter, targets, default) = filter(level, targets);
+        let (filter, handle) = reload::Layer::new(filter);
         Registry::default().with(filter).with(journal).init();
-        return LogHandle::new(handle, level);
+        return LogHandle::new(handle, targets, default);
     }
     let journal = journal_stream.is_some();
     let colours = !journal && std::io::stdout().is_terminal();
-    let (subscriber, log) = subscriber(level, journal, colours, std::io::stdout);
+    let (subscriber, log) = subscriber(level, targets, journal, colours, std::io::stdout);
     // Also takes the records of the `log` facade.
     subscriber.init();
     log
@@ -335,6 +378,7 @@ fn output(level: Level) -> LogHandle {
 /// a terminal.
 fn subscriber<W>(
     level: Level,
+    targets: Targets,
     journal: bool,
     colours: bool,
     writer: W,
@@ -342,7 +386,8 @@ fn subscriber<W>(
 where
     W: for<'a> MakeWriter<'a> + Send + Sync + 'static,
 {
-    let (filter, handle) = reload::Layer::new(level.filter());
+    let (filter, targets, default) = filter(level, targets);
+    let (filter, handle) = reload::Layer::new(filter);
     let lines = tracing_subscriber::fmt::layer().with_writer(writer);
     let lines = if journal {
         let format = Format::default().without_time().with_level(false);
@@ -351,7 +396,7 @@ where
         lines.with_ansi(colours).boxed()
     };
     let subscriber = Registry::default().with(filter).with(lines);
-    (subscriber, LogHandle::new(handle, level))
+    (subscriber, LogHandle::new(handle, targets, default))
 }
 
 /// Records sent to the journal over its socket.
@@ -480,7 +525,8 @@ mod tests {
     /// Runs `log` with the log output of the given kind and returns the lines and the handle.
     fn capture(level: Level, journal: bool, log: impl FnOnce(&LogHandle)) -> Vec<String> {
         let output = Output::default();
-        let (subscriber, handle) = subscriber(level, journal, false, output.clone());
+        let (subscriber, handle) =
+            subscriber(level, Targets::new(), journal, false, output.clone());
         tracing::subscriber::with_default(subscriber, || log(&handle));
         output.lines()
     }
@@ -488,7 +534,8 @@ mod tests {
     #[tokio::test]
     async fn an_override_is_kept_until_it_is_set_back() {
         let dir = std::env::temp_dir().join(format!("ucr-log-level-{}", std::process::id()));
-        let (_subscriber, mut log) = subscriber(Level::Info, false, false, io::sink);
+        let (_subscriber, mut log) =
+            subscriber(Level::Info, Targets::new(), false, false, io::sink);
         log.file = dir.join(LEVEL_FILE);
         assert_eq!(stored_level(&log.file), Ok(None));
         let selected = |log: &LogHandle| {
@@ -593,6 +640,43 @@ mod tests {
             lines[0].ends_with("shown") && lines[1].ends_with("shown now"),
             "{lines:?}"
         );
+    }
+
+    #[test]
+    fn rust_log_sets_the_default_and_the_levels_per_target() {
+        let output = Output::default();
+        let targets: Targets = "debug,noisy=warn".parse().unwrap();
+        let (output_of, log) = subscriber(Level::Info, targets, true, false, output.clone());
+        tracing::subscriber::with_default(output_of, || {
+            // The level of RUST_LOG, not the one from the code.
+            assert_eq!(
+                (log.default_level(), log.level()),
+                (Level::Debug, Level::Debug)
+            );
+            debug!("shown");
+            info!(target: "noisy::part", "hidden");
+            warn!(target: "noisy", "shown");
+
+            // A new level keeps the levels per target.
+            log.set_level(Level::Trace);
+            assert_eq!(log.level(), Level::Trace);
+            trace!("shown at trace");
+            debug!(target: "noisy", "still hidden");
+        });
+        let lines = output.lines();
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert!(lines[2].ends_with("shown at trace"), "{lines:?}");
+
+        // Only levels per target: the level from the code stays the default.
+        let targets: Targets = "noisy=warn".parse().unwrap();
+        let (_subscriber, log) = subscriber(Level::Warn, targets, true, false, io::sink);
+        assert_eq!(
+            (log.default_level(), log.level()),
+            (Level::Warn, Level::Warn)
+        );
+
+        // A value that cannot be read: an unknown level.
+        assert!("debug,noisy=loud".parse::<Targets>().is_err());
     }
 
     #[test]
