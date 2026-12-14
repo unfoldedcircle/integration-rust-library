@@ -13,11 +13,13 @@ use serde_json::{Map, Value};
 const MEDIA_PLAYER: &str = "media_player";
 const POSITION: &str = "media_position";
 const UPDATED_AT: &str = "media_position_updated_at";
+const STATE: &str = "state";
 
 /// Adds the time `now` as `media_position_updated_at` to an update of a media player that
-/// changes the position without a time, so that a Remote does not take the new position
-/// for one of the time it has. `update` is what the driver reports, `kept` the attributes
-/// the entity has so far.
+/// changes the position or the state and has a position without a time, so that a Remote
+/// does not take the position for one of the time it has: a player that resumes at the
+/// position where it paused counts from now, not from the pause. `update` is what the driver
+/// reports, `kept` the attributes the entity has so far.
 pub(crate) fn stamp(
     entity_type: &str,
     update: &mut Map<String, Value>,
@@ -30,7 +32,10 @@ pub(crate) fn stamp(
     let Some(position) = update.get(POSITION).filter(|position| position.is_number()) else {
         return;
     };
-    if kept.get(POSITION) != Some(position) {
+    let state_changed = update
+        .get(STATE)
+        .is_some_and(|state| kept.get(STATE) != Some(state));
+    if kept.get(POSITION) != Some(position) || state_changed {
         update.insert(UPDATED_AT.to_owned(), timestamp(now).into());
     }
 }
@@ -103,7 +108,8 @@ mod tests {
         // 2026-12-12T10:00:00.250Z.
         let now = UNIX_EPOCH + Duration::from_millis(1_797_069_600_250);
         let kept = map(json!({
-            "media_position": 100, "media_position_updated_at": "2026-12-12T09:00:00.000Z"
+            "state": "PAUSED", "media_position": 100,
+            "media_position_updated_at": "2026-12-12T09:00:00.000Z"
         }));
         let stamped = |entity_type: &str, update: Value| {
             let mut update = map(update);
@@ -114,10 +120,24 @@ mod tests {
             stamped(MEDIA_PLAYER, json!({ "media_position": 0 })),
             json!({ "media_position": 0, "media_position_updated_at": "2026-12-12T10:00:00.250Z" })
         );
-        // A position with a time, the same position, no number, no position, another type.
+        // Resumed where it paused: the same position, counted from now.
+        assert_eq!(
+            stamped(
+                MEDIA_PLAYER,
+                json!({ "state": "PLAYING", "media_position": 100 })
+            ),
+            json!({
+                "state": "PLAYING", "media_position": 100,
+                "media_position_updated_at": "2026-12-12T10:00:00.250Z"
+            })
+        );
+        // A position with a time, the same position with the same state or with another
+        // attribute, no number, no position, another type.
         for update in [
             json!({ "media_position": 0, "media_position_updated_at": "2026-12-12T09:59:00.000Z" }),
+            json!({ "state": "PLAYING", "media_position": 100, "media_position_updated_at": "2026-12-12T09:59:00.000Z" }),
             json!({ "media_position": 100, "volume": 20 }),
+            json!({ "state": "PAUSED", "media_position": 100 }),
             json!({ "media_position": null }),
             json!({ "state": "PLAYING" }),
         ] {

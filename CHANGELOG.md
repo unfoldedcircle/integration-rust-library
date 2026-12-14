@@ -120,9 +120,11 @@ _Changes in the next release_
   A connect function that has not reported the connection up is ended at once when the device is not needed anymore,
   without the grace time.
 - `Wanted::woken` tells each time a Remote starts to use a device, also while the device is wanted already, and when a
-  Remote that uses it sends `connect`. Whether a device is wanted and its wakes change in one step.
+  Remote that uses it sends `connect` again. The first `connect` of a session, which follows the subscription, is no
+  second wake. Whether a device is wanted and its wakes change in one step.
 - A new `media_position` of a media player without `media_position_updated_at` is sent with the time the library
-  received it, so that a Remote that asks later or wakes up counts on from that time. `media_position` and
+  received it, so that a Remote that asks later or wakes up counts on from that time; so is the same position with a
+  new state, so that a player that resumes where it paused counts from the resume. `media_position` and
   `media_position_updated_at` are always sent together, as the driver reported them.
 - `ucr_integration::i18n`: a `Catalog` gives texts in every language from one JSON document per language
   (`en_US.json`, `de_DE.json`), the form translation services exchange. Values are ICU MessageFormat, with `{name}`
