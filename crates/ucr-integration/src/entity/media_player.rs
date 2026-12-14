@@ -351,8 +351,14 @@ impl PlayAction {
 ///     .position(0);
 /// ```
 ///
-/// A [`MediaPlayerState`] can be used wherever an update is expected. To clear a text, set it
-/// to the empty string.
+/// A [`MediaPlayerState`] can be used wherever an update is expected. When the media ends or
+/// the player has none, [`clear_media`](Self::clear_media) clears everything that describes it.
+///
+/// ```
+/// use ucr_integration::entity::{MediaPlayerState, MediaPlayerUpdate};
+///
+/// let stopped = MediaPlayerUpdate::new().state(MediaPlayerState::On).clear_media();
+/// ```
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MediaPlayerUpdate {
     attributes: Map<String, Value>,
@@ -368,6 +374,51 @@ impl MediaPlayerUpdate {
         self.attributes
             .insert(attribute.as_ref().to_owned(), value.into());
         self
+    }
+
+    /// Sends `null` for the attributes: the Remote no longer shows a value for them.
+    fn clear(mut self, attributes: &[Attribute]) -> Self {
+        for attribute in attributes {
+            self.attributes
+                .insert(attribute.as_ref().to_owned(), Value::Null);
+        }
+        self
+    }
+
+    /// Clears everything that describes the media: the position and its time, the duration,
+    /// the title, artist, album and playlist, the id and type, and the images. For a player
+    /// that stopped, or plays something it cannot describe. A value set before in the same
+    /// update is cleared as well; one set after is kept.
+    #[must_use]
+    pub fn clear_media(self) -> Self {
+        self.clear(&[
+            Attribute::MediaPosition,
+            Attribute::MediaPositionUpdatedAt,
+            Attribute::MediaDuration,
+            Attribute::MediaTitle,
+            Attribute::MediaArtist,
+            Attribute::MediaAlbum,
+            Attribute::MediaPlaylist,
+            Attribute::MediaId,
+            Attribute::MediaType,
+            Attribute::MediaImageUrl,
+            Attribute::MediaImageUrlSmall,
+            Attribute::MediaImageUrlMedium,
+            Attribute::MediaImageUrlLarge,
+        ])
+    }
+
+    /// Clears the position and its time, so that the Remote stops counting, such as for a
+    /// live stream.
+    #[must_use]
+    pub fn clear_position(self) -> Self {
+        self.clear(&[Attribute::MediaPosition, Attribute::MediaPositionUpdatedAt])
+    }
+
+    /// Clears the duration of the media.
+    #[must_use]
+    pub fn clear_duration(self) -> Self {
+        self.clear(&[Attribute::MediaDuration])
     }
 
     /// Sets the state.
@@ -846,6 +897,35 @@ mod tests {
             MediaPlayerFeature::ALL.iter().map(|f| f.name()).collect();
         assert_eq!(names.len(), 46);
         assert!(names.contains("search_media_classes") && names.contains("color_buttons"));
+    }
+
+    #[test]
+    fn clearing_media() {
+        let attributes = |update: MediaPlayerUpdate| Value::Object(MediaPlayer::attributes(update));
+        assert_eq!(
+            attributes(MediaPlayerUpdate::new().clear_position().clear_duration()),
+            json!({
+                "media_position": null, "media_position_updated_at": null, "media_duration": null
+            })
+        );
+        // Clears what describes the media, keeps the rest, and a later value wins.
+        let stopped = MediaPlayerUpdate::new()
+            .title("old")
+            .volume(20)
+            .state(MediaPlayerState::On)
+            .clear_media()
+            .source("TV");
+        assert_eq!(
+            attributes(stopped),
+            json!({
+                "state": "ON", "volume": 20, "source": "TV",
+                "media_position": null, "media_position_updated_at": null, "media_duration": null,
+                "media_title": null, "media_artist": null, "media_album": null,
+                "media_playlist": null, "media_id": null, "media_type": null,
+                "media_image_url": null, "media_image_url_small": null,
+                "media_image_url_medium": null, "media_image_url_large": null
+            })
+        );
     }
 
     #[test]

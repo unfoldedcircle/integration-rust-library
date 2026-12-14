@@ -36,7 +36,9 @@ _Changes in the next release_
 - `VoiceSession::aborted()` waits until the session is aborted, as `SetupContext::aborted()` does for a setup.
 - Media player: setters for the image in three sizes, the play media actions, the search media classes and the stable
   id support (`with_stable_ids`). `Paging::new`, `BrowseRequest::new` and `SearchRequest::new` let a driver test its
-  `MediaBrowser`. `ButtonState::Unknown`.
+  `MediaBrowser`. `ButtonState::Unknown`. `MediaPlayerUpdate::clear_media` clears everything that describes the media
+  (position and its time, duration, titles, id, type and images) with `null`; `clear_position` and `clear_duration`
+  clear one part.
 - `ucr-integration`: the WebSocket server of a driver (`Integration`, `IntegrationBuilder`, `IntegrationHandle`).
   It serves several Remotes, detects idle connections, bounds message sizes and queues, and shuts down gracefully.
 - Authentication of Remotes with a token, in the `auth-token` header or with an `auth` message.
@@ -52,7 +54,8 @@ _Changes in the next release_
   (`IntegrationBuilder::command_timeout`); errors and panics of a handler become error responses (`CommandError`),
   500 with the error code `INTERNAL_ERROR` as in the UC API model. The deadline counts from the arrival of the
   command, the time it waits behind other commands included; a command whose time ran out while it waited is answered
-  as timed out and not run.
+  as timed out and not run. An error answer of a handler is logged with the entity and the command: a failure as a
+  warning, any other answer at debug level.
 - Entity kinds `Switch` and `Button`, and `Raw` for every other entity type.
 - Devices (`IntegrationHandle::add_device`, `DeviceHandle`, `DeviceConnection`): entities can belong to a device.
   While a device is connecting or unreachable its entities are shown as unavailable and their attributes are kept,
