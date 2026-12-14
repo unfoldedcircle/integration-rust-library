@@ -784,7 +784,8 @@ impl Core {
         }
     }
 
-    /// How long the flow waits after an answer of the user before it sends the next page.
+    /// How long the flow waits after an answer of the user before it sends the next page or the
+    /// result.
     ///
     /// The web configurator before core 0.88.2 and firmware 2.15.0 can miss a page that
     /// follows an answer at once. A Remote that did not report its versions counts as older.

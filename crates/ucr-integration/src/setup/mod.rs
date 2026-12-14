@@ -35,8 +35,8 @@ use crate::{IntegrationHandle, Text};
 const PROGRESS_INTERVAL: Duration = Duration::from_secs(10);
 /// How long a flow has to return after its setup was aborted.
 const ABORT_GRACE: Duration = Duration::from_secs(5);
-/// How long a flow waits after an answer of the user before it sends the next page, for a
-/// Remote whose web configurator can miss a page that comes at once.
+/// How long a flow waits after an answer of the user before it sends the next page or the
+/// result, for a Remote whose web configurator can miss a page that comes at once.
 pub(crate) const SETUP_PAGE_DELAY: Duration = Duration::from_millis(100);
 
 /// The setup of a driver, as a conversation with the user.
@@ -115,7 +115,7 @@ pub(crate) struct SetupRequest {
     pub(crate) reconfigure: bool,
     pub(crate) values: InputValues,
     pub(crate) language: Option<String>,
-    /// How long to wait after an answer of the user before the next page.
+    /// How long to wait after an answer of the user before the next page or the result.
     pub(crate) page_delay: Duration,
 }
 
