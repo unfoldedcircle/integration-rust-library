@@ -132,7 +132,10 @@ _Changes in the next release_
   Swedish.
 - `ucr_integration::config`: `DeviceStore` keeps the list of configured devices (`DeviceConfig`) in a file, and
   `DeviceStore::changes` tells the running driver which devices were added, changed and removed, starting with the
-  stored ones. A change whose write has started completes even if its caller is dropped.
+  stored ones. A change whose write has started completes even if its caller is dropped. `DeviceChange::Updated` has
+  the device as it was and as it is now (`old`, `new`), so a driver sees what changed. `DeviceStore::update` changes
+  one device in place, on the device as it is stored, so a running driver does not write back an older copy over a
+  change of the setup. A second device with the same id is left out with a warning.
 - `ucr_integration::setup`: `DeviceSetupFlow` is the standard setup flow of a driver with several devices. The
   driver implements `DeviceSetup` (`discover`, `pair`, optionally `reconfigure`); the flow provides the menu to add,
   change, remove and reset devices, the address page, the choice among found devices (`Candidate`) and the check for
@@ -168,7 +171,8 @@ _Changes in the next release_
 - A driver whose `run` future is dropped still withdraws its mDNS advertisement, and the mDNS daemon thread stops.
   When a task of the driver ends unexpectedly, the log says which one and whether it panicked.
 - `ConfigError::Format` has the `line` and `column` of the problem instead of the `serde_json` error, whose message
-  quotes the content, such as a token. A store succeeds once the new content has replaced the file, even if the
+  quotes the content, such as a token. A value that cannot be written as JSON is `ConfigError::Unwritable` with the
+  reason; it comes from the type of the value, not from a file. A store succeeds once the new content has replaced the file, even if the
   directory cannot be synced afterwards. A leftover temporary file of an interrupted store is replaced, so the stored
   file always has mode `0600` on Unix.
 - Uses `uc_api` 0.24.0. Setup answers are read with its `IntegrationSetup`, which now ignores fields it does not know.

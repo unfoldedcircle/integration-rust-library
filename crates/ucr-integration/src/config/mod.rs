@@ -46,7 +46,7 @@ pub enum ConfigError {
         #[source]
         source: io::Error,
     },
-    /// The file is not JSON of the expected shape, or the value cannot be written as JSON.
+    /// The file is not JSON of the expected shape.
     ///
     /// It names where the problem is, not what was found there: the content may contain
     /// credentials, and errors end up in logs.
@@ -54,10 +54,19 @@ pub enum ConfigError {
     Format {
         /// The file.
         path: PathBuf,
-        /// The line of the problem, from 1; 0 if the value could not be written.
+        /// The line of the problem, from 1; 0 if not known.
         line: usize,
-        /// The column of the problem, from 1; 0 if the value could not be written.
+        /// The column of the problem, from 1; 0 if not known.
         column: usize,
+    },
+    /// The value cannot be written as JSON, such as a map whose keys are not texts. The
+    /// reason comes from the type of the value, not from a file.
+    #[error("cannot write {path}: {reason}")]
+    Unwritable {
+        /// The file.
+        path: PathBuf,
+        /// Why the value cannot be written, as `serde_json` says it.
+        reason: String,
     },
 }
 
@@ -156,11 +165,14 @@ where
     ///
     /// # Errors
     ///
-    /// [`ConfigError::Io`] if the file cannot be written; what was stored before is then
-    /// still there. Once the new content has replaced the file, the store succeeds.
+    /// [`ConfigError::Io`] if the file cannot be written, [`ConfigError::Unwritable`] if the
+    /// value cannot be written as JSON; what was stored before is then still there. Once the new content has replaced the file, the store succeeds.
     pub async fn store(&self, value: &T) -> Result<(), ConfigError> {
         let content = serde_json::to_vec_pretty(value);
-        let content = content.map_err(|source| format_error(&self.path, source))?;
+        let content = content.map_err(|source| ConfigError::Unwritable {
+            path: self.path.clone(),
+            reason: source.to_string(),
+        })?;
         self.blocking(move |path| write_atomic(path, &content).map_err(|e| io_error(path, e)))
             .await
     }
@@ -348,6 +360,21 @@ mod tests {
             assert!(matches!(error, ConfigError::Format { .. }), "{error}");
             assert!(error.to_string().contains("config.json"), "{error}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_value_that_cannot_be_written_says_why() {
+        let dir = TestDir::new();
+        let store =
+            ConfigStore::<std::collections::HashMap<(u8, u8), u8>>::at(dir.0.join("config.json"));
+        let value = [((1, 2), 3)].into_iter().collect();
+        let error = store.store(&value).await.unwrap_err();
+        assert!(matches!(error, ConfigError::Unwritable { .. }), "{error}");
+        assert!(
+            error.to_string().contains("key must be a string"),
+            "{error}"
+        );
+        assert!(!store.path().exists());
     }
 
     #[tokio::test]

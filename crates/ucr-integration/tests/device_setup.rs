@@ -375,7 +375,13 @@ async fn a_reconfiguration_changes_removes_and_resets() {
         volume_step: 5,
         ..tv("2")
     };
-    assert_eq!(setup.change().await, DeviceChange::Updated(louder.clone()));
+    assert_eq!(
+        setup.change().await,
+        DeviceChange::Updated {
+            old: tv("2"),
+            new: louder.clone()
+        }
+    );
     assert_eq!(setup.tvs.calls(), ["reconfigure 2"]);
 
     // Remove.
