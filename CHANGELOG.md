@@ -25,8 +25,12 @@ _Changes in the next release_
   back, also after a restart: `LogHandle::override_level`, `override_field` and `logging::parse_override`.
   `DeviceSetupFlow::with_log_level` offers it as an expert setting: a checkbox `expert` in the menu of a later setup.
 - `logging::init` and `init_with_level` read `RUST_LOG`: its level is the default level, before the level from the code
-  and `UC_LOG_LEVEL`, and its levels per target, such as `mdns_sd=info`, apply in addition, also when the level
+  and `UC_LOG_LEVEL`, and its levels per target, such as `mdns_sd=trace`, apply in addition, also when the level
   changes. Span and field filters are not supported; a value that cannot be read is ignored with a warning.
+- The log output of `logging::init` lets the records of the mDNS crate `mdns_sd` through only from info, also when
+  the driver logs at debug or trace: below info it floods the log. `RUST_LOG` with a level for `mdns_sd` changes it.
+- The examples `minimal`, `setup` and `switch` log at info by default, as the others do; `UC_LOG_LEVEL=debug` or
+  `RUST_LOG` raises the level.
 - The menu of `DeviceSetupFlow` offers `backup_restore`: the configured devices as JSON text to copy, and a backup
   pasted back replaces them. A text that is not a backup, or one with a device without an id, is refused and changes
   nothing. `DeviceStore::replace` sets
