@@ -35,7 +35,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-82559260.js";
+            window.path_to_searchindex_js = "searchindex-170c4daf.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-897801d8.js"></script>
@@ -503,6 +503,8 @@ knows is offered every entity.</p>
 </table>
 </div>
 <h2 id="testing"><a class="header" href="#testing">Testing</a></h2>
+<p>A command handler runs in a unit test with <code>EntityHandle::for_test</code>, and <code>Entity::definition()</code> shows what a
+definition sends, see <a href="testing.html#a-command-handler-and-an-entity-definition">Testing a driver</a>.</p>
 <p><code>RemoteSimulator</code> of the crate <code>ucr-integration-testing</code> plays the Remote: it subscribes, sends commands and returns
 the <code>entity_change</code> events the driver sends. From
 <a href="https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/tests/entities.rs"><code>tests/entities.rs</code></a>,

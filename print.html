@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-82559260.js";
+            window.path_to_searchindex_js = "searchindex-170c4daf.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-897801d8.js"></script>
@@ -649,6 +649,8 @@ knows is offered every entity.</p>
 </table>
 </div>
 <h2 id="testing"><a class="header" href="#testing">Testing</a></h2>
+<p>A command handler runs in a unit test with <code>EntityHandle::for_test</code>, and <code>Entity::definition()</code> shows what a
+definition sends, see <a href="#a-command-handler-and-an-entity-definition">Testing a driver</a>.</p>
 <p><code>RemoteSimulator</code> of the crate <code>ucr-integration-testing</code> plays the Remote: it subscribes, sends commands and returns
 the <code>entity_change</code> events the driver sends. From
 <a href="https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/tests/entities.rs"><code>tests/entities.rs</code></a>,
@@ -2612,9 +2614,10 @@ allows only 20 characters: a driver with a longer version logs a warning at <cod
 refuses to pack it.</p>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="testing-a-driver"><a class="header" href="#testing-a-driver">Testing a driver</a></h1>
-<p>A driver is tested without a Remote and without a device. There are three ways:</p>
+<p>A driver is tested without a Remote and without a device. There are four ways:</p>
 <ul>
 <li><strong>Plain functions</strong> are tested as they are. The declared settings pages of a setup are such functions.</li>
+<li><strong>A command handler</strong> runs with a test handle of its entity, which keeps the updates the handler reports.</li>
 <li><strong>The pages of a setup</strong> are answered by a <code>SetupScript</code>, so the driver’s <code>discover</code>, <code>pair</code> and actions run in a unit
 test.</li>
 <li><strong>The whole driver</strong> runs against <code>RemoteSimulator</code> of the crate <code>ucr-integration-testing</code>, which plays the Remote.</li>
@@ -2658,6 +2661,28 @@ async fn a_startup_volume_above_the_maximum_is_rejected() {
 }
 <span class="boring">}</span></code></pre>
 <p>Run them with <code>cargo test --example setup_receiver</code>.</p>
+<h2 id="a-command-handler-and-an-entity-definition"><a class="header" href="#a-command-handler-and-an-entity-definition">A command handler and an entity definition</a></h2>
+<p>With the feature <code>testing</code> (<a href="#the-drivers-part-of-a-setup-setupscript">how to enable it</a>), <code>EntityHandle::for_test(id)</code> returns a handle of no running driver and the
+updates reported with it. A command handler runs with it as a plain function. <code>CommandError::status</code> is the status code
+the Remote would get:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let (lamp, mut updates) = EntityHandle::&lt;Switch&gt;::for_test("switch.lamp");
+switch(lamp.clone(), SwitchCommand::On).await.unwrap();
+assert_eq!(updates.next().unwrap()["state"], "ON");
+
+let error = switch(lamp, SwitchCommand::Toggle).await.unwrap_err();
+assert_eq!(error.status(), 501);
+<span class="boring">}</span></code></pre>
+<p><code>next()</code> returns the attributes of the next update by their names in the Integration API, or <code>None</code>. The other calls
+of a test handle, such as <code>redefine</code>, fail with <code>Error::Stopped</code>.</p>
+<p><code>Entity::definition()</code> returns the definition as a Remote receives it in <code>available_entities</code>, with the features,
+the options and the simple commands. It needs no feature, so a test checks what the driver builds:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let lamp = Switch::entity("switch.desk", "Desk lamp").with_features([SwitchFeature::Toggle]);
+assert_eq!(lamp.definition()["features"], json!(["toggle"]));
+<span class="boring">}</span></code></pre>
 <h2 id="the-drivers-part-of-a-setup-setupscript"><a class="header" href="#the-drivers-part-of-a-setup-setupscript">The driver’s part of a setup: <code>SetupScript</code></a></h2>
 <p><code>SetupScript</code> answers the pages the driver shows from a script, in order, and records them. It needs the feature
 <code>testing</code> of the library, in the development dependencies only:</p>
