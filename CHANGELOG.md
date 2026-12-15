@@ -220,6 +220,9 @@ _Changes in the next release_
 
 ### Changed
 
+- An entity without a state is sent with `state: UNKNOWN` after a standby and on a new subscription, as after a change
+  of its device's connection. A Remote kept showing it as unavailable when its device came back while the Remote was in
+  standby or not subscribed. A new subscription to such an entity now sends an `entity_change`; before, it sent none.
 - The manifest of the driver template is `template/Cargo.toml.liquid`. A driver that uses the library as a git
   dependency no longer gets the error ``invalid character `{` in package name`` from the template in each build;
   cargo-generate drops the suffix.
