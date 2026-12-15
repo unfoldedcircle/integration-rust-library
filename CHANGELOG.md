@@ -15,6 +15,10 @@ _Changes in the next release_
   `setup_mode` between a new device and a restore, which shows the backup page empty. A driver with a first page of its
   own adds `DeviceSetupFlow::restore_field()` to it. `SetupFlow::first_page_fields` lets a flow add fields to the first
   page of the library.
+- `DeviceConfig::matches(id)`, by default `self.id() == id`: a device with several ids, or whose id changes with a
+  firmware update, knows each of them. When the standard setup flow adds a device, it leaves out found devices that
+  match a configured one, and refuses a paired one with an error that names the configured device.
+  `DeviceStore::matching` finds the configured device for an id.
 - `MediaPlayerUpdate::position_at(seconds, SystemTime)` sets the position with the time it was measured, to restart
   the count at the same position without formatting an ISO 8601 time. The docs of `position` say that the added time
   comes from the clock of the driver's host. The porting guide names every case in which `Wanted::woken` fires.
@@ -210,6 +214,9 @@ _Changes in the next release_
 
 ### Changed
 
+- The docs of the media position follow the rules of Integration API 0.21.1: when to send a new position, an update
+  every 10 to 60 seconds against drift, a time on the clock of the driver's host (convert a device's own time, don't
+  forward it), no new time without a new reading, and no estimated time.
 - A driver version may have up to 40 characters, so a local build with a version from `git describe` starts; it was
   20. A version over 20 characters logs a warning at `bind`, since the `driver.json` of an install archive allows only
   20, and the template's `package.sh` refuses to pack it.

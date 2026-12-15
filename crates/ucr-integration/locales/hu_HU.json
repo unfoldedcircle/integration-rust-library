@@ -18,6 +18,7 @@
         "title": "Válaszd ki az eszközödet"
       },
       "error": {
+        "configured_as": "Ez az eszköz már be van állítva {name} néven.",
         "empty_id": "A mentésben egy eszköznek nincs azonosítója.",
         "id_twice": "Egy eszköz többször szerepel a mentésben.",
         "none_chosen": "Válassz ki legalább egy eszközt.",

@@ -18,6 +18,7 @@
         "title": "Wybierz swoje urządzenie"
       },
       "error": {
+        "configured_as": "To urządzenie jest już skonfigurowane jako {name}.",
         "empty_id": "Urządzenie w kopii zapasowej nie ma identyfikatora.",
         "id_twice": "Urządzenie występuje w kopii zapasowej więcej niż raz.",
         "none_chosen": "Wybierz co najmniej jedno urządzenie.",

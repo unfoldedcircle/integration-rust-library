@@ -62,10 +62,24 @@ while its device is connected.
 
 **Before:** the driver sent the media position every second, or counted on and filtered what it sent.
 
-**Now:** report the position when it jumps: when playback starts, stops or seeks, and when the track changes, with
-`position_updated_at` if the device reports when it measured it. The Remote counts on from that time while the state
-is playing. A new position without a time gets the time the library received it. The library sends the position and
-its time as reported, also to a Remote that asks later or wakes up; it never changes them.
+**Now:** the position is a snapshot, valid at the time it was read. While the state is playing, the Remote counts on
+from that time by itself, also when it gets the snapshot late: after a wake from standby, a reconnect, or when its
+user interface starts in the middle of a track. The library sends the position and its time as reported; it never
+changes them.
+
+- Send a new position whenever it no longer follows from the last one: when playback starts, pauses or resumes, after
+  a seek, fast forward or rewind, when a new media item starts (also at 0 again), and when buffering ends. Send the
+  state in the same update if it changed too.
+- While playback goes on, a position every 10 to 60 seconds corrects drift. More often only costs energy.
+- Give the time the position was read with `position_at(seconds, SystemTime)`, or `position_updated_at` with an
+  RFC 3339 time in UTC. It is on the clock of the driver's host: convert a time the device reports on its own clock,
+  for example the current time minus the age of the position, and don't forward it.
+- Change the time only when the position was read again, not when the volume or another attribute changes.
+- Leave the time out when it is not known; don't estimate it. A new position without a time gets the time the library
+  received it.
+- Keep the clock of the driver's host in sync, for example with NTP. From Integration API 0.21.1 on, the Remote
+  corrects a constant difference to the clock of a driver on another host, but a clock that jumps makes the shown
+  position jump.
 
 ## Long commands: answer, then keep sending
 

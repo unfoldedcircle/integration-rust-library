@@ -18,6 +18,7 @@
         "title": "Gerät auswählen"
       },
       "error": {
+        "configured_as": "Dieses Gerät ist bereits als {name} eingerichtet.",
         "empty_id": "Ein Gerät in der Sicherung hat keine ID.",
         "id_twice": "Ein Gerät ist mehrfach in der Sicherung.",
         "none_chosen": "Mindestens ein Gerät auswählen.",

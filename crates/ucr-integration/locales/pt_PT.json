@@ -18,6 +18,7 @@
         "title": "Seleciona o teu dispositivo"
       },
       "error": {
+        "configured_as": "Este dispositivo já está configurado como {name}.",
         "empty_id": "Um dispositivo na cópia de segurança não tem ID.",
         "id_twice": "Um dispositivo aparece mais de uma vez na cópia de segurança.",
         "none_chosen": "Seleciona pelo menos um dispositivo.",

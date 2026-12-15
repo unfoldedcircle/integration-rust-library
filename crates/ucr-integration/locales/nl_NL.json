@@ -18,6 +18,7 @@
         "title": "Selecteer je apparaat"
       },
       "error": {
+        "configured_as": "Dit apparaat is al geconfigureerd als {name}.",
         "empty_id": "Een apparaat in de back-up heeft geen ID.",
         "id_twice": "Een apparaat staat meer dan één keer in de back-up.",
         "none_chosen": "Selecteer ten minste één apparaat.",

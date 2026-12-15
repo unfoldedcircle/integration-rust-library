@@ -18,6 +18,7 @@
         "title": "Vyberte svoje zariadenie"
       },
       "error": {
+        "configured_as": "Toto zariadenie je už nastavené ako {name}.",
         "empty_id": "Zariadenie v zálohe nemá ID.",
         "id_twice": "Zariadenie je v zálohe viac ako raz.",
         "none_chosen": "Vyberte aspoň jedno zariadenie.",

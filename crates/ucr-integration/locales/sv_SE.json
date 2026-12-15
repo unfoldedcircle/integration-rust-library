@@ -18,6 +18,7 @@
         "title": "Välj din enhet"
       },
       "error": {
+        "configured_as": "Den här enheten är redan konfigurerad som {name}.",
         "empty_id": "En enhet i säkerhetskopian saknar id.",
         "id_twice": "En enhet finns mer än en gång i säkerhetskopian.",
         "none_chosen": "Välj minst en enhet.",
