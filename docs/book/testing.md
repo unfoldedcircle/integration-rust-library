@@ -1,8 +1,10 @@
 # Testing a driver
 
-A driver is tested without a Remote and without a device. There are two ways:
+A driver is tested without a Remote and without a device. There are three ways:
 
 - **Plain functions** are tested as they are. The declared settings pages of a setup are such functions.
+- **The pages of a setup** are answered by a `SetupScript`, so the driver's `discover`, `pair` and actions run in a unit
+  test.
 - **The whole driver** runs against `RemoteSimulator` of the crate `ucr-integration-testing`, which plays the Remote.
 
 ## Declared settings pages
@@ -46,6 +48,73 @@ async fn a_startup_volume_above_the_maximum_is_rejected() {
 ```
 
 Run them with `cargo test --example setup_receiver`.
+
+## The driver's part of a setup: `SetupScript`
+
+`SetupScript` answers the pages the driver shows from a script, in order, and records them. It needs the feature
+`testing` of the library, in the development dependencies only:
+
+```toml
+[dev-dependencies]
+ucr-integration = { git = "https://github.com/unfoldedcircle/integration-rust-library", features = ["testing"] }
+```
+
+Each answer names its page by the page's id (`Form::id`) or, for a page without an id, by its English title. A page the
+script doesn't expect, or one after the last answer, panics with what the driver showed, so the test fails there. The
+script gives the driver what the standard flow would:
+
+| Method | For |
+| --- | --- |
+| `search(values)` | the `Search` of `DeviceSetup::discover`, with the values of the search page; `address` is the address |
+| `ui()` | the `SetupUi` of `DeviceSetup::pair` and `DeviceSetup::action` |
+| `context()` | the `SetupContext` of a `SetupFlow` of its own |
+
+From the tests of the library, a pairing with a wrong PIN, and an action that shows a confirmation:
+
+```rust
+#[tokio::test]
+async fn pairing_asks_again_after_a_wrong_pin() {
+    let tvs = TvSetup::default();
+
+    // `discover` with the address the user entered.
+    let script = SetupScript::new();
+    let search = script.search([("address", "10.0.0.3")].into_iter().collect());
+    let found = tvs.discover(&search).await.unwrap();
+    assert_eq!(found.len(), 1);
+
+    // `pair`: a wrong PIN, then the right one.
+    let script = SetupScript::new()
+        .answer("Pairing", [("pin", "0000")])
+        .answer("Pairing", [("pin", "1234")]);
+    let mut ui = script.ui();
+    assert_eq!(tvs.pair(&mut ui, tv("3")).await.unwrap(), tv("3"));
+    let shown = script.shown();
+    assert_eq!(shown.len(), 2);
+    assert_eq!(shown[1].error(), Some("Wrong PIN"));
+    assert!(script.is_done());
+
+    // `action`: a confirmation.
+    let script = SetupScript::new().confirm("Information");
+    assert_eq!(tvs.action(&mut script.ui(), "info", None).await.unwrap(), None);
+}
+```
+
+The answers:
+
+| Method | The page |
+| --- | --- |
+| `answer(page, values)` | answers a form with these values, by field id |
+| `confirm(page)`, `decline(page)` | continues on a confirmation page, or declines it: the question fails as aborted |
+| `wait(page)` | lets a page of `wait_for` wait until its work is done |
+| `abort(page)` | aborts the setup on the page: the question fails as aborted, and the abort signal fires |
+
+And what the setup is: `reconfigure()`, `first_page(values)`, `answers(values)` (the values entered before a
+conversation, `SetupUi::answers`), `language("de")`, `expert()` for the enhanced options, and `texts(catalog)` for
+`SetupUi::text`. `shown()` returns the pages shown so far, each with its `id`, `title`, `error`, `is_confirmation` and
+`fields`.
+
+Discovery finds nothing in a script, and `SetupContext::integration` is a handle to no running driver: its calls fail.
+For those, run the driver against the simulated Remote.
 
 ## The simulated Remote
 
@@ -136,23 +205,40 @@ Remote, and answers pings.
 
 ### A setup flow
 
-A setup is a sequence of messages: `setup_driver` starts it, each page arrives as a `driver_setup_change` event, and
-`set_driver_user_data` answers it. From
+`start_setup(reconfigure, first_page)` starts a setup as the Remote does after its first page, and returns a session
+that answers the pages. The driver's page ids are not sent to the Remote, so the session knows a page by its English
+title. From
 [`tests/setup.rs`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/setup.rs):
 
 ```rust
-let data = json!({ "setup_data": { "address": "10.0.0.5" } });
-let response = remote.request("setup_driver", Some(data)).await.unwrap();
-assert_eq!(response["code"], 200);
+let mut setup = remote
+    .start_setup(false, json!({ "address": "10.0.0.5" }))
+    .await
+    .unwrap();
+let page = setup.expect_page("Pairing").await.unwrap();
+assert_eq!(page.field_ids(), ["pin"]);
+setup.answer(json!({ "pin": "1" })).await.unwrap();
 
-// The flow asks for the PIN.
-let page = remote.expect_event("driver_setup_change").await.unwrap();
-// ...
-let data = json!({ "input_values": { "pin": "1" } });
-remote.request("set_driver_user_data", Some(data)).await.unwrap();
+// A wrong PIN: the same page again, with the error.
+let again = setup.expect_page("Pairing").await.unwrap();
+assert_eq!(again.error(), Some("INVALID_INPUT"));
+assert_eq!(again.error_message(), Some("Wrong PIN"));
+setup.answer(json!({ "pin": "1234" })).await.unwrap();
+assert_eq!(setup.expect_result().await.unwrap(), SetupResult::Completed);
 ```
 
-[Testing a flow](setup/reference.md#testing-a-flow) lists the messages of a setup.
+| Call | What it does |
+| --- | --- |
+| `next()` | the next page or the result, as `SetupStep::Page` or `SetupStep::Done`; progress reports are passed over |
+| `expect_page(title)` | the next page, which has to have this title |
+| `expect_result()` | the result: `SetupResult::Completed`, or `Failed` with the error, such as `NOT_FOUND` |
+| `answer(values)`, `confirm()`, `decline()` | answers the page |
+| `abort()` | aborts the setup, as the user does on the Remote |
+
+A `SetupPage` has the `title`, `field_ids`, `field(id)` as on the wire, `items(id)` of a dropdown, `is_confirmation`,
+and the `error` and `error_message` it was shown again with.
+
+[Testing a flow](setup/reference.md#testing-a-flow) lists the messages of a setup, for a test that sends them itself.
 [`tests/device_setup.rs`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/device_setup.rs)
 tests the standard flow this way. Keep the store of the test in a directory of its own
 (`DeviceStore::with(ConfigStore::at(path))`).
