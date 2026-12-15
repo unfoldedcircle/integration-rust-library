@@ -3564,6 +3564,39 @@ mod tests {
     }
 
     #[test]
+    fn a_bad_setup_request_does_not_quote_the_values() {
+        // Setup data can hold a PIN or a password: an error answer names no value.
+        let mut core = core_with_flow(None);
+        let requests = [
+            ("setup_driver", json!({ "setup_data": "pin-4711" })),
+            (
+                "setup_driver",
+                json!({ "setup_data": { "pin": 4711 }, "reconfigure": "pin-4711" }),
+            ),
+            // No setup waits for data.
+            (
+                "set_driver_user_data",
+                json!({ "input_values": { "password": "pin-4711" } }),
+            ),
+            (
+                "set_driver_user_data",
+                json!({ "input_values": "pin-4711" }),
+            ),
+            ("set_driver_user_data", json!({ "confirm": "pin-4711" })),
+        ];
+        for (id, (msg, data)) in (20..).zip(requests) {
+            let effects = core.handle(request(1, id, msg, Some(data.clone())));
+            assert_eq!(summary(&effects)[0]["code"], 400, "{msg} {data}");
+            for effect in &effects {
+                if let Effect::Send { message, .. } = effect {
+                    let text = serde_json::to_string(message).unwrap();
+                    assert!(!text.contains("4711"), "{text}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_setup_request_starts_the_flow() {
         let mut core = core_with_flow(None);
         let request_data = json!({

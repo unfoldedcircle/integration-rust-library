@@ -1,6 +1,7 @@
 //! The media player entity.
 
 use std::str::FromStr;
+use std::time::SystemTime;
 
 use serde_json::{Map, Value};
 use uc_api::MediaPlayerAttribute as Attribute;
@@ -462,16 +463,29 @@ impl MediaPlayerUpdate {
     ///
     /// A new position without its time is sent with the time the library received it, and so
     /// is the same position with a new state: a player that resumes where it paused counts
-    /// from the resume.
+    /// from the resume. That time comes from the clock of the host the driver runs on: a
+    /// driver on another host than the Remote, for example in Docker on a NAS, needs a clock
+    /// in sync, or the shown position is off by the difference.
     #[must_use]
     pub fn position(self, seconds: u32) -> Self {
         self.set(Attribute::MediaPosition, seconds)
     }
 
+    /// Sets the position in the media in seconds together with the time it was measured,
+    /// such as `SystemTime::now()` to restart the count at the same position, for example at 0
+    /// for the next track. The time is sent in ISO 8601, as
+    /// [`position_updated_at`](Self::position_updated_at) takes it.
+    #[must_use]
+    pub fn position_at(self, seconds: u32, measured: SystemTime) -> Self {
+        self.position(seconds)
+            .position_updated_at(crate::engine::timestamp(measured))
+    }
+
     /// Sets when the position was measured, as a date and time in ISO 8601 format, such as
     /// `2026-12-11T10:00:00.000Z`. Give it if the device reports it; it is always sent
     /// together with the position. Report a new time to restart the count at the same
-    /// position, such as 0 for the next track.
+    /// position, such as 0 for the next track; [`position_at`](Self::position_at) takes the
+    /// time as a `SystemTime`.
     #[must_use]
     pub fn position_updated_at(self, timestamp: impl Into<String>) -> Self {
         self.set(Attribute::MediaPositionUpdatedAt, timestamp.into())
@@ -935,6 +949,12 @@ mod tests {
     fn updates() {
         let attributes = |update: MediaPlayerUpdate| Value::Object(MediaPlayer::attributes(update));
         assert_eq!(attributes(MediaPlayerUpdate::new()), json!({}));
+        // A position with its time as a `SystemTime`.
+        let measured = std::time::UNIX_EPOCH + std::time::Duration::from_millis(1_765_447_200_250);
+        assert_eq!(
+            attributes(MediaPlayerUpdate::new().position_at(0, measured)),
+            json!({ "media_position": 0, "media_position_updated_at": "2025-12-11T10:00:00.250Z" })
+        );
         let all = MediaPlayerUpdate::new()
             .state(MediaPlayerState::Playing)
             .volume(130)

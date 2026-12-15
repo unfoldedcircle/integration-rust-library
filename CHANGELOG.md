@@ -11,6 +11,9 @@ _Changes in the next release_
 
 ### Added
 
+- `MediaPlayerUpdate::position_at(seconds, SystemTime)` sets the position with the time it was measured, to restart
+  the count at the same position without formatting an ISO 8601 time. The docs of `position` say that the added time
+  comes from the clock of the driver's host. The porting guide names every case in which `Wanted::woken` fires.
 - For the tests of a driver: the feature `testing` adds `setup::SetupScript`, a setup without a Remote whose pages are
   answered from a script and recorded (`ShownPage`). It gives the `SetupUi` for `pair` and `action`, the `Search` for
   `discover`, and a `SetupContext` for an own flow. `RemoteSimulator::start_setup` runs a whole setup through a
@@ -206,6 +209,10 @@ _Changes in the next release_
 - A driver version may have up to 40 characters, so a local build with a version from `git describe` starts; it was
   20. A version over 20 characters logs a warning at `bind`, since the `driver.json` of an install archive allows only
   20, and the template's `package.sh` refuses to pack it.
+- `Supervisor`: after a stable connection that ends, the next attempt also waits at least 50 ms. With
+  `stable_after(Duration::ZERO)`, a connect function that returns at once was called again without a pause.
+- `DeviceStore`: a write that fails after its caller stopped waiting, for example in an aborted setup, is logged as
+  an error. Before, nobody learned of it.
 - A setup has no timeout by default; it was 5 minutes. The UI of the Remote has its own timeout, which depends on
   the power supply and is unlimited while the Remote charges, and the library's timeout ended setups that the UI
   still showed. `IntegrationBuilder::setup_timeout` or `UC_SETUP_TIMEOUT` sets one.

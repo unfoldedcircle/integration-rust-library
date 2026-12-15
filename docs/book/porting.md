@@ -35,7 +35,9 @@ then:
 
 - `DeviceHandle::wanted` tells whether an awake Remote uses one of its entities. Connect while it is wanted,
   disconnect when it is not;
-- `Wanted::woken` tells that a Remote woke up, to refresh a connection that may have gone stale;
+- `Wanted::woken` tells that a Remote starts to use the device, to refresh a connection that may have gone stale: it
+  woke up from standby, asked to connect again, or subscribed to the first entity of the device. Keep the work on each
+  `woken` short, since it comes more often than only after standby;
 - `Supervisor` does both for you, with a backoff between failed attempts.
 
 See the examples [device](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/device.rs) and
