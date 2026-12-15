@@ -341,6 +341,9 @@ knows is offered every entity.
 
 ## Testing
 
+A command handler runs in a unit test with `EntityHandle::for_test`, and `Entity::definition()` shows what a
+definition sends, see [Testing a driver](testing.md#a-command-handler-and-an-entity-definition).
+
 `RemoteSimulator` of the crate `ucr-integration-testing` plays the Remote: it subscribes, sends commands and returns
 the `entity_change` events the driver sends. From
 [`tests/entities.rs`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/tests/entities.rs),
