@@ -16,13 +16,11 @@ Current State Analysis at commit `7cbc96b` (`main`), paths relative to `crates/u
   `non_exhaustive` as well (`Seek`, `PlayMedia`).
 - `Params` (`src/entity/params.rs`) reads checked parameters. `texts` (`:89`) reads a list of
   texts; it has no bound on the number of items.
-- Limits of what a driver sends are enforced where media items are sent (`src/media.rs:509`,
-  `cut` at `:544`): cut or left out, with a warning.
 
 ## Goals / Non-Goals
 
 **Goals:** a driver reports a group and receives the group commands, typed, with the names of
-`uc_api` and within the limits of the API.
+`uc_api`.
 
 **Non-Goals:** helpers that keep group state or report a change for every affected player; a
 check that a member is an entity of the driver (a member may be a player the driver offers but
@@ -89,30 +87,25 @@ Not a breaking change: both enums are `non_exhaustive`.
 - **`GroupMember` is the library's type**, not the one of `uc_api` (ADR 0003). It has private
   fields and a builder, like `MediaItem`.
 - **Entity ids are texts**, the ids of the driver, as everywhere in the public API.
-- **`Params::texts` is reused** for `group_members`, with the bound checked by the caller. No
-  new accessor.
+- **`Params::texts` is reused** for `group_members`. No new accessor.
 
-### Bounds
+### No limits in the library
 
-| What | Bound | When exceeded |
-| --- | --- | --- |
-| Players in `group_members` of an update | 32 | The first 32 are sent, one warning |
-| Players in `group_candidates` of an update | 64 | The first 64 are sent, one warning |
-| Name of a player | 64 characters | Cut to 64, one warning |
-| Entity id of a player | not empty | The player is left out, one warning |
-| `group_members` of a command | 1 to 32 texts, not empty | Code 400, the handler is not called |
+The library checks the type of `group_members` of a command, a list of texts, and nothing else:
+not the number of players, and nothing of what a driver reports. The Remote has limits for the
+number of members and candidates and the length of a name. They are not settled, and a copy in
+the library would drift from them. The Remote enforces them and reports what it refuses.
 
-The limits are the ones of the draft of the Integration API and of the Remote. They are
-constants next to the media player. A Remote cuts longer lists as well; the library cuts first
-so that the driver's log names the cause.
+*Alternative:* cut lists and names in the library with a warning, and refuse a command over the
+limit. Rejected by the maintainers: a duplicate of limits that are not final, and a check of
+what a Remote sends is not the library's to make.
 
-A command over the limit is refused instead of cut: a Remote never sends one, and running a
-part of a group change is worse than running none.
+This change introduces no bound.
 
 ## Risks / Trade-offs
 
 - [The contract changes before the draft of the API is merged] → the change is kept as a draft
-  pull request until then; the names are in `uc_api`, the limits are three constants.
+  pull request until then; the names are in `uc_api`.
 - [A driver reports a group for one player and not for the others] → not solved here; the book
   states the rule, and the later helper change covers it.
 - [`uc_api` moves from `v0.24.0` to the next release] → measured, see the Context: one match.
@@ -121,8 +114,7 @@ No risky surface is touched: no transport, dispatch, task or file change.
 
 ## Migration Plan
 
-Additive. Verification target: unit tests of the media player (definition, updates, limits,
-commands) and one end-to-end test with the Remote simulator (`join` reaches the handler, the
+Additive. Verification target: unit tests of the media player (definition, updates, commands) and one end-to-end test with the Remote simulator (`join` reaches the handler, the
 group attributes arrive in `entity_change`), built with the default features, without default
 features and with all features, as CI does.
 

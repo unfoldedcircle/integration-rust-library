@@ -39,8 +39,7 @@ None.
 
 ### Modified Capabilities
 
-- `media-player`: a group is reported with typed values and within the limits of the API; the
-  group commands arrive typed.
+- `media-player`: a group is reported with typed values; the group commands arrive typed.
 
 ## Impact
 

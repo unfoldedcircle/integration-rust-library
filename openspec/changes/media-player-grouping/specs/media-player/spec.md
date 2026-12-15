@@ -18,30 +18,12 @@ of objects with `entity_id` and, if set, `name`, in the order given.
 - **WHEN** a driver defines a media player with the grouping feature
 - **THEN** its definition has the feature `grouping`
 
-### Requirement: Group lists are sent within the limits of the API
-The driver SHALL send at most 32 group members and 64 group candidates, the first ones given,
-and a name of at most 64 characters, cut to 64. It SHALL leave out a player with an empty
-entity id and an empty name, and log a warning for each list it shortens and each player it
-changes or leaves out. Lengths count characters.
-
-#### Scenario: Too many members
-- **WHEN** a driver reports 40 group members
-- **THEN** the attribute `group_members` has the first 32 and a warning is logged
-
-#### Scenario: A name that is too long
-- **WHEN** a driver reports a member with a name of 100 characters
-- **THEN** the member is sent with the first 64 characters of the name
-
-#### Scenario: A member without an id
-- **WHEN** a driver reports a member with an empty entity id
-- **THEN** the attribute has the other members only
-
 ### Requirement: Group commands arrive typed
 The handler of a media player SHALL receive `join` as the command to group the players of
 `group_members` with the player, `unjoin` without `group_members` as the command that the player
 leaves its group, and `unjoin` with `group_members` as the command to remove those players from
-the group of the player. `group_members` SHALL be a list of 1 to 32 texts that are not empty;
-any other value, and a `join` without it, SHALL be answered with code 400.
+the group of the player. `group_members` SHALL be a list of texts; any other value, and a `join`
+without it, SHALL be answered with code 400. The number of players SHALL NOT be checked.
 
 #### Scenario: Joining two players
 - **WHEN** a Remote sends `join` with `group_members: ["kitchen", "bedroom"]` for a media player
@@ -56,9 +38,18 @@ any other value, and a `join` without it, SHALL be answered with code 400.
 - **THEN** the handler receives the command to remove bedroom from the group of the player
 
 #### Scenario: A join without members
-- **WHEN** a Remote sends `join` without `group_members`, or with an empty list
+- **WHEN** a Remote sends `join` without `group_members`
 - **THEN** it receives `result` with code 400 and the handler is not called
 
-#### Scenario: Too many members
-- **WHEN** a Remote sends `join` with 33 group members
+#### Scenario: A member list of the wrong type
+- **WHEN** a Remote sends `join` with `group_members: "kitchen"`
 - **THEN** it receives `result` with code 400 and the handler is not called
+
+### Requirement: Group lists are sent as the driver gives them
+The driver SHALL send the group members, the group candidates and their names as the driver
+reported them, without a limit on the number of players or the length of a name. The limits
+are the Remote's.
+
+#### Scenario: Many members
+- **WHEN** a driver reports 40 group members
+- **THEN** the attribute `group_members` has the 40 members
