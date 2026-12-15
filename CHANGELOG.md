@@ -215,6 +215,9 @@ _Changes in the next release_
 
 ### Changed
 
+- `add_voice_assistant` checks the definition as `add_entity` does: an audio configuration with other than 1 or 2
+  channels, an unknown sample rate or a profile name of the wrong length fails with `Error::InvalidEntity`. Before, it
+  was accepted.
 - The docs of the media position follow the rules of Integration API 0.21.1: when to send a new position, an update
   every 10 to 60 seconds against drift, a time on the clock of the driver's host (convert a device's own time, don't
   forward it), no new time without a new reading, and no estimated time.

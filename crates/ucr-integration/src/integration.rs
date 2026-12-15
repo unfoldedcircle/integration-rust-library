@@ -372,9 +372,10 @@ impl IntegrationBuilder {
     /// Sets which messages are logged. The default is [`MessageTracing::Off`].
     ///
     /// Traced messages are logged at debug level on the target `ucr_integration::msg`. In them
-    /// the values of `token`, `access_token`, `refresh_token`, `password`, `pin` and
-    /// `client_secret` and everything the user entered during setup are replaced by `***`, and
-    /// strings longer than 256 characters by their length.
+    /// `***` replaces the values of `token`, `access_token`, `refresh_token`, `password`, `pin`,
+    /// `client_secret` and `header_value`, the values of `cookies`, everything the user
+    /// entered during setup, and the values of the text, text area and password fields of a
+    /// setup page. Strings longer than 256 characters are replaced by their length.
     #[must_use]
     pub fn message_tracing(mut self, tracing: MessageTracing) -> Self {
         self.tracing = Some(tracing);
