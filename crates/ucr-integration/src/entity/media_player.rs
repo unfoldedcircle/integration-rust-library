@@ -457,35 +457,53 @@ impl MediaPlayerUpdate {
         self.set(Attribute::MediaDuration, seconds)
     }
 
-    /// Sets the position in the media in seconds. The Remote counts on from it, from the
-    /// [time](Self::position_updated_at) the position was measured, while the state is
-    /// playing, so report it when it jumps, not every second.
+    /// Sets the position in the media in seconds: a snapshot, valid at the
+    /// [time](Self::position_updated_at) it was read. While the state is playing, the Remote
+    /// counts on from it by itself, so don't send it every second.
+    ///
+    /// Send a new position whenever it no longer follows from the last one: when playback
+    /// starts, pauses or resumes, after a seek, fast forward or rewind, when a new media item
+    /// starts (also at 0 again), and when buffering ends. Send the state in the same update if
+    /// it changed too. While playback goes on, a position every 10 to 60 seconds corrects the
+    /// drift between the player and the Remote; more often only costs energy.
     ///
     /// A new position without its time is sent with the time the library received it, and so
     /// is the same position with a new state: a player that resumes where it paused counts
-    /// from the resume. That time comes from the clock of the host the driver runs on: a
-    /// driver on another host than the Remote, for example in Docker on a NAS, needs a clock
-    /// in sync, or the shown position is off by the difference.
+    /// from the resume.
+    ///
+    /// That time, like the one of [`position_at`](Self::position_at), comes from the clock of
+    /// the host the driver runs on. Keep that clock in sync, for example with NTP. From
+    /// Integration API 0.21.1 on, the Remote corrects a constant difference to the clock of a
+    /// driver on another host, but a clock that jumps makes the shown position jump.
     #[must_use]
     pub fn position(self, seconds: u32) -> Self {
         self.set(Attribute::MediaPosition, seconds)
     }
 
-    /// Sets the position in the media in seconds together with the time it was measured,
-    /// such as `SystemTime::now()` to restart the count at the same position, for example at 0
-    /// for the next track. The time is sent in ISO 8601, as
-    /// [`position_updated_at`](Self::position_updated_at) takes it.
+    /// Sets the position in the media in seconds together with the time it was read from the
+    /// device, on the clock of the driver's host: `SystemTime::now()` when the device
+    /// answered, not when the update is sent, if the two differ. A new time restarts the
+    /// count, also at the same position, such as 0 for the next track. The time is sent in
+    /// RFC 3339 in UTC with milliseconds, as [`position_updated_at`](Self::position_updated_at)
+    /// takes it.
     #[must_use]
     pub fn position_at(self, seconds: u32, measured: SystemTime) -> Self {
         self.position(seconds)
             .position_updated_at(crate::engine::timestamp(measured))
     }
 
-    /// Sets when the position was measured, as a date and time in ISO 8601 format, such as
-    /// `2026-12-11T10:00:00.000Z`. Give it if the device reports it; it is always sent
-    /// together with the position. Report a new time to restart the count at the same
-    /// position, such as 0 for the next track; [`position_at`](Self::position_at) takes the
-    /// time as a `SystemTime`.
+    /// Sets the time the position was read, as an RFC 3339 date and time in UTC, preferably
+    /// with milliseconds, such as `2026-12-11T10:00:00.000Z`. It is on the clock of the host
+    /// the driver runs on: a device that reports the time of its position on its own clock
+    /// needs a conversion first, for example the current time minus the age of the position.
+    /// Don't forward the device's value.
+    ///
+    /// Change the time only when the position was read again, not when another attribute
+    /// such as the volume changes: the position would be shown too far back. Leave it out
+    /// when it is not known, rather than estimating it; the library then adds the time it
+    /// received the position. A new time restarts the count, also at the same position, such
+    /// as 0 for the next track. The library always sends it together with the position.
+    /// [`position_at`](Self::position_at) takes the time as a `SystemTime`.
     #[must_use]
     pub fn position_updated_at(self, timestamp: impl Into<String>) -> Self {
         self.set(Attribute::MediaPositionUpdatedAt, timestamp.into())
