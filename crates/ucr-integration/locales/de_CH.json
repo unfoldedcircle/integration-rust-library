@@ -18,6 +18,7 @@
         "title": "Wähl dis Grät us"
       },
       "error": {
+        "configured_as": "Das Grät isch scho als {name} igrichtet.",
         "empty_id": "Es Grät i dr Sicherig het kei ID.",
         "id_twice": "Es Grät isch meh als eimal i dr Sicherig.",
         "none_chosen": "Mindestens eis Grät uswähle.",

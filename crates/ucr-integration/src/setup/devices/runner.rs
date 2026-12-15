@@ -442,9 +442,19 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
                     first
                 });
                 if self.mode == Mode::Add {
-                    candidates.retain(|candidate| !flow.devices.contains(&candidate.id));
+                    let mut configured = Vec::new();
+                    candidates.retain(|candidate| match flow.devices.matching(&candidate.id) {
+                        Some(device) => {
+                            configured.push(device);
+                            false
+                        }
+                        None => true,
+                    });
                     if candidates.is_empty() {
-                        return Err(SetupError::already_configured());
+                        return Err(match configured.as_slice() {
+                            [device] => self.configured_as(device),
+                            _ => SetupError::already_configured(),
+                        });
                     }
                 }
                 self.candidates = candidates;
@@ -542,13 +552,24 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
 
     /// Refuses a device with the id of another device: of a device paired before in this
     /// setup, or of a configured device when the device is added or another one configured.
+    /// When a device is added, a configured device that [matches](DeviceConfig::matches) the
+    /// id is named in the error.
     fn check_id(&self, device: &S::Device) -> Result<(), SetupError> {
         let id = device.id();
+        if let Mode::Add = self.mode
+            && let Some(configured) = self.flow.devices.matching(id)
+        {
+            warn!(
+                id,
+                configured = configured.id(),
+                "the device is configured already"
+            );
+            return Err(self.configured_as(&configured));
+        }
         let configured = || self.flow.devices.contains(id);
         let taken = self.done.iter().any(|done| done.id() == id)
             || match &self.mode {
-                Mode::Replace => false,
-                Mode::Add => configured(),
+                Mode::Replace | Mode::Add => false,
                 Mode::Configure(chosen) => chosen != id && configured(),
             };
         if taken {
@@ -556,6 +577,15 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
             return Err(SetupError::already_configured());
         }
         Ok(())
+    }
+
+    /// The error for a device that is configured already, as the configured device.
+    fn configured_as(&self, configured: &S::Device) -> SetupError {
+        let message = self.flow.texts.format(
+            "setup.devices.error.configured_as",
+            &Args::new().with("name", configured.name()),
+        );
+        SetupError::new(SetupErrorKind::AlreadyConfigured, message)
     }
 
     /// The event after the device was paired or a settings page applied: the next settings

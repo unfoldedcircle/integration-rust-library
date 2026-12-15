@@ -85,7 +85,9 @@ confirmation on the device, a wait for the device.
   `Confirmation::error`.
 - **The id of a device is its identity.** `Candidate::new` takes the id the device will have when it is stored
   (`DeviceConfig::id`). A device found twice with the same id is left out with a warning. When the user adds a device,
-  devices that are configured already are left out of the choice. A device that `pair`, `apply_settings` or `action`
+  devices that are configured already are left out of the choice, and a paired device that is configured already is
+  refused with an error that names it. A device with several ids, or one whose id changes with a firmware update,
+  implements `DeviceConfig::matches` to know each of its ids. A device that `pair`, `apply_settings` or `action`
   returns with the id of another configured device is refused as already configured.
 - **The values of earlier pages are kept.** `Search::values` has the values of the first page and of the search page;
   `SetupUi::answers` also those of the choice page. A later page wins for the same id. In an action, `answers` has the

@@ -34,6 +34,9 @@ struct Tv {
     port: u16,
     #[serde(default)]
     zones: u8,
+    /// Other ids of the TV, such as one of an older firmware.
+    #[serde(default)]
+    aliases: Vec<String>,
 }
 
 impl DeviceConfig for Tv {
@@ -42,6 +45,9 @@ impl DeviceConfig for Tv {
     }
     fn name(&self) -> &str {
         &self.name
+    }
+    fn matches(&self, id: &str) -> bool {
+        self.id == id || self.aliases.iter().any(|alias| alias == id)
     }
 }
 
@@ -53,12 +59,13 @@ fn tv(id: &str) -> Tv {
         volume_step: 1,
         port: 8080,
         zones: 0,
+        aliases: Vec::new(),
     }
 }
 
 /// The TVs 1 and 2 are in the network, TV 3 and TV 4, which has zones, answer at their
 /// address only; the address `speakers` has TV 1, 2 and 5, the address `twice` has TV 1 twice
-/// and TV 2. The address `tv.local` is rejected, any other finds nothing. A value `first` of
+/// and TV 2, the address `updated` has TV 11. The address `tv.local` is rejected, any other finds nothing. A value `first` of
 /// the search, as of the first page, is noted.
 ///
 /// Pairing asks for the PIN 1234; the PIN `as 1` pairs the device as TV 1, `fail` fails. The
@@ -150,6 +157,8 @@ impl DeviceSetup for TvSetup {
                 ..tv("4")
             }],
             Some("10.0.0.1") => vec![tv("1")],
+            // TV 1 after an update of its firmware.
+            Some("updated") => vec![tv("11")],
             Some("speakers") => vec![tv("1"), tv("2"), tv("5")],
             Some("twice") => {
                 let other = Tv {
@@ -1431,6 +1440,48 @@ async fn the_pages_come_in_the_languages_of_the_catalog() {
         again["error_message"]["de_DE"],
         "Es wurde kein Gerät gefunden."
     );
+}
+
+#[tokio::test]
+async fn a_configured_device_found_under_another_id_is_not_added_again() {
+    // TV 1 knows its id of the new firmware, 11.
+    let known = Tv {
+        aliases: vec!["11".into()],
+        ..tv("1")
+    };
+    let mut setup = setup_with(std::slice::from_ref(&known)).await;
+    let mut remote = setup.remote().await;
+
+    // Found by a search: the error names the configured TV.
+    start(&mut remote, true).await;
+    assert_eq!(page(&mut remote).await.0, "Configuration mode");
+    answer(&mut remote, json!({ "action": "add" })).await;
+    assert_eq!(page(&mut remote).await.0, "Setup mode");
+    answer(&mut remote, json!({ "address": "updated" })).await;
+    let event = setup_event(&mut remote).await;
+    assert_eq!(event["error"], "ALREADY_CONFIGURED", "{event}");
+    assert_eq!(
+        event["error_message"]["en"], "This device is configured already as TV 1.",
+        "{event}"
+    );
+
+    // Paired as TV 1: the same.
+    start(&mut remote, true).await;
+    assert_eq!(page(&mut remote).await.0, "Configuration mode");
+    answer(&mut remote, json!({ "action": "add" })).await;
+    assert_eq!(page(&mut remote).await.0, "Setup mode");
+    answer(&mut remote, json!({ "address": "10.0.0.3" })).await;
+    assert_eq!(page(&mut remote).await.0, "Pairing");
+    answer(&mut remote, json!({ "pin": "as 1" })).await;
+    let event = setup_event(&mut remote).await;
+    assert_eq!(event["error"], "ALREADY_CONFIGURED", "{event}");
+    assert_eq!(
+        event["error_message"]["en"], "This device is configured already as TV 1.",
+        "{event}"
+    );
+
+    setup.no_change().await;
+    assert_eq!(setup.devices.all(), [known]);
 }
 
 #[tokio::test]

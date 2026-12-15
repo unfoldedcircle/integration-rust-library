@@ -50,7 +50,7 @@ pub struct SetupError {
 }
 
 impl SetupError {
-    fn new(kind: SetupErrorKind, message: impl Into<Text>) -> Self {
+    pub(crate) fn new(kind: SetupErrorKind, message: impl Into<Text>) -> Self {
         Self {
             kind,
             message: Some(message.into()),

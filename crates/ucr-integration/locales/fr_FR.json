@@ -18,6 +18,7 @@
         "title": "Sélectionnez votre appareil"
       },
       "error": {
+        "configured_as": "Cet appareil est déjà configuré sous le nom {name}.",
         "empty_id": "Un appareil de la sauvegarde n'a pas d'identifiant.",
         "id_twice": "Un appareil figure plus d'une fois dans la sauvegarde.",
         "none_chosen": "Sélectionnez au moins un appareil.",
