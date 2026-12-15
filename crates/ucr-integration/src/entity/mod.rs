@@ -31,6 +31,8 @@ pub use self::climate::{
 pub use self::cover::{
     Cover, CoverCommand, CoverDeviceClass, CoverFeature, CoverState, CoverUpdate,
 };
+#[cfg(any(test, feature = "testing"))]
+pub use self::handle::ReportedUpdates;
 pub use self::handle::{CommandHandler, EntityHandle};
 pub(crate) use self::handle::{add, add_media_player, add_voice_assistant};
 pub use self::ir_emitter::{IrEmitter, IrEmitterCommand, IrEmitterState, IrEmitterUpdate};
@@ -174,6 +176,22 @@ impl<K: EntityKind> Entity<K> {
         &self.def.entity_id
     }
 
+    /// The definition as a Remote receives it in `available_entities`: the id, the type, the
+    /// name, the features, the options and the other fields that are set, without the
+    /// attributes. For the tests of a driver that builds its entities.
+    ///
+    /// ```
+    /// use ucr_integration::entity::{Switch, SwitchFeature};
+    ///
+    /// let lamp = Switch::entity("switch.desk", "Desk lamp").with_features([SwitchFeature::Toggle]);
+    /// let definition = lamp.definition();
+    /// assert_eq!(definition["entity_type"], "switch");
+    /// assert_eq!(definition["features"], serde_json::json!(["toggle"]));
+    /// ```
+    pub fn definition(&self) -> Value {
+        serde_json::to_value(&self.def).expect("a definition serializes to JSON")
+    }
+
     /// Sets the icon, for example `uc:light`. Without one the Remote uses the icon of the
     /// entity type.
     #[must_use]
@@ -238,8 +256,9 @@ pub enum CommandError {
 }
 
 impl CommandError {
-    /// The status code of the response.
-    pub(crate) fn status(&self) -> u16 {
+    /// The status code of the response the Remote gets, such as 503 for
+    /// [`ServiceUnavailable`](Self::ServiceUnavailable).
+    pub fn status(&self) -> u16 {
         match self {
             Self::BadRequest(_) => 400,
             Self::NotFound(_) => 404,

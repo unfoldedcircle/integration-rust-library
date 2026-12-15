@@ -11,6 +11,9 @@ _Changes in the next release_
 
 ### Added
 
+- For the tests of a command handler, with the feature `testing`: `EntityHandle::for_test(id)` returns a handle of no
+  running driver and the `ReportedUpdates` of it. `CommandError::status` is public, and `Entity::definition()` returns
+  the definition as a Remote receives it.
 - A first setup of the standard setup flow can restore a backup: the first page of the library has the choice
   `setup_mode` between a new device and a restore, which shows the backup page empty. A driver with a first page of its
   own adds `DeviceSetupFlow::restore_field()` to it. `SetupFlow::first_page_fields` lets a flow add fields to the first

@@ -1,8 +1,9 @@
 # Testing a driver
 
-A driver is tested without a Remote and without a device. There are three ways:
+A driver is tested without a Remote and without a device. There are four ways:
 
 - **Plain functions** are tested as they are. The declared settings pages of a setup are such functions.
+- **A command handler** runs with a test handle of its entity, which keeps the updates the handler reports.
 - **The pages of a setup** are answered by a `SetupScript`, so the driver's `discover`, `pair` and actions run in a unit
   test.
 - **The whole driver** runs against `RemoteSimulator` of the crate `ucr-integration-testing`, which plays the Remote.
@@ -48,6 +49,32 @@ async fn a_startup_volume_above_the_maximum_is_rejected() {
 ```
 
 Run them with `cargo test --example setup_receiver`.
+
+## A command handler and an entity definition
+
+With the feature `testing` ([how to enable it](#the-drivers-part-of-a-setup-setupscript)), `EntityHandle::for_test(id)` returns a handle of no running driver and the
+updates reported with it. A command handler runs with it as a plain function. `CommandError::status` is the status code
+the Remote would get:
+
+```rust
+let (lamp, mut updates) = EntityHandle::<Switch>::for_test("switch.lamp");
+switch(lamp.clone(), SwitchCommand::On).await.unwrap();
+assert_eq!(updates.next().unwrap()["state"], "ON");
+
+let error = switch(lamp, SwitchCommand::Toggle).await.unwrap_err();
+assert_eq!(error.status(), 501);
+```
+
+`next()` returns the attributes of the next update by their names in the Integration API, or `None`. The other calls
+of a test handle, such as `redefine`, fail with `Error::Stopped`.
+
+`Entity::definition()` returns the definition as a Remote receives it in `available_entities`, with the features,
+the options and the simple commands. It needs no feature, so a test checks what the driver builds:
+
+```rust
+let lamp = Switch::entity("switch.desk", "Desk lamp").with_features([SwitchFeature::Toggle]);
+assert_eq!(lamp.definition()["features"], json!(["toggle"]));
+```
 
 ## The driver's part of a setup: `SetupScript`
 

@@ -227,6 +227,73 @@ pub struct EntityHandle<K: EntityKind> {
     kind: PhantomData<fn() -> K>,
 }
 
+/// How many updates of a [test handle](EntityHandle::for_test) wait to be read.
+#[cfg(any(test, feature = "testing"))]
+const TEST_UPDATES: usize = 256;
+
+#[cfg(any(test, feature = "testing"))]
+impl<K: EntityKind> EntityHandle<K> {
+    /// A handle of an entity of no running driver, for the test of a command handler, and the
+    /// updates the handler reports with it. Needs the feature `testing`; enable it in the
+    /// dev-dependencies of the driver.
+    ///
+    /// [`update`](Self::update) keeps the attributes for [`ReportedUpdates`]; the other
+    /// calls of the handle fail with [`Error::Stopped`]. At most 256 updates wait to be read.
+    ///
+    /// ```
+    /// use ucr_integration::entity::{
+    ///     CommandError, CommandHandler, EntityHandle, Switch, SwitchCommand, SwitchState,
+    /// };
+    ///
+    /// async fn switch(lamp: EntityHandle<Switch>, command: SwitchCommand) -> Result<(), CommandError> {
+    ///     match command {
+    ///         SwitchCommand::On => lamp.update(SwitchState::On).await.ok(),
+    ///         _ => return Err(CommandError::NotImplemented("only on".into())),
+    ///     };
+    ///     Ok(())
+    /// }
+    ///
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() {
+    /// let (lamp, mut updates) = EntityHandle::<Switch>::for_test("switch.lamp");
+    /// switch(lamp.clone(), SwitchCommand::On).await.unwrap();
+    /// assert_eq!(updates.next().unwrap()["state"], "ON");
+    ///
+    /// let error = switch(lamp, SwitchCommand::Toggle).await.unwrap_err();
+    /// assert_eq!(error.status(), 501);
+    /// assert!(updates.next().is_none());
+    /// # }
+    /// ```
+    pub fn for_test(id: &str) -> (Self, ReportedUpdates) {
+        let (commands, received) = mpsc::channel(TEST_UPDATES);
+        (Self::new(id, commands), ReportedUpdates { received })
+    }
+}
+
+/// The updates a [test handle](EntityHandle::for_test) reported. Needs the feature `testing`.
+#[cfg(any(test, feature = "testing"))]
+#[derive(Debug)]
+pub struct ReportedUpdates {
+    received: mpsc::Receiver<Command>,
+}
+
+/// The attributes of each update, by their names in the Integration API, such as
+/// `{"state": "ON"}`. `next` returns `None` when no update waits; a later update is returned by
+/// a later call.
+#[cfg(any(test, feature = "testing"))]
+impl Iterator for ReportedUpdates {
+    type Item = serde_json::Map<String, serde_json::Value>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        while let Ok(command) = self.received.try_recv() {
+            if let Command::Input(Input::UpdateEntity { attributes, .. }) = command {
+                return Some(attributes);
+            }
+        }
+        None
+    }
+}
+
 impl<K: EntityKind> EntityHandle<K> {
     pub(crate) fn new(id: &str, commands: mpsc::Sender<Command>) -> Self {
         Self {
