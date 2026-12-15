@@ -5,7 +5,7 @@ the Remote, the two ways to write one, and walks through the examples. The [refe
 the setup API. The types are in `ucr_integration::setup` unless the text says otherwise; their documentation is in the
 crate (`cargo doc --open -p ucr-integration`).
 
-The code excerpts are copied from the [examples](https://github.com/unfoldedcircle/integration-rust-library/tree/main/crates/ucr-integration/examples). The examples are the source:
+The code excerpts are copied from the [examples](https://github.com/unfoldedcircle/integration-rust-sdk/tree/main/crates/ucr-integration/examples). The examples are the source:
 they compile, run and are kept up to date with the library.
 
 - [How a setup runs on the Remote](#how-a-setup-runs-on-the-remote)
@@ -52,7 +52,7 @@ the same Remote aborts the old one, and starts after the old flow has returned.
 | A setup that fits no such outline | an own flow: a `SetupFlow`, often an `async fn` that takes a `SetupContext` | the whole conversation, top to bottom |
 
 Both are given to `IntegrationBuilder::setup`. The standard flow is an own flow too: `DeviceSetupFlow` implements
-`SetupFlow`. [ADR 0006](https://github.com/unfoldedcircle/integration-rust-library/blob/main/docs/adr/0006-a-setup-flow-is-one-asynchronous-function.md) explains the decision.
+`SetupFlow`. [ADR 0006](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/docs/adr/0006-a-setup-flow-is-one-asynchronous-function.md) explains the decision.
 
 Start with the standard flow. It has the menu of a later setup, the search, the choice of a device, the backup and the
 storage, in every language of the library, and the driver cannot get them wrong.

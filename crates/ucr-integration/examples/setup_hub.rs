@@ -17,7 +17,7 @@
 //! integration with the URL `ws://<address of this computer>:9103` and start its setup. The
 //! hubs are kept in `hubs.json`. The cookbook walks through this example in the chapter "The
 //! examples":
-//! <https://unfoldedcircle.github.io/integration-rust-library/setup/examples.html>
+//! <https://unfoldedcircle.github.io/integration-rust-sdk/setup/examples.html>
 
 use std::net::IpAddr;
 use std::time::Duration;

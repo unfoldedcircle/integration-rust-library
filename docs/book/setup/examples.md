@@ -3,16 +3,16 @@
 Each example simulates its devices in the process: no hardware is needed. Run one, register it in the Remote as an
 external integration with the URL `ws://<address of this computer>:<port>`, and start its setup. Each has its own port,
 so several can run at once. Its first page says what it shows, and its texts are in
-[`examples/locales`](https://github.com/unfoldedcircle/integration-rust-library/tree/main/crates/ucr-integration/examples/locales), in English and German.
+[`examples/locales`](https://github.com/unfoldedcircle/integration-rust-sdk/tree/main/crates/ucr-integration/examples/locales), in English and German.
 
 | Example | Port | Shows |
 |---|---|---|
-| [`setup_tv`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/setup_tv.rs) | 9101 | the smallest standard flow: one device, an address, no pairing, one settings page |
-| [`setup_media`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/setup_media.rs) | 9102 | a pairing that is a conversation, a choice field, an own action for a device |
-| [`setup_hub`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/setup_hub.rs) | 9103 | several devices at once, a page that moves on by itself, own actions, backup and log level pages |
-| [`setup_receiver`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/setup_receiver.rs) | 9104 | several settings pages with validation, `configure`, unit tests of the declared pages |
-| [`setup`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/setup.rs) | 9095 | an own flow with a `SetupContext` |
-| [`devices`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/devices.rs) | 9094 | the standard flow with a running driver that follows the stored devices |
+| [`setup_tv`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/setup_tv.rs) | 9101 | the smallest standard flow: one device, an address, no pairing, one settings page |
+| [`setup_media`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/setup_media.rs) | 9102 | a pairing that is a conversation, a choice field, an own action for a device |
+| [`setup_hub`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/setup_hub.rs) | 9103 | several devices at once, a page that moves on by itself, own actions, backup and log level pages |
+| [`setup_receiver`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/setup_receiver.rs) | 9104 | several settings pages with validation, `configure`, unit tests of the declared pages |
+| [`setup`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/setup.rs) | 9095 | an own flow with a `SetupContext` |
+| [`devices`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/devices.rs) | 9094 | the standard flow with a running driver that follows the stored devices |
 
 ```shell
 cargo run --example setup_tv

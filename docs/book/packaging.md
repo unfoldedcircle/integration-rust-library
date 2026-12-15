@@ -5,7 +5,7 @@ connects to it as an external integration. The code is the same. What changes is
 environment tells it.
 
 This chapter starts from a driver generated from the
-[template](https://github.com/unfoldedcircle/integration-rust-library/tree/main/template), see the
+[template](https://github.com/unfoldedcircle/integration-rust-sdk/tree/main/template), see the
 [quick start](quick-start.md#a-driver-of-your-own).
 
 ## `driver.json` and `DriverMetadata`
@@ -226,7 +226,7 @@ cryptography of its own: the driver installs a rustls `CryptoProvider` once, bef
 
 ```toml
 [dependencies]
-ucr-integration = { git = "https://github.com/unfoldedcircle/integration-rust-library", features = ["tls"] }
+ucr-integration = { git = "https://github.com/unfoldedcircle/integration-rust-sdk", features = ["tls"] }
 ```
 
 ```rust

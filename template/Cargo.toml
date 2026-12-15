@@ -7,7 +7,7 @@ publish = false
 [dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 tracing = "0.1"
-ucr-integration = { git = "https://github.com/unfoldedcircle/integration-rust-library" }
+ucr-integration = { git = "https://github.com/unfoldedcircle/integration-rust-sdk" }
 
 [profile.release]
 # Small and fast enough for the Remote.

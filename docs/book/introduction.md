@@ -10,7 +10,7 @@ driver, sets it up, subscribes to its entities and sends them commands. The libr
 ⚠️ The library is under development and not ready for use yet. Its interface can still change.
 
 This book is a cookbook: it shows how to do things with the library, with code from the
-[examples](https://github.com/unfoldedcircle/integration-rust-library/tree/main/crates/ucr-integration/examples). The
+[examples](https://github.com/unfoldedcircle/integration-rust-sdk/tree/main/crates/ucr-integration/examples). The
 types are documented in the crate (`cargo doc --open -p ucr-integration`).
 
 - [Quick start](quick-start.md): run an example, read a minimal driver, and start a driver of your own.
@@ -33,4 +33,4 @@ The crates:
 - `ucr-integration`: the library for the driver.
 - `ucr-integration-testing`: a simulated Remote for testing a driver without a device.
 
-The source is on [GitHub](https://github.com/unfoldedcircle/integration-rust-library).
+The source is on [GitHub](https://github.com/unfoldedcircle/integration-rust-sdk).

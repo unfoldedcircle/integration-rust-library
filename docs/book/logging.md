@@ -31,7 +31,7 @@ and keep the others you need:
 
 ```toml
 [dependencies]
-ucr-integration = { git = "https://github.com/unfoldedcircle/integration-rust-library", default-features = false, features = ["mdns"] }
+ucr-integration = { git = "https://github.com/unfoldedcircle/integration-rust-sdk", default-features = false, features = ["mdns"] }
 ```
 
 Without the feature there is no `LogHandle`, so the standard setup has no log level page.
@@ -143,8 +143,8 @@ let flow = DeviceSetupFlow::new(tv_setup, devices).with_log_level(log);
 The menu of a later setup then has the action `log_level` ("Change the log level") as its last entry. Its page has a
 note and a dropdown: "Default (info)", with the default level in brackets, and the five levels. The choice is an
 override: it stays until the user sets it back to the default. The page needs no device. The examples
-[`devices`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/devices.rs)
-and [`setup_hub`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/setup_hub.rs)
+[`devices`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/devices.rs)
+and [`setup_hub`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/setup_hub.rs)
 use it.
 
 **In a setup of your own.** Put one of the fields on a page and apply the answer:

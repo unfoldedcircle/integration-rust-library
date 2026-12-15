@@ -5,7 +5,7 @@
 | **Status**     | Accepted                                                         |
 | **Supersedes** | — (none)                                                         |
 | **Date**       | 2026-12-14 (first 2026-12-11; changed in place before the first release) |
-| **Deciders**   | integration-rust-library maintainers                             |
+| **Deciders**   | integration-rust-sdk maintainers                                 |
 | **Related**    | changes `setup-flow`, `setup-flow-redesign`                      |
 
 ## Context

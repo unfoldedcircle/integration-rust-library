@@ -4,9 +4,9 @@ This page is for people who move a driver from the Python or Node.js library, or
 `ucr-integration`. Many things a driver did there are done by the library here, and some are done differently on
 purpose. Each section says what a driver did, what to do instead, and why.
 
-To start, generate a new driver from the [template](https://github.com/unfoldedcircle/integration-rust-library/tree/main/template) (see the [quick start](quick-start.md#a-driver-of-your-own)), then move the code of the old
+To start, generate a new driver from the [template](https://github.com/unfoldedcircle/integration-rust-sdk/tree/main/template) (see the [quick start](quick-start.md#a-driver-of-your-own)), then move the code of the old
 driver into it. The types named here are documented in the crate (`cargo doc --open`); the
-[examples](https://github.com/unfoldedcircle/integration-rust-library/tree/main/crates/ucr-integration/examples) are drivers that can be run.
+[examples](https://github.com/unfoldedcircle/integration-rust-sdk/tree/main/crates/ucr-integration/examples) are drivers that can be run.
 
 ## Entity state: report it once
 
@@ -23,7 +23,7 @@ delivers them:
 - the answer to `get_entity_states`, without asking the driver.
 
 There is no handler for `subscribe_events`, standby or `get_entity_states`. An update with the value an entity has
-already is not sent ([ADR 0005](https://github.com/unfoldedcircle/integration-rust-library/blob/main/docs/adr/0005-one-entity-registry-the-library-owns-entity-state.md)).
+already is not sent ([ADR 0005](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/docs/adr/0005-one-entity-registry-the-library-owns-entity-state.md)).
 
 ## Remote events: ask whether the device is wanted
 
@@ -40,8 +40,8 @@ then:
   `woken` short, since it comes more often than only after standby;
 - `Supervisor` does both for you, with a backoff between failed attempts.
 
-See the examples [device](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/device.rs) and
-[supervisor](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/supervisor.rs).
+See the examples [device](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/device.rs) and
+[supervisor](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/supervisor.rs).
 
 ## Device state: the driver's, not a device's
 
@@ -51,7 +51,7 @@ See the examples [device](https://github.com/unfoldedcircle/integration-rust-lib
 `IntegrationHandle::set_device_state`. Set `Error` or `Disconnected` only when the driver cannot work at all: a Remote
 may stop talking to it. The connection of a device goes to `DeviceHandle::set_connection` instead: while a device is
 unreachable, and while it connects again after that, its entities show as unavailable
-([ADR 0010](https://github.com/unfoldedcircle/integration-rust-library/blob/main/docs/adr/0010-the-device-state-is-the-drivers-not-a-devices.md)).
+([ADR 0010](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/docs/adr/0010-the-device-state-is-the-drivers-not-a-devices.md)).
 
 `Connecting` is optional, and it keeps the states of the entities when the device was connected or disconnected
 before: entities don't show as unavailable each time a Remote wakes up or subscribes. `Supervisor` always reports
@@ -89,7 +89,7 @@ changes them.
 (`IntegrationBuilder::command_timeout`), counted from its arrival. A command that takes longer holds up the next one,
 and is answered as timed out; a command whose time ran out while it waited is not run. Start the sending in a task of
 its own, answer `Ok` at once, and let the next command stop it between two sends. The example
-[long_command](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/long_command.rs) shows how.
+[long_command](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/long_command.rs) shows how.
 
 ## Images: a URL the Remote can fetch
 
@@ -117,7 +117,7 @@ Don't carry these over from the old driver:
 
 | The old driver had | Use instead |
 |---|---|
-| Its own mDNS daemon, to find devices | `IntegrationHandle::discovery` ([ADR 0008](https://github.com/unfoldedcircle/integration-rust-library/blob/main/docs/adr/0008-discovery-and-advertisement-go-through-providers.md)) |
+| Its own mDNS daemon, to find devices | `IntegrationHandle::discovery` ([ADR 0008](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/docs/adr/0008-discovery-and-advertisement-go-through-providers.md)) |
 | Its own JSON configuration file | `config::ConfigStore`, or `config::DeviceStore` for a list of devices |
 | A setup with a menu to add, change and remove devices, and to back them up | `setup::DeviceSetupFlow` with a `setup::DeviceSetup`: the driver writes how a device is found (`discover`) and paired (`pair`); see the [setup guide](setup/index.md) |
 | Settings pages after pairing, an extra field on the search or choice page, its own menu entries | `DeviceSetup::SETTINGS_PAGES` with `settings_form` and `apply_settings`; `DeviceSetupFlow::search_field` and `choice_field`; `DeviceSetup::menu_actions` and `action` |

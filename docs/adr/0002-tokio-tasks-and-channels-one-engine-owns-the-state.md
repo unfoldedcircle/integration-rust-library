@@ -5,7 +5,7 @@
 | **Status**     | Accepted                                                         |
 | **Supersedes** | — (none)                                                         |
 | **Date**       | 2026-12-11                                                       |
-| **Deciders**   | integration-rust-library maintainers                             |
+| **Deciders**   | integration-rust-sdk maintainers                                 |
 | **Related**    | change `ws-server-core`                                          |
 
 ## Context

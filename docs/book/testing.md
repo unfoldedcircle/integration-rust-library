@@ -12,7 +12,7 @@ A driver is tested without a Remote and without a device. There are three ways:
 `settings_form` and `apply_settings` of a `DeviceSetup` are plain functions, so they are tested without a Remote.
 `SettingsContext::new(is_new, expert)` makes the context of a page, and `InputValues` can be collected from pairs of
 field id and value. The tests of
-[`setup_receiver`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/setup_receiver.rs)
+[`setup_receiver`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/setup_receiver.rs)
 do this:
 
 ```rust
@@ -56,7 +56,7 @@ Run them with `cargo test --example setup_receiver`.
 
 ```toml
 [dev-dependencies]
-ucr-integration = { git = "https://github.com/unfoldedcircle/integration-rust-library", features = ["testing"] }
+ucr-integration = { git = "https://github.com/unfoldedcircle/integration-rust-sdk", features = ["testing"] }
 ```
 
 Each answer names its page by the page's id (`Form::id`) or, for a page without an id, by its English title. A page the
@@ -125,10 +125,10 @@ Add it as a development dependency, next to the library:
 
 ```toml
 [dependencies]
-ucr-integration = { git = "https://github.com/unfoldedcircle/integration-rust-library" }
+ucr-integration = { git = "https://github.com/unfoldedcircle/integration-rust-sdk" }
 
 [dev-dependencies]
-ucr-integration-testing = { git = "https://github.com/unfoldedcircle/integration-rust-library" }
+ucr-integration-testing = { git = "https://github.com/unfoldedcircle/integration-rust-sdk" }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt"] }
 ```
@@ -208,7 +208,7 @@ Remote, and answers pings.
 `start_setup(reconfigure, first_page)` starts a setup as the Remote does after its first page, and returns a session
 that answers the pages. The driver's page ids are not sent to the Remote, so the session knows a page by its English
 title. From
-[`tests/setup.rs`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/setup.rs):
+[`tests/setup.rs`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/tests/setup.rs):
 
 ```rust
 let mut setup = remote
@@ -239,7 +239,7 @@ A `SetupPage` has the `title`, `field_ids`, `field(id)` as on the wire, `items(i
 and the `error` and `error_message` it was shown again with.
 
 [Testing a flow](setup/reference.md#testing-a-flow) lists the messages of a setup, for a test that sends them itself.
-[`tests/device_setup.rs`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/device_setup.rs)
+[`tests/device_setup.rs`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/tests/device_setup.rs)
 tests the standard flow this way. Keep the store of the test in a directory of its own
 (`DeviceStore::with(ConfigStore::at(path))`).
 
@@ -254,8 +254,8 @@ tests the standard flow this way. Keep the store of the test in a directory of i
 - **A test of a long timeout** skips the wait with Tokio's paused clock. The crate documentation of
   `ucr-integration-testing` has an example.
 
-The [README of the crate](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration-testing/README.md)
+The [README of the crate](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration-testing/README.md)
 has a whole first test. The tests of the library use the simulator for every part of the API: see
-[crates/ucr-integration/tests](https://github.com/unfoldedcircle/integration-rust-library/tree/main/crates/ucr-integration/tests),
+[crates/ucr-integration/tests](https://github.com/unfoldedcircle/integration-rust-sdk/tree/main/crates/ucr-integration/tests),
 for example `setup.rs` for a setup flow, `voice.rs` for a voice session and `entities.rs` for subscriptions and
 updates.
