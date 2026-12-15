@@ -245,8 +245,10 @@ source and the fallback.
 
 - **Declared pages** are plain functions: call `settings_form` and `apply_settings` with values collected into
   `InputValues`, as the tests of [`setup_receiver`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/setup_receiver.rs) do.
+- **The driver's part** (`discover`, `pair`, the own actions) runs with a `SetupScript`, which answers the pages from a
+  script; see [Testing a driver](../testing.md#the-drivers-part-of-a-setup-setupscript).
 - **The whole flow** runs against `RemoteSimulator` of the crate `ucr-integration-testing`, which plays the Remote. Start
-  the driver with the flow on a free local port, connect the simulator, and send the messages of a setup.
+  the driver with the flow on a free local port, connect the simulator, and run the setup with `start_setup`, or send its messages yourself.
   [`tests/device_setup.rs`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/device_setup.rs) tests the standard flow this way, and
   [`tests/setup.rs`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/setup.rs) own flows. Keep the store of the test in a directory
   of its own (`DeviceStore::with(ConfigStore::at(path))`). A page that moves on by itself may take longer than the
