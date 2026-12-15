@@ -1487,8 +1487,11 @@ impl Core {
                         if !session.supports(&record.def.entity_type) {
                             continue;
                         }
-                        let attributes = effective(&self.devices, record);
-                        if !attributes.is_empty() {
+                        let mut attributes = effective(&self.devices, record);
+                        // An entity without a state yet is unknown: the Remote may still show
+                        // it as unavailable from an earlier subscription.
+                        attributes.entry(STATE).or_insert(UNKNOWN.into());
+                        {
                             send(outgoing::entity_change(&EntityState {
                                 entity_type: &record.def.entity_type,
                                 entity_id: &record.def.entity_id,
@@ -1719,7 +1722,10 @@ impl Core {
             if let Some(record) = self.entities.get(&id)
                 && session.subscriptions.contains(&id)
             {
-                let attributes = effective(&self.devices, record);
+                let mut attributes = effective(&self.devices, record);
+                // As a change of the connection sends it: an entity without a state yet is
+                // unknown, also after it was unavailable.
+                attributes.entry(STATE).or_insert(UNKNOWN.into());
                 send(outgoing::entity_change(&EntityState {
                     entity_type: &record.def.entity_type,
                     entity_id: &id,
@@ -2715,9 +2721,13 @@ mod tests {
         core.handle(request(1, 4, "get_entity_states", None));
 
         let effects = subscribe(&mut core, 1, &["a", "empty", "later", "a"]);
+        // An entity without a state yet is unknown.
         assert_eq!(
             changes(&effects),
-            [json!({ "to": 1, "id": "a", "attributes": { "state": "ON" } })]
+            [
+                json!({ "to": 1, "id": "a", "attributes": { "state": "ON" } }),
+                json!({ "to": 1, "id": "empty", "attributes": { "state": "UNKNOWN" } })
+            ]
         );
         // Subscribed already: nothing new.
         assert!(subscribe(&mut core, 1, &["a"]).is_empty());
@@ -2735,6 +2745,32 @@ mod tests {
         ));
         let effects = subscribe(&mut core, 1, &[]);
         assert_eq!(changes(&effects).len(), 2);
+    }
+
+    #[test]
+    fn an_entity_without_a_state_is_unknown_when_its_device_is_back_during_standby() {
+        use DeviceConnection::{Connected, Unreachable};
+        let mut core = core_with(&[1]);
+        core.add_device("x".into(), T).unwrap();
+        add_to(&mut core, "x", Switch::entity("x1", "X1"));
+        core.handle(request(1, 4, "get_entity_states", None));
+        subscribe(&mut core, 1, &["x1"]);
+
+        let effects = connection(&mut core, "x", Unreachable);
+        assert_eq!(
+            changes(&effects),
+            [json!({ "to": 1, "id": "x1", "attributes": { "state": "UNAVAILABLE" } })]
+        );
+        core.handle(event(1, "enter_standby"));
+        assert!(changes(&connection(&mut core, "x", Connected)).is_empty());
+        let effects = core.handle(event(1, "exit_standby"));
+        let missed: Vec<_> = effects
+            .iter()
+            .filter(|e| matches!(e, Effect::Send { message, .. } if message.msg.as_deref() == Some("entity_change")))
+            .map(data)
+            .collect();
+        assert_eq!(missed.len(), 1, "{:?}", summary(&effects));
+        assert_eq!(missed[0]["attributes"], json!({ "state": "UNKNOWN" }));
     }
 
     #[test]
@@ -4563,6 +4599,251 @@ mod tests {
                         .filter(|s| s["to"] == conn && s["req_id"] == id)
                         .count();
                     prop_assert!(answers <= 1, "{:?}", summary(&effects));
+                }
+            }
+        }
+
+        // ---- with entities and a device ------------------------------------------------------
+
+        /// The entities of the model: two of the device `tv`, one on its own, and an id that
+        /// is no entity.
+        const IDS: [&str; 4] = ["media_player.tv", "switch.tv", "switch.lamp", "switch.none"];
+        const TV: [&str; 2] = ["media_player.tv", "switch.tv"];
+        const CONNS: [ConnId; 2] = [1, 2];
+
+        #[derive(Debug, Clone)]
+        enum Step {
+            /// Subscribes to the ids, all with none.
+            Subscribe(ConnId, Vec<&'static str>),
+            Unsubscribe(ConnId, Vec<&'static str>),
+            ReadStates(ConnId),
+            Event(ConnId, &'static str),
+            /// The driver reports attributes of an entity.
+            Update(&'static str, Value),
+            Connection(DeviceConnection),
+        }
+
+        fn ids() -> impl Strategy<Value = Vec<&'static str>> {
+            prop::collection::vec(prop::sample::select(IDS.as_slice()), 0..3)
+        }
+
+        fn update() -> impl Strategy<Value = (&'static str, Value)> {
+            let on_off = prop::sample::select(["ON", "OFF"].as_slice());
+            let switch = (
+                prop::sample::select(["switch.tv", "switch.lamp"].as_slice()),
+                on_off,
+            )
+                .prop_map(|(id, state)| (id, json!({ "state": state })));
+            let player = (
+                prop::sample::select(["PLAYING", "PAUSED"].as_slice()),
+                prop::option::of(0u32..3),
+                prop::option::of(0u8..3),
+            )
+                .prop_map(|(state, position, volume)| {
+                    let mut attributes = json!({ "state": state });
+                    if let Some(position) = position {
+                        attributes["media_position"] = json!(position);
+                    }
+                    if let Some(volume) = volume {
+                        attributes["volume"] = json!(volume);
+                    }
+                    ("media_player.tv", attributes)
+                });
+            prop_oneof![switch, player]
+        }
+
+        fn step() -> impl Strategy<Value = Step> {
+            let conn = prop::sample::select(CONNS.as_slice());
+            let events = ["enter_standby", "exit_standby", "connect", "disconnect"];
+            let connections = [
+                DeviceConnection::Connected,
+                DeviceConnection::Connecting,
+                DeviceConnection::Disconnected,
+                DeviceConnection::Unreachable,
+            ];
+            prop_oneof![
+                2 => (conn.clone(), ids()).prop_map(|(c, ids)| Step::Subscribe(c, ids)),
+                1 => (conn.clone(), ids()).prop_map(|(c, ids)| Step::Unsubscribe(c, ids)),
+                2 => conn.clone().prop_map(Step::ReadStates),
+                3 => (conn, prop::sample::select(events.to_vec()))
+                    .prop_map(|(c, e)| Step::Event(c, e)),
+                4 => update().prop_map(|(id, attributes)| Step::Update(id, attributes)),
+                1 => prop::sample::select(connections.to_vec()).prop_map(Step::Connection),
+            ]
+        }
+
+        /// What a Remote did, and what it knows of the entities from what it received.
+        #[derive(Debug, Default)]
+        struct RemoteModel {
+            standby: bool,
+            disconnected: bool,
+            read_states: bool,
+            subscribed: BTreeSet<&'static str>,
+            known: BTreeMap<String, Map<String, Value>>,
+        }
+
+        impl RemoteModel {
+            fn subscribe(&mut self, ids: &[&'static str]) {
+                match ids {
+                    [] => self.subscribed.extend(IDS),
+                    ids => self.subscribed.extend(ids),
+                }
+            }
+
+            fn unsubscribe(&mut self, ids: &[&'static str]) {
+                match ids {
+                    [] => self.subscribed.clear(),
+                    ids => ids.iter().for_each(|id| {
+                        self.subscribed.remove(id);
+                    }),
+                }
+            }
+
+            /// Whether the Remote uses the entities it subscribed to.
+            fn uses(&self) -> bool {
+                !self.standby && !self.disconnected
+            }
+        }
+
+        /// A core with the entities of the model and two authenticated Remotes.
+        fn core_with_entities() -> Core {
+            use crate::entity::MediaPlayer;
+            let mut core = core_with(&CONNS);
+            core.add_device("tv".into(), T).unwrap();
+            add_to(
+                &mut core,
+                "tv",
+                MediaPlayer::entity("media_player.tv", "TV"),
+            );
+            add_to(&mut core, "tv", Switch::entity("switch.tv", "TV power"));
+            add(&mut core, Switch::entity("switch.lamp", "Lamp"));
+            core
+        }
+
+        proptest! {
+            /// Whatever Remotes and the driver do, each Remote that read the states and is
+            /// awake knows the current attributes of every entity it subscribed to; it gets
+            /// changes only of entities it subscribed to and only while awake; each request is
+            /// answered once; and the device is wanted while an awake, connected Remote
+            /// subscribes to one of its entities.
+            #[test]
+            fn remotes_and_the_driver_agree_on_the_entities(steps in prop::collection::vec(step(), 1..40)) {
+                let mut core = core_with_entities();
+                let mut remotes: BTreeMap<ConnId, RemoteModel> =
+                    CONNS.iter().map(|&c| (c, RemoteModel::default())).collect();
+                let mut wanted = false;
+                for (id, step) in (100u32..).zip(steps) {
+                    let ids = |ids: &[&str]| Some(json!({ "entity_ids": ids }));
+                    // The input, and the Remote that sent a request.
+                    let (input, asked) = match &step {
+                        Step::Subscribe(c, list) => (request(*c, id, "subscribe_events", ids(list)), Some(*c)),
+                        Step::Unsubscribe(c, list) => (request(*c, id, "unsubscribe_events", ids(list)), Some(*c)),
+                        Step::ReadStates(c) => (request(*c, id, "get_entity_states", None), Some(*c)),
+                        Step::Event(c, name) => (event(*c, name), None),
+                        Step::Update(entity, attributes) => (
+                            Input::UpdateEntity {
+                                id: (*entity).to_owned(),
+                                instance: T,
+                                attributes: attributes.as_object().unwrap().clone(),
+                            },
+                            None,
+                        ),
+                        Step::Connection(c) => (
+                            Input::SetConnection { device: "tv".into(), instance: T, connection: *c },
+                            None,
+                        ),
+                    };
+                    // A request in standby first ends the standby and sends what was missed,
+                    // with the subscriptions from before the request.
+                    let before: BTreeMap<ConnId, BTreeSet<&str>> =
+                        remotes.iter().map(|(c, r)| (*c, r.subscribed.clone())).collect();
+                    // The model after the step: a request or `connect` ends a standby.
+                    if let Some(c) = asked {
+                        remotes.get_mut(&c).unwrap().standby = false;
+                    }
+                    match &step {
+                        Step::Subscribe(c, list) => remotes.get_mut(c).unwrap().subscribe(list),
+                        Step::Unsubscribe(c, list) => remotes.get_mut(c).unwrap().unsubscribe(list),
+                        Step::ReadStates(c) => remotes.get_mut(c).unwrap().read_states = true,
+                        Step::Event(c, name) => {
+                            let remote = remotes.get_mut(c).unwrap();
+                            match *name {
+                                "enter_standby" => remote.standby = true,
+                                "exit_standby" => remote.standby = false,
+                                "connect" => (remote.standby, remote.disconnected) = (false, false),
+                                _ => remote.disconnected = true,
+                            }
+                        }
+                        Step::Update(..) | Step::Connection(_) => {}
+                    }
+
+                    let effects = core.handle(input);
+                    let mut answers = 0;
+                    for effect in &effects {
+                        match effect {
+                            Effect::Send { conn, message } => {
+                                let message = serde_json::to_value(message).unwrap();
+                                let remote = remotes.get_mut(conn).unwrap();
+                                if Some(*conn) == asked && message["req_id"] == id {
+                                    answers += 1;
+                                }
+                                if message["msg"] == "entity_change" {
+                                    let data = &message["msg_data"];
+                                    let entity = data["entity_id"].as_str().unwrap();
+                                    let subscribed = remote.subscribed.contains(entity)
+                                        || before[conn].contains(entity);
+                                    prop_assert!(subscribed, "{step:?}: {message}");
+                                    prop_assert!(!remote.standby, "{step:?}: {message}");
+                                    let known = remote.known.entry(entity.to_owned()).or_default();
+                                    known.extend(data["attributes"].as_object().unwrap().clone());
+                                } else if message["msg"] == "entity_states" {
+                                    for state in message["msg_data"].as_array().unwrap() {
+                                        let entity = state["entity_id"].as_str().unwrap().to_owned();
+                                        let attributes = state["attributes"].as_object().unwrap().clone();
+                                        remote.known.insert(entity, attributes);
+                                    }
+                                }
+                            }
+                            Effect::Use { device, wanted: Some(now), .. } => {
+                                prop_assert_eq!(device.as_str(), "tv");
+                                wanted = *now;
+                            }
+                            _ => {}
+                        }
+                    }
+                    if asked.is_some() {
+                        prop_assert_eq!(answers, 1, "{:?}: {:?}", step, summary(&effects));
+                    }
+
+                    for (conn, remote) in &remotes {
+                        if remote.standby || !remote.read_states {
+                            continue;
+                        }
+                        for entity in &remote.subscribed {
+                            let Some(record) = core.entities.get(*entity) else {
+                                continue;
+                            };
+                            // An entity without attributes yet is sent with none, and without a
+                            // state yet, as `UNKNOWN` when its device is back from unreachable.
+                            let unknown = |mut attributes: Map<String, Value>| {
+                                attributes.entry(STATE).or_insert(UNKNOWN.into());
+                                attributes
+                            };
+                            let current = unknown(effective(&core.devices, record));
+                            let known = unknown(remote.known.get(*entity).cloned().unwrap_or_default());
+                            prop_assert_eq!(
+                                known,
+                                current,
+                                "Remote {} after {:?}",
+                                conn,
+                                step
+                            );
+                        }
+                    }
+                    let uses_tv = remotes.values().any(|remote| {
+                        remote.uses() && TV.iter().any(|entity| remote.subscribed.contains(entity))
+                    });
+                    prop_assert_eq!(wanted, uses_tv, "after {:?}", step);
                 }
             }
         }
