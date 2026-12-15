@@ -32,6 +32,11 @@
       "expert": {
         "options": "Erweiterte Optionen konfigurieren"
       },
+      "first": {
+        "label": "Einrichtung",
+        "new": "Ein neues Gerät einrichten",
+        "restore": "Eine Sicherung wiederherstellen"
+      },
       "log_level": {
         "default": "Standard ({level})",
         "note": "Für die Fehlersuche. Ein anderes Log-Level als der Standard bleibt, bis es auf den Standard zurückgesetzt wird. Debug und Trace verlangsamen den Treiber.",
@@ -47,6 +52,10 @@
         "remove": "Ein Gerät entfernen",
         "reset": "Konfiguration zurücksetzen und neu einrichten",
         "title": "Konfigurationsmodus"
+      },
+      "restore": {
+        "note": "Den Text einer Sicherung der Geräte dieses Treibers einfügen und fortfahren: Er wird zu den konfigurierten Geräten.",
+        "title": "Eine Sicherung wiederherstellen"
       }
     },
     "error": {

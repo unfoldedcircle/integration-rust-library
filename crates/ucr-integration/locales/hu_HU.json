@@ -32,6 +32,11 @@
       "expert": {
         "options": "Speciális beállítások konfigurálása"
       },
+      "first": {
+        "label": "Beállítás",
+        "new": "Új eszköz beállítása",
+        "restore": "Mentés visszaállítása"
+      },
       "log_level": {
         "default": "Alapértelmezett ({level})",
         "note": "Hibakereséshez. Az alapértelmezettől eltérő naplózási szint addig marad, amíg vissza nem állítod az alapértelmezettre. A debug és a trace lelassítja az illesztőprogramot.",
@@ -47,6 +52,10 @@
         "remove": "Eszköz eltávolítása",
         "reset": "Konfiguráció visszaállítása és újbóli beállítás",
         "title": "Konfigurációs mód"
+      },
+      "restore": {
+        "note": "Illeszd be az illesztőprogram eszközeiről készült mentés szövegét, és folytasd. Ez lesz a beállított eszközök listája.",
+        "title": "Mentés visszaállítása"
       }
     },
     "error": {

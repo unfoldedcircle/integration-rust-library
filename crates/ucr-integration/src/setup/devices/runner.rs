@@ -35,6 +35,10 @@ const CONFIG: &str = "config";
 const DEVICE: &str = "device";
 /// The checkbox of the enhanced options.
 const EXPERT: &str = "expert";
+/// The choice of the first page between a new device and a restore, and its items.
+pub(super) const SETUP_MODE: &str = "setup_mode";
+pub(super) const NEW: &str = "new";
+pub(super) const RESTORE: &str = "restore";
 
 /// What the store does with the devices that were paired and configured.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,8 +130,11 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
 
     /// Runs the setup from its start to its result.
     pub(super) async fn run(mut self) -> Result<(), SetupError> {
-        let mut event = Event::Begin {
-            configured: self.ui.ctx.reconfigure(),
+        let configured = self.ui.ctx.reconfigure();
+        let restore = self.ui.ctx.values().get(SETUP_MODE) == Some(RESTORE);
+        let mut event = match (configured, restore) {
+            (false, true) => Event::Chose(MenuChoice::Backup),
+            _ => Event::Begin { configured },
         };
         loop {
             event = match self.feed(event)? {
@@ -628,9 +635,14 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
     /// Shows the devices as JSON, to copy as a backup. A list that comes back changed
     /// replaces them; a text that is not a list of devices is refused on the same page.
     async fn backup(&mut self) -> Result<Event, SetupError> {
-        let info = Field::label("info", self.text("backup.label"), self.text("backup.note"));
+        // A restore at a first setup has no devices to show.
+        let (title, note) = match self.ui.ctx.reconfigure() {
+            true => ("backup.title", "backup.note"),
+            false => ("restore.title", "restore.note"),
+        };
+        let info = Field::label("info", self.text(title), self.text(note));
         let config = Field::textarea(CONFIG, self.text("backup.config")).value(self.backup.clone());
-        let form = Form::new(self.text("backup.title"))
+        let form = Form::new(self.text(title))
             .id(Step::Backup.name())
             .field(info)
             .field(config);

@@ -32,6 +32,11 @@
       "expert": {
         "options": "Skonfiguruj opcje zaawansowane"
       },
+      "first": {
+        "label": "Konfiguracja",
+        "new": "Skonfiguruj nowe urządzenie",
+        "restore": "Przywróć kopię zapasową"
+      },
       "log_level": {
         "default": "Domyślny ({level})",
         "note": "Do wyszukiwania błędów. Poziom logowania inny niż domyślny pozostaje, dopóki nie zostanie przywrócony domyślny. Debug i trace spowalniają sterownik.",
@@ -47,6 +52,10 @@
         "remove": "Usuń urządzenie",
         "reset": "Zresetuj konfigurację i skonfiguruj ponownie",
         "title": "Tryb konfiguracji"
+      },
+      "restore": {
+        "note": "Wklej tekst kopii zapasowej urządzeń tego sterownika i kontynuuj. Stanie się on listą skonfigurowanych urządzeń.",
+        "title": "Przywróć kopię zapasową"
       }
     },
     "error": {

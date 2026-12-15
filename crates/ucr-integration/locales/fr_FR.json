@@ -32,6 +32,11 @@
       "expert": {
         "options": "Configurer les options avancées"
       },
+      "first": {
+        "label": "Configuration",
+        "new": "Configurer un nouvel appareil",
+        "restore": "Restaurer une sauvegarde"
+      },
       "log_level": {
         "default": "Par défaut ({level})",
         "note": "Pour rechercher les erreurs. Un niveau de journalisation autre que celui par défaut est conservé jusqu'à ce qu'il soit remis par défaut. Debug et trace ralentissent le pilote.",
@@ -47,6 +52,10 @@
         "remove": "Supprimer un appareil",
         "reset": "Réinitialiser la configuration et recommencer",
         "title": "Mode de configuration"
+      },
+      "restore": {
+        "note": "Collez le texte d'une sauvegarde des appareils de ce pilote et continuez : il devient les appareils configurés.",
+        "title": "Restaurer une sauvegarde"
       }
     },
     "error": {

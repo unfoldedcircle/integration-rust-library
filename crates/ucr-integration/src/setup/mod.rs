@@ -105,6 +105,12 @@ pub(crate) const SETUP_PAGE_DELAY: Duration = Duration::from_millis(100);
 pub trait SetupFlow: Send + Sync + 'static {
     /// Runs a setup from its start to its result.
     fn run(&self, ctx: SetupContext) -> impl Future<Output = Result<(), SetupError>> + Send;
+
+    /// Fields for the first page of the library, which a driver gets that gives no first page
+    /// (see [`IntegrationBuilder::setup`](crate::IntegrationBuilder::setup)). None by default.
+    fn first_page_fields(&self) -> Vec<Field> {
+        Vec::new()
+    }
 }
 
 impl<F, Fut> SetupFlow for F

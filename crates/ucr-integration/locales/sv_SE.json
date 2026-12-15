@@ -32,6 +32,11 @@
       "expert": {
         "options": "Konfigurera avancerade alternativ"
       },
+      "first": {
+        "label": "Konfiguration",
+        "new": "Konfigurera en ny enhet",
+        "restore": "Återställ en säkerhetskopia"
+      },
       "log_level": {
         "default": "Standard ({level})",
         "note": "För felsökning. En annan loggnivå än standard behålls tills den återställs till standard. Debug och trace gör drivrutinen långsammare.",
@@ -47,6 +52,10 @@
         "remove": "Ta bort en enhet",
         "reset": "Återställ konfigurationen och konfigurera igen",
         "title": "Konfigurationsläge"
+      },
+      "restore": {
+        "note": "Klistra in texten från en säkerhetskopia av den här drivrutinens enheter och fortsätt. Den blir de konfigurerade enheterna.",
+        "title": "Återställ en säkerhetskopia"
       }
     },
     "error": {

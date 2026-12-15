@@ -94,6 +94,7 @@ impl Integration {
             mdns: None,
             discovery: None,
             setup: None,
+            first_page_fields: Vec::new(),
             setup_timeout: None,
             command_timeout: Duration::from_secs(10),
             config: Config {
@@ -271,6 +272,8 @@ pub struct IntegrationBuilder {
     // `None`: the providers of the library.
     discovery: Option<Arc<dyn MdnsProvider>>,
     setup: Option<ErasedFlow>,
+    // The fields of the flow for the first page of the library.
+    first_page_fields: Vec<setup::Field>,
     setup_timeout: Option<Duration>,
     command_timeout: Duration,
     config: Config,
@@ -423,6 +426,7 @@ impl IntegrationBuilder {
     /// ```
     #[must_use]
     pub fn setup(mut self, flow: impl SetupFlow) -> Self {
+        self.first_page_fields = flow.first_page_fields();
         self.setup = Some(setup::erase(flow));
         self
     }
@@ -555,7 +559,9 @@ impl IntegrationBuilder {
         let (commands, commands_rx) = mpsc::channel(COMMAND_QUEUE);
         // The Remote starts a setup flow only for a driver with a first page.
         if self.setup.is_some() && !self.metadata.has_setup_form() {
-            self.metadata = self.metadata.with_default_setup_form();
+            self.metadata = self
+                .metadata
+                .with_default_setup_form(self.first_page_fields);
         }
         let metadata = Arc::new(self.metadata);
         let mut core = Core::new(metadata.clone(), self.config.token.clone());

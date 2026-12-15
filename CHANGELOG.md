@@ -11,6 +11,10 @@ _Changes in the next release_
 
 ### Added
 
+- A first setup of the standard setup flow can restore a backup: the first page of the library has the choice
+  `setup_mode` between a new device and a restore, which shows the backup page empty. A driver with a first page of its
+  own adds `DeviceSetupFlow::restore_field()` to it. `SetupFlow::first_page_fields` lets a flow add fields to the first
+  page of the library.
 - `MediaPlayerUpdate::position_at(seconds, SystemTime)` sets the position with the time it was measured, to restart
   the count at the same position without formatting an ISO 8601 time. The docs of `position` say that the added time
   comes from the clock of the driver's host. The porting guide names every case in which `Wanted::woken` fires.
