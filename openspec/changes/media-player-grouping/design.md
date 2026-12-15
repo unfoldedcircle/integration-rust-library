@@ -89,18 +89,21 @@ Not a breaking change: both enums are `non_exhaustive`.
 - **Entity ids are texts**, the ids of the driver, as everywhere in the public API.
 - **`Params::texts` is reused** for `group_members`. No new accessor.
 
-### No limits in the library
+### No limits on the lists in the library
 
 The library checks the type of `group_members` of a command, a list of texts, and nothing else:
-not the number of players, and nothing of what a driver reports. The Remote has limits for the
-number of members and candidates and the length of a name. They are not settled, and a copy in
-the library would drift from them. The Remote enforces them and reports what it refuses.
+not the number of players. It sends all members and candidates a driver reports. The Remote has
+limits for the number of members and candidates. They are not settled, and a copy in the library
+would drift from them. The Remote enforces them and reports what it refuses.
 
-*Alternative:* cut lists and names in the library with a warning, and refuse a command over the
-limit. Rejected by the maintainers: a duplicate of limits that are not final, and a check of
-what a Remote sends is not the library's to make.
+The name of a player is cut to 64 characters with a warning, the length of the Integration-API
+schema, as the library does for other names.
 
-This change introduces no bound.
+*Alternative:* cut the lists in the library with a warning, and refuse a command over the limit.
+Rejected by the maintainers: a duplicate of limits that are not final, and a check of what a
+Remote sends is not the library's to make.
+
+The only bound of this change is the length of a name.
 
 ## Risks / Trade-offs
 
@@ -109,6 +112,11 @@ This change introduces no bound.
 - [A driver reports a group for one player and not for the others] → not solved here; the book
   states the rule, and the later helper change covers it.
 - [`uc_api` moves from `v0.24.0` to the next release] → measured, see the Context: one match.
+- [The library declares `INTEGRATION_API_VERSION` 0.20.1, and the group model belongs to 0.22.0]
+  → the constant is not changed here. CI checks the messages against the tagged specification
+  of that version, and no tag of 0.22.0 exists yet. The contract test does not use the group
+  model. The constant is raised with the change that moves the library to the released
+  version.
 
 No risky surface is touched: no transport, dispatch, task or file change.
 

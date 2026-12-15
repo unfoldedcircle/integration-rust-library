@@ -46,10 +46,14 @@ without it, SHALL be answered with code 400. The number of players SHALL NOT be 
 - **THEN** it receives `result` with code 400 and the handler is not called
 
 ### Requirement: Group lists are sent as the driver gives them
-The driver SHALL send the group members, the group candidates and their names as the driver
-reported them, without a limit on the number of players or the length of a name. The limits
-are the Remote's.
+The driver SHALL send all group members and group candidates the driver reported, without a
+limit on the number of players. That limit is the Remote's. The driver SHALL send at most 64
+characters of the name of a player, and SHALL NOT send an empty name.
 
 #### Scenario: Many members
 - **WHEN** a driver reports 40 group members
 - **THEN** the attribute `group_members` has the 40 members
+
+#### Scenario: A long name
+- **WHEN** a driver reports a group member with a name of 100 characters
+- **THEN** the name of the member has the first 64 characters
