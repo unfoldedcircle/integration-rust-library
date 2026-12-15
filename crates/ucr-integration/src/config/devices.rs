@@ -44,6 +44,14 @@ pub trait DeviceConfig:
 
     /// The name of the device for the user.
     fn name(&self) -> &str;
+
+    /// Whether the device has the id, which a search or a pairing found. The default is
+    /// `self.id() == id`. A device with several ids, such as one per protocol, or whose id
+    /// can change with an update of its firmware, returns `true` for each id it knows: the
+    /// standard setup flow then does not add it a second time.
+    fn matches(&self, id: &str) -> bool {
+        self.id() == id
+    }
 }
 
 /// Adds the device unless one with its id is in the list: an id is in the list once.
@@ -194,6 +202,13 @@ impl<D: DeviceConfig> DeviceStore<D> {
     pub fn get(&self, id: &str) -> Option<D> {
         let devices = self.shared.devices.borrow();
         devices.iter().find(|device| device.id() == id).cloned()
+    }
+
+    /// The configured device that [matches](DeviceConfig::matches) the id, which a search or a
+    /// pairing found.
+    pub fn matching(&self, id: &str) -> Option<D> {
+        let devices = self.shared.devices.borrow();
+        devices.iter().find(|device| device.matches(id)).cloned()
     }
 
     /// Whether a device with the id is configured.

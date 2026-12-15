@@ -18,6 +18,7 @@
         "title": "Vælg din enhed"
       },
       "error": {
+        "configured_as": "Denne enhed er allerede konfigureret som {name}.",
         "empty_id": "En enhed i sikkerhedskopien har intet id.",
         "id_twice": "En enhed findes mere end én gang i sikkerhedskopien.",
         "none_chosen": "Vælg mindst én enhed.",

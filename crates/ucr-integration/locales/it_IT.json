@@ -18,6 +18,7 @@
         "title": "Seleziona il tuo dispositivo"
       },
       "error": {
+        "configured_as": "Questo dispositivo è già configurato come {name}.",
         "empty_id": "Un dispositivo nel backup non ha un ID.",
         "id_twice": "Un dispositivo compare più di una volta nel backup.",
         "none_chosen": "Seleziona almeno un dispositivo.",

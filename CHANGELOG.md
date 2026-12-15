@@ -11,6 +11,10 @@ _Changes in the next release_
 
 ### Added
 
+- `DeviceConfig::matches(id)`, by default `self.id() == id`: a device with several ids, or whose id changes with a
+  firmware update, knows each of them. When the standard setup flow adds a device, it leaves out found devices that
+  match a configured one, and refuses a paired one with an error that names the configured device.
+  `DeviceStore::matching` finds the configured device for an id.
 - `MediaPlayerUpdate::position_at(seconds, SystemTime)` sets the position with the time it was measured, to restart
   the count at the same position without formatting an ISO 8601 time. The docs of `position` say that the added time
   comes from the clock of the driver's host. The porting guide names every case in which `Wanted::woken` fires.

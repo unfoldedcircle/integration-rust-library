@@ -18,6 +18,7 @@
         "title": "Valitse laitteesi"
       },
       "error": {
+        "configured_as": "Tämä laite on jo määritetty nimellä {name}.",
         "empty_id": "Varmuuskopiossa olevalla laitteella ei ole tunnusta.",
         "id_twice": "Laite on varmuuskopiossa useammin kuin kerran.",
         "none_chosen": "Valitse vähintään yksi laite.",

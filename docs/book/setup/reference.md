@@ -30,7 +30,7 @@ The part of the setup that differs from driver to driver.
 
 | Item | Kind | What it is |
 |---|---|---|
-| `type Device` | required | A configured device, as it is stored. Implements `config::DeviceConfig`: `Serialize`, `Deserialize`, `Clone`, `PartialEq`, an `id` and a `name`. |
+| `type Device` | required | A configured device, as it is stored. Implements `config::DeviceConfig`: `Serialize`, `Deserialize`, `Clone`, `PartialEq`, an `id`, a `name`, and optionally `matches`, for a device with several ids. |
 | `type Found` | required | What `discover` knows of a device and `pair` needs. Often `Device` itself. |
 | `const SETTINGS_PAGES` | optional | The names of the settings pages, in their order. Each name is given to `settings_form` and `apply_settings`, and the page has the id `settings.<name>`. Default: `["settings"]`. |
 | `discover(&self, &Search)` | required, no page | The devices for what the user entered: the device at `Search::address`, or without one the devices in the network. Returns `Candidate`s. Nothing found, or an error of the kind `InvalidInput`, shows the search page again with the message; without a search page the setup fails as not found. Other errors end the setup. |
