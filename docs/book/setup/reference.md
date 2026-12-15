@@ -226,7 +226,7 @@ every language it has. A Remote with an Integration API older than 0.19 does not
 ## Texts and catalogs
 
 Every title, label and message is a `Text`. The texts of a driver come from a catalog (`i18n::Catalog`), never from
-code ([ADR 0009](https://github.com/unfoldedcircle/integration-rust-library/blob/main/docs/adr/0009-texts-come-from-catalogs-in-icu-messageformat.md)): one JSON document per language, named
+code ([ADR 0009](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/docs/adr/0009-texts-come-from-catalogs-in-icu-messageformat.md)): one JSON document per language, named
 by the language code of the Remote (`en_US.json`, `de_DE.json`), with ICU MessageFormat values. English is the
 source and the fallback.
 
@@ -244,13 +244,13 @@ source and the fallback.
 ## Testing a flow
 
 - **Declared pages** are plain functions: call `settings_form` and `apply_settings` with values collected into
-  `InputValues`, as the tests of [`setup_receiver`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/setup_receiver.rs) do.
+  `InputValues`, as the tests of [`setup_receiver`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/setup_receiver.rs) do.
 - **The driver's part** (`discover`, `pair`, the own actions) runs with a `SetupScript`, which answers the pages from a
   script; see [Testing a driver](../testing.md#the-drivers-part-of-a-setup-setupscript).
 - **The whole flow** runs against `RemoteSimulator` of the crate `ucr-integration-testing`, which plays the Remote. Start
   the driver with the flow on a free local port, connect the simulator, and run the setup with `start_setup`, or send its messages yourself.
-  [`tests/device_setup.rs`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/device_setup.rs) tests the standard flow this way, and
-  [`tests/setup.rs`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/setup.rs) own flows. Keep the store of the test in a directory
+  [`tests/device_setup.rs`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/tests/device_setup.rs) tests the standard flow this way, and
+  [`tests/setup.rs`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/tests/setup.rs) own flows. Keep the store of the test in a directory
   of its own (`DeviceStore::with(ConfigStore::at(path))`). A page that moves on by itself may take longer than the
   simulator waits by default: set a longer wait with `RemoteSimulator::builder(addr).timeout(…)`.
 

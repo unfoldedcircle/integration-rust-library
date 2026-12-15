@@ -6,8 +6,8 @@ Found a bug, a missing feature or a description that doesn't make sense or needs
 
 ### Bug Reports :bug:
 
-If you find a bug, please search for it first in the [GitHub issues](https://github.com/unfoldedcircle/integration-rust-library),
-and if it isn't already tracked, [create a new issue](https://github.com/unfoldedcircle/integration-rust-library/issues/new).
+If you find a bug, please search for it first in the [GitHub issues](https://github.com/unfoldedcircle/integration-rust-sdk),
+and if it isn't already tracked, [create a new issue](https://github.com/unfoldedcircle/integration-rust-sdk/issues/new).
 
 ⚠️ Please don't report security vulnerabilities as public issues: follow Unfolded Circle's
 [security policy](https://github.com/unfoldedcircle/.github/blob/main/SECURITY.md) instead.
@@ -124,7 +124,7 @@ The use of AI coding assistants is permitted, **but must be disclosed and used r
 
 There are a few different ways to provide feedback:
 
-- [Create a new issue](https://github.com/unfoldedcircle/integration-rust-library/issues/new)
+- [Create a new issue](https://github.com/unfoldedcircle/integration-rust-sdk/issues/new)
 - [Reach out to us on X](https://x.com/unfoldedcircle)
 - [Visit our community forum](https://unfolded.community/)
 - [Chat with us in our Discord channel](http://unfolded.chat/)

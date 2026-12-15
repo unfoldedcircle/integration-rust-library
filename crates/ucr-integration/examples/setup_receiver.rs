@@ -19,7 +19,7 @@
 //! integration with the URL `ws://<address of this computer>:9104` and start its setup. The
 //! receivers are kept in `receivers.json`. The cookbook walks through this example in the
 //! chapter "The examples":
-//! <https://unfoldedcircle.github.io/integration-rust-library/setup/examples.html>
+//! <https://unfoldedcircle.github.io/integration-rust-sdk/setup/examples.html>
 
 use std::net::IpAddr;
 

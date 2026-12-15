@@ -48,7 +48,7 @@ jobs:
           # The library of this pull request, not the one on GitHub.
           {
             echo
-            echo '[patch."https://github.com/unfoldedcircle/integration-rust-library"]'
+            echo '[patch."https://github.com/unfoldedcircle/integration-rust-sdk"]'
             echo "ucr-integration = { path = \"$GITHUB_WORKSPACE/crates/ucr-integration\" }"
           } >> "$RUNNER_TEMP/test-driver/Cargo.toml"
 

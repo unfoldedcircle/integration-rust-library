@@ -16,7 +16,7 @@
 //! integration with the URL `ws://<address of this computer>:9101` and start its setup. Start
 //! the setup again to configure the TV, set it up again, or back it up. The TV is kept in
 //! `tv.json`. The cookbook walks through this example in the chapter "The examples":
-//! <https://unfoldedcircle.github.io/integration-rust-library/setup/examples.html>
+//! <https://unfoldedcircle.github.io/integration-rust-sdk/setup/examples.html>
 
 use std::net::Ipv4Addr;
 

@@ -5,7 +5,7 @@ features, attributes and commands than any other entity, it reports a play posit
 search its media. This chapter shows what is special about it. [Entities](entities.md) explains what all entities
 share: adding them, updates, command handlers and errors.
 
-The example [`media_browse`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/media_browse.rs)
+The example [`media_browse`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/media_browse.rs)
 is a media player whose library of albums can be browsed and searched.
 
 ## Defining a media player
@@ -130,7 +130,7 @@ A command id that is not a command of the Integration API reaches the handler as
 the commands of `with_simple_commands` arrive. A name has uppercase letters, digits and the characters
 `/_.:+#*°@%()?-`; the Integration API states up to 20 characters, and the library takes a longer name, up to 60, with
 a warning. Since any unknown id arrives as `Simple`, answer a name the driver does not know with `NotImplemented`.
-From [`tests/media.rs`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/media.rs):
+From [`tests/media.rs`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/tests/media.rs):
 
 ```rust
 if matches!(&command, MediaPlayerCommand::Simple(name) if name != "ZONE2_ON") {
@@ -314,7 +314,7 @@ assert_eq!(SearchRequest::new("blue").query, "blue");
 
 To test what a Remote gets, run the driver against `RemoteSimulator`, as [Testing a driver](testing.md) shows.
 `browse_media` and `search_media` are requests; the answers are `media_browse` and `media_search`. From
-[`tests/media.rs`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/media.rs),
+[`tests/media.rs`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/tests/media.rs),
 where `browse` is a helper of the test that adds the entity id to the data:
 
 ```rust

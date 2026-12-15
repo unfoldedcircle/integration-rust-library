@@ -53,7 +53,7 @@ A `Remote` entity can also propose a button mapping and pages of on-screen butto
 ## Adding it to the driver
 
 `IntegrationHandle::add_entity` adds an entity with its command handler, and returns an `EntityHandle<K>`. From the
-example [`switch`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/switch.rs):
+example [`switch`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/switch.rs):
 
 ```rust
 let lamp = handle
@@ -81,7 +81,7 @@ a definition the kind cannot use, and with `Error::DuplicateEntity` for an id th
 
 The entities that depend on one connection belong to a device. `IntegrationHandle::add_device` returns a
 `DeviceHandle`, and its `add_entity` works the same way. From the example
-[`device`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/device.rs):
+[`device`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/device.rs):
 
 ```rust
 let strip = handle.add_device("power-strip").await?;
@@ -103,8 +103,8 @@ Both handles have the same three methods:
 | Method | Adds |
 | --- | --- |
 | `add_entity(entity, handler)` | an entity of any kind, with a `CommandHandler` |
-| `add_media_player(entity, handler)` | a media player whose handler is also its `MediaBrowser`, see the example [`media_browse`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/media_browse.rs) |
-| `add_voice_assistant(entity, handler)` | a voice assistant, with a `VoiceHandler`, see the example [`voice`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/voice.rs) |
+| `add_media_player(entity, handler)` | a media player whose handler is also its `MediaBrowser`, see the example [`media_browse`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/media_browse.rs) |
+| `add_voice_assistant(entity, handler)` | a voice assistant, with a `VoiceHandler`, see the example [`voice`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/voice.rs) |
 
 `EntityHandle` is cheap to clone and can be used from any task. Dropping it does not remove the entity.
 
@@ -235,7 +235,7 @@ cases.
 
 So return as soon as the device took the command. For longer work, such as a send that repeats while a button is
 held, start a task, return `Ok`, and let the next command stop it. The example
-[`long_command`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/long_command.rs)
+[`long_command`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/long_command.rs)
 shows how. Don't block the thread in a handler: use asynchronous I/O or `tokio::task::spawn_blocking`.
 
 ## Changing entities at runtime
@@ -255,7 +255,7 @@ found. An entity the user configured stays configured in the Remote and is shown
 A handle belongs to the one entity it was returned for. After a remove, `redefine` fails with `Error::UnknownEntity`
 and `update` is ignored, also when an entity with the same id was added since.
 
-The example [`devices`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/devices.rs)
+The example [`devices`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/devices.rs)
 follows the stored devices. A new name redefines the entity, a new address starts over with a new device:
 
 ```rust
@@ -295,7 +295,7 @@ let sensor = Raw::entity("sensor", "sensor.outside", "Outside temperature")
 
 `Entity<Raw>` has `with_features`, `with_device_class` and `with_option`, all with strings. `RawUpdate::set` sets an
 attribute by name. The handler gets a `RawCommand` with the fields `cmd_id` and `params`. From
-[`tests/devices.rs`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/devices.rs):
+[`tests/devices.rs`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/tests/devices.rs):
 
 ```rust
 impl CommandHandler<Raw> for Recorder {
@@ -343,7 +343,7 @@ knows is offered every entity.
 
 `RemoteSimulator` of the crate `ucr-integration-testing` plays the Remote: it subscribes, sends commands and returns
 the `entity_change` events the driver sends. From
-[`tests/entities.rs`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/entities.rs),
+[`tests/entities.rs`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/tests/entities.rs),
 where `subscribe` is a helper of the test that sends `subscribe_events`:
 
 ```rust

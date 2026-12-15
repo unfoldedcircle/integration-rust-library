@@ -66,7 +66,7 @@ A voice assistant has no commands for a `CommandHandler`. It is added with
 `add_voice_assistant(entity, handler)` of `IntegrationHandle` or `DeviceHandle`, and a `VoiceHandler`. Like
 `add_entity`, it returns an `EntityHandle`. An async function that takes a `VoiceSession` and returns
 `Result<(), VoiceError>` is a handler. From the example
-[`voice`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/voice.rs):
+[`voice`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/voice.rs):
 
 ```rust
 /// One voice command, from the first word to the answer.
@@ -224,7 +224,7 @@ a `voice_start` command, and then the audio as binary messages:
 The sample format is given by its name, for example `"I16"`.
 
 From
-[`tests/voice.rs`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/voice.rs):
+[`tests/voice.rs`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/tests/voice.rs):
 
 ```rust
 let command = voice_start(json!({

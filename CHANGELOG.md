@@ -1,4 +1,4 @@
-# integration-rust-library Changelog
+# integration-rust-sdk Changelog
 
 All notable changes to this project will be documented in this file.
 
@@ -27,7 +27,7 @@ _Changes in the next release_
   `discover`, and a `SetupContext` for an own flow. `RemoteSimulator::start_setup` runs a whole setup through a
   `SetupSession`: `next`, `expect_page`, `expect_result`, `answer`, `confirm`, `decline` and `abort`.
 - A cookbook as an mdbook (`docs/book`), published on GitHub Pages at
-  <https://unfoldedcircle.github.io/integration-rust-library/>: a quick start, chapters on entities, devices and their
+  <https://unfoldedcircle.github.io/integration-rust-sdk/>: a quick start, chapters on entities, devices and their
   connections, media players and voice assistants, the setup guide, the porting guide, testing a driver with a
   `SetupScript` or `RemoteSimulator`, logging and debugging, and packaging and running a driver. The setup and porting guides moved from `docs/` into it.
 - `SetupContext::wait_for` shows a confirmation page while the flow works and moves on by itself when the work is

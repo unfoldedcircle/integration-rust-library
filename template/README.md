@@ -1,7 +1,7 @@
 # {{driver_name}}
 
 An integration driver for the Unfolded Circle Remote, built with
-[ucr-integration](https://github.com/unfoldedcircle/integration-rust-library).
+[ucr-integration](https://github.com/unfoldedcircle/integration-rust-sdk).
 
 ## Run it on your computer
 

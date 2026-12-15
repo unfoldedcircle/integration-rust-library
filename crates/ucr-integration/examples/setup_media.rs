@@ -21,7 +21,7 @@
 //! integration with the URL `ws://<address of this computer>:9102` and start its setup. The
 //! players are kept in `media_players.json`. The cookbook walks through this example in the
 //! chapter "The examples":
-//! <https://unfoldedcircle.github.io/integration-rust-library/setup/examples.html>
+//! <https://unfoldedcircle.github.io/integration-rust-sdk/setup/examples.html>
 
 use std::time::Duration;
 

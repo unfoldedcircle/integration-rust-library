@@ -5,8 +5,8 @@
 The examples are drivers that can be run. They simulate their devices in the process: no hardware is needed.
 
 ```shell
-git clone https://github.com/unfoldedcircle/integration-rust-library
-cd integration-rust-library
+git clone https://github.com/unfoldedcircle/integration-rust-sdk
+cd integration-rust-sdk
 cargo run --example minimal
 ```
 
@@ -15,19 +15,19 @@ has its own port, so several can run at once:
 
 | Example | Port | Shows |
 |---|---|---|
-| [`minimal`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/minimal.rs) | 9091 | a driver without entities |
-| [`switch`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/switch.rs) | 9092 | two entities that exist only in memory: a switch, and a button that turns the switch off |
-| [`device`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/device.rs) | 9093 | a device with two entities, connected only while a Remote uses one of them |
-| [`supervisor`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/supervisor.rs) | 9096 | a device that a supervisor keeps connected |
-| [`long_command`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/long_command.rs) | 9097 | a remote entity whose commands take a while |
-| [`media_browse`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/media_browse.rs) | 9098 | a media player whose library a Remote can browse and search |
-| [`voice`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/voice.rs) | 9099 | a voice assistant that tells how much it heard |
+| [`minimal`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/minimal.rs) | 9091 | a driver without entities |
+| [`switch`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/switch.rs) | 9092 | two entities that exist only in memory: a switch, and a button that turns the switch off |
+| [`device`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/device.rs) | 9093 | a device with two entities, connected only while a Remote uses one of them |
+| [`supervisor`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/supervisor.rs) | 9096 | a device that a supervisor keeps connected |
+| [`long_command`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/long_command.rs) | 9097 | a remote entity whose commands take a while |
+| [`media_browse`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/media_browse.rs) | 9098 | a media player whose library a Remote can browse and search |
+| [`voice`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/voice.rs) | 9099 | a voice assistant that tells how much it heard |
 
 The examples of a setup flow are listed in [The examples](setup/examples.md).
 
 ## A minimal driver
 
-[`minimal`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/minimal.rs)
+[`minimal`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/minimal.rs)
 has no entities yet: a Remote can connect to it, read its metadata and see its device state.
 
 The driver starts the log output. It logs at info level by default; `UC_LOG_LEVEL=debug` also shows the traced
@@ -102,23 +102,23 @@ let lamp = handle
 lamp.update(SwitchState::Off).await?;
 ```
 
-The example [`switch`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/switch.rs)
+The example [`switch`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/switch.rs)
 is a whole driver with entities.
 
 ## A driver of your own
 
-Generate it from the [template](https://github.com/unfoldedcircle/integration-rust-library/tree/main/template) with
+Generate it from the [template](https://github.com/unfoldedcircle/integration-rust-sdk/tree/main/template) with
 [cargo-generate](https://github.com/cargo-generate/cargo-generate):
 
 ```shell
-cargo generate --git https://github.com/unfoldedcircle/integration-rust-library template
+cargo generate --git https://github.com/unfoldedcircle/integration-rust-sdk template
 ```
 
 The new driver depends on the library from GitHub:
 
 ```toml
 [dependencies]
-ucr-integration = { git = "https://github.com/unfoldedcircle/integration-rust-library" }
+ucr-integration = { git = "https://github.com/unfoldedcircle/integration-rust-sdk" }
 ```
 
 `cargo run` starts it on your computer. Register it in the Remote as an external integration with the URL

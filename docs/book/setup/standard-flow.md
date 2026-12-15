@@ -76,7 +76,7 @@ confirmation on the device, a wait for the device.
 
 - **The library stores, the driver never stores.** The devices are stored in the step `store`, after the last page,
   and only if the setup was not aborted. The running driver learns of them from `DeviceStore::changes`, as
-  [`devices.rs`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/devices.rs) shows.
+  [`devices.rs`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/devices.rs) shows.
 - **The driver holds a `SetupUi` only in a conversation:** in `pair` and `action`. `discover` gets a `Search` and shows
   no page. `settings_form` is a plain function without I/O; the library also calls it to know whether the menu offers
   `configure`. `apply_settings` shows no page.

@@ -1,11 +1,11 @@
 # ucr-integration: Rust SDK for the Unfolded Circle Integration API
 
-[![CI](https://github.com/unfoldedcircle/integration-rust-library/actions/workflows/ci.yml/badge.svg)](https://github.com/unfoldedcircle/integration-rust-library/actions/workflows/ci.yml)
-[![Cookbook](https://img.shields.io/badge/docs-cookbook-blue)](https://unfoldedcircle.github.io/integration-rust-library/)
+[![CI](https://github.com/unfoldedcircle/integration-rust-sdk/actions/workflows/ci.yml/badge.svg)](https://github.com/unfoldedcircle/integration-rust-sdk/actions/workflows/ci.yml)
+[![Cookbook](https://img.shields.io/badge/docs-cookbook-blue)](https://unfoldedcircle.github.io/integration-rust-sdk/)
 [![MSRV](https://img.shields.io/badge/rustc-1.92+-orange)](Cargo.toml)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-green)](#license)
 
-**📖 Start with the cookbook: <https://unfoldedcircle.github.io/integration-rust-library/>**
+**📖 Start with the cookbook: <https://unfoldedcircle.github.io/integration-rust-sdk/>**
 
 Write integration drivers for the Unfolded Circle Remote Two and Remote 3 in Rust. The SDK runs the WebSocket server of
 the [Integration API](https://github.com/unfoldedcircle/core-api/tree/main/integration-api) on
@@ -37,14 +37,14 @@ the code that talks to your devices.
 Generate a driver from the [template](template) with [cargo-generate](https://github.com/cargo-generate/cargo-generate):
 
 ```shell
-cargo generate --git https://github.com/unfoldedcircle/integration-rust-library template
+cargo generate --git https://github.com/unfoldedcircle/integration-rust-sdk template
 ```
 
 Or add the SDK to an existing project:
 
 ```toml
 [dependencies]
-ucr-integration = { git = "https://github.com/unfoldedcircle/integration-rust-library" }
+ucr-integration = { git = "https://github.com/unfoldedcircle/integration-rust-sdk" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -89,7 +89,7 @@ async fn main() -> Result<(), Error> {
 ```
 
 Run the [examples](crates/ucr-integration/examples) against a Remote on your network, for example
-`cargo run --example switch`. The [quick start](https://unfoldedcircle.github.io/integration-rust-library/quick-start.html)
+`cargo run --example switch`. The [quick start](https://unfoldedcircle.github.io/integration-rust-sdk/quick-start.html)
 explains them.
 
 ## What's included
@@ -118,9 +118,9 @@ explains them.
 
 ## Documentation
 
-- **[Cookbook](https://unfoldedcircle.github.io/integration-rust-library/):** entities, devices, media players, voice
+- **[Cookbook](https://unfoldedcircle.github.io/integration-rust-sdk/):** entities, devices, media players, voice
   assistants, the setup flow, testing, logging, and packaging a driver for the Remote.
-- **[Porting from Python or Node.js](https://unfoldedcircle.github.io/integration-rust-library/porting.html):** what
+- **[Porting from Python or Node.js](https://unfoldedcircle.github.io/integration-rust-sdk/porting.html):** what
   a driver did there, and what to do instead.
 - **API documentation:** `cargo doc --open -p ucr-integration`.
 - **[Examples](crates/ucr-integration/examples):** drivers you can run, from a single switch to a hub with a setup.
@@ -144,7 +144,7 @@ Please read [CONTRIBUTING.md](CONTRIBUTING.md) for details on how to contribute 
 ## Versioning
 
 We use [SemVer](http://semver.org/) for versioning. For the versions available, see the
-[tags on this repository](https://github.com/unfoldedcircle/integration-rust-library/tags).
+[tags on this repository](https://github.com/unfoldedcircle/integration-rust-sdk/tags).
 
 The major changes found in each new release are listed in the [changelog](./CHANGELOG.md).
 

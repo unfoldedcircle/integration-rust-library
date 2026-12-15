@@ -6,13 +6,13 @@ list of configured devices.
 
 The examples:
 
-- [device](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/device.rs):
+- [device](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/device.rs):
   a device with two entities, connected by hand while a Remote uses it.
-- [supervisor](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/supervisor.rs):
+- [supervisor](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/supervisor.rs):
   the same with a `Supervisor`, for a device that cannot be reached at first.
-- [ws_device](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/ws_device.rs):
+- [ws_device](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/ws_device.rs):
   a device reached over WebSocket, kept connected by a supervisor.
-- [devices](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/devices.rs):
+- [devices](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/devices.rs):
   several devices from a `DeviceStore`, which the setup fills.
 
 ## What a device is
@@ -27,7 +27,7 @@ connection. The library then:
 
 The device state of the driver (`IntegrationHandle::set_device_state`) is not the connection of a device. It is
 `Connected` from the start and changes only with `set_device_state`, see [Device state](porting.md#device-state-the-drivers-not-a-devices) and
-[ADR 0010](https://github.com/unfoldedcircle/integration-rust-library/blob/main/docs/adr/0010-the-device-state-is-the-drivers-not-a-devices.md).
+[ADR 0010](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/docs/adr/0010-the-device-state-is-the-drivers-not-a-devices.md).
 
 An entity can also be added without a device, with `IntegrationHandle::add_entity`; [Entities](entities.md) shows how
 to define entities and handle their commands. Use a device when several entities
@@ -308,7 +308,7 @@ To read a file of an older version of the driver, give new fields a `#[serde(def
 **A device with several ids**, such as one per protocol, or one whose id can change with a firmware update, also
 implements `matches`. It returns `true` for each id the device knows, and the standard flow doesn't add the device a
 second time. The default is `self.id() == id`. From
-[`tests/device_setup.rs`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/device_setup.rs):
+[`tests/device_setup.rs`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/tests/device_setup.rs):
 
 ```rust
 fn matches(&self, id: &str) -> bool {
@@ -398,7 +398,7 @@ task own it.
 A device is tested without a Remote and without the device, with the simulated Remote of
 [Testing a driver](testing.md#the-simulated-remote). Subscribe to an entity of the device to make it wanted, and send
 `enter_standby`, `exit_standby`, `connect` or `disconnect` to change that. From
-[`tests/devices.rs`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/devices.rs):
+[`tests/devices.rs`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/tests/devices.rs):
 
 ```rust
 let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
@@ -411,6 +411,6 @@ remote.send_event("exit_standby", None).await.unwrap();
 expect_wanted(&mut wanted, true).await;
 ```
 
-[`tests/supervisor.rs`](https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/supervisor.rs)
+[`tests/supervisor.rs`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/tests/supervisor.rs)
 tests a supervisor with a connect function that reports to the test over a channel. A short `backoff` keeps such tests
 fast. Keep the `DeviceStore` of a test in a directory of its own: `DeviceStore::with(ConfigStore::at(path))`.

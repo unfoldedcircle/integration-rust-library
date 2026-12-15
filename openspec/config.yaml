@@ -2,7 +2,7 @@ schema: spec-driven-with-adr
 
 # Project context — injected into every artifact so authors (human or agent) share it.
 context: |
-  integration-rust-library is the Rust SDK for writing integration drivers for the Unfolded
+  integration-rust-sdk is the Rust SDK for writing integration drivers for the Unfolded
   Circle Remote Two and Remote 3. A driver is a WebSocket server that speaks the Integration API
   (https://github.com/unfoldedcircle/core-api/tree/main/integration-api); the Remote is the
   client. Crates: `ucr-integration` (the library a driver depends on) and

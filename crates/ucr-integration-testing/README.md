@@ -18,10 +18,10 @@ Add it as a development dependency, next to the library:
 
 ```toml
 [dependencies]
-ucr-integration = { git = "https://github.com/unfoldedcircle/integration-rust-library" }
+ucr-integration = { git = "https://github.com/unfoldedcircle/integration-rust-sdk" }
 
 [dev-dependencies]
-ucr-integration-testing = { git = "https://github.com/unfoldedcircle/integration-rust-library" }
+ucr-integration-testing = { git = "https://github.com/unfoldedcircle/integration-rust-sdk" }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt"] }
 ```
