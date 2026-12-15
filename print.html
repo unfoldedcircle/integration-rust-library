@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-983d61b6.js";
+            window.path_to_searchindex_js = "searchindex-c9b73bab.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-96d8f570.js"></script>
@@ -467,7 +467,9 @@ error ends the setup. In a conversation, the driver shows its page again itself,
 <code>Confirmation::error</code>.</li>
 <li><strong>The id of a device is its identity.</strong> <code>Candidate::new</code> takes the id the device will have when it is stored
 (<code>DeviceConfig::id</code>). A device found twice with the same id is left out with a warning. When the user adds a device,
-devices that are configured already are left out of the choice. A device that <code>pair</code>, <code>apply_settings</code> or <code>action</code>
+devices that are configured already are left out of the choice, and a paired device that is configured already is
+refused with an error that names it. A device with several ids, or one whose id changes with a firmware update,
+implements <code>DeviceConfig::matches</code> to know each of its ids. A device that <code>pair</code>, <code>apply_settings</code> or <code>action</code>
 returns with the id of another configured device is refused as already configured.</li>
 <li><strong>The values of earlier pages are kept.</strong> <code>Search::values</code> has the values of the first page and of the search page;
 <code>SetupUi::answers</code> also those of the choice page. A later page wins for the same id. In an action, <code>answers</code> has the
@@ -842,7 +844,7 @@ refused on the same page, and nothing changes. The backup contains what the devi
 <tr><th>Item</th><th>Kind</th><th>What it is</th></tr>
 </thead>
 <tbody>
-<tr><td><code>type Device</code></td><td>required</td><td>A configured device, as it is stored. Implements <code>config::DeviceConfig</code>: <code>Serialize</code>, <code>Deserialize</code>, <code>Clone</code>, <code>PartialEq</code>, an <code>id</code> and a <code>name</code>.</td></tr>
+<tr><td><code>type Device</code></td><td>required</td><td>A configured device, as it is stored. Implements <code>config::DeviceConfig</code>: <code>Serialize</code>, <code>Deserialize</code>, <code>Clone</code>, <code>PartialEq</code>, an <code>id</code>, a <code>name</code>, and optionally <code>matches</code>, for a device with several ids.</td></tr>
 <tr><td><code>type Found</code></td><td>required</td><td>What <code>discover</code> knows of a device and <code>pair</code> needs. Often <code>Device</code> itself.</td></tr>
 <tr><td><code>const SETTINGS_PAGES</code></td><td>optional</td><td>The names of the settings pages, in their order. Each name is given to <code>settings_form</code> and <code>apply_settings</code>, and the page has the id <code>settings.&lt;name&gt;</code>. Default: <code>["settings"]</code>.</td></tr>
 <tr><td><code>discover(&amp;self, &amp;Search)</code></td><td>required, no page</td><td>The devices for what the user entered: the device at <code>Search::address</code>, or without one the devices in the network. Returns <code>Candidate</code>s. Nothing found, or an error of the kind <code>InvalidInput</code>, shows the search page again with the message; without a search page the setup fails as not found. Other errors end the setup.</td></tr>

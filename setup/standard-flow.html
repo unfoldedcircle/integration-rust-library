@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-983d61b6.js";
+            window.path_to_searchindex_js = "../searchindex-c9b73bab.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-96d8f570.js"></script>
@@ -271,7 +271,9 @@ error ends the setup. In a conversation, the driver shows its page again itself,
 <code>Confirmation::error</code>.</li>
 <li><strong>The id of a device is its identity.</strong> <code>Candidate::new</code> takes the id the device will have when it is stored
 (<code>DeviceConfig::id</code>). A device found twice with the same id is left out with a warning. When the user adds a device,
-devices that are configured already are left out of the choice. A device that <code>pair</code>, <code>apply_settings</code> or <code>action</code>
+devices that are configured already are left out of the choice, and a paired device that is configured already is
+refused with an error that names it. A device with several ids, or one whose id changes with a firmware update,
+implements <code>DeviceConfig::matches</code> to know each of its ids. A device that <code>pair</code>, <code>apply_settings</code> or <code>action</code>
 returns with the id of another configured device is refused as already configured.</li>
 <li><strong>The values of earlier pages are kept.</strong> <code>Search::values</code> has the values of the first page and of the search page;
 <code>SetupUi::answers</code> also those of the choice page. A later page wins for the same id. In an action, <code>answers</code> has the
