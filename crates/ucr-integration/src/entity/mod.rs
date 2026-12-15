@@ -276,6 +276,50 @@ mod tests {
 
     use super::*;
 
+    /// The commands read `null` as "not set" and refuse a value of another JSON type with 400,
+    /// before the handler runs.
+    #[test]
+    fn commands_read_null_as_not_set_and_refuse_other_types() {
+        let params = |value: Value| params::tests::map(value);
+        let bad =
+            |result: Result<(), CommandError>| result.expect_err("a bad request").status() == 400;
+
+        // An optional flag: `null` takes the default.
+        let next = Select::parse_command("select_next", params(json!({ "cycle": null })));
+        assert_eq!(next, Ok(SelectCommand::Next { cycle: true }));
+        for value in [json!([true]), json!({ "a": true }), json!("true"), json!(1)] {
+            let next = Select::parse_command("select_next", params(json!({ "cycle": value })));
+            assert!(bad(next.map(drop)), "{value}");
+        }
+
+        // A required text, integer and list of texts: `null` is missing.
+        for value in [
+            json!(null),
+            json!(["HDMI 1"]),
+            json!({ "a": "HDMI 1" }),
+            json!(1),
+        ] {
+            let result = Select::parse_command("select_option", params(json!({ "option": value })));
+            assert!(bad(result.map(drop)), "{value}");
+        }
+        for (cmd_id, name) in [("seek", "media_position"), ("volume", "volume")] {
+            for value in [json!(null), json!([1]), json!({ "a": 1 }), json!("1")] {
+                let result = MediaPlayer::parse_command(cmd_id, params(json!({ name: value })));
+                assert!(bad(result.map(drop)), "{cmd_id} {value}");
+            }
+        }
+        for value in [
+            json!(null),
+            json!("HOME"),
+            json!({ "a": "HOME" }),
+            json!([1]),
+        ] {
+            let params = params(json!({ "sequence": value }));
+            let result = Remote::parse_command("send_cmd_sequence", params);
+            assert!(bad(result.map(drop)), "{value}");
+        }
+    }
+
     #[test]
     fn common_fields_of_a_definition() {
         let entity = Raw::entity(

@@ -11,6 +11,8 @@ _Changes in the next release_
 
 ### Added
 
+- `MediaPlayerCommand::from_name(name, params)`: the command with a name of the Integration API and its parameters, as
+  the library reads a command of a Remote, for a driver that maps names of its own to commands.
 - A first setup of the standard setup flow can restore a backup: the first page of the library has the choice
   `setup_mode` between a new device and a restore, which shows the backup page empty. A driver with a first page of its
   own adds `DeviceSetupFlow::restore_field()` to it. `SetupFlow::first_page_fields` lets a flow add fields to the first

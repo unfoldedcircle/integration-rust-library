@@ -217,4 +217,55 @@ pub(crate) mod tests {
         assert_eq!(p.flag("absent"), Ok(None));
         assert_eq!(p.flag("t"), Err(invalid("t")));
     }
+
+    /// `null` is "not set" for every kind of parameter, and a value of another JSON type is
+    /// invalid: a list, an object, or another scalar.
+    #[test]
+    fn null_and_values_of_the_wrong_type() {
+        let p = params(json!({
+            "null": null, "list": [1], "texts": ["a"], "object": { "a": 1 },
+            "flag": true, "text": "a", "number": 1.5, "whole": 1
+        }));
+        type Read<'a> = Box<dyn Fn(&str) -> Result<bool, CommandError> + 'a>;
+        // Per accessor: whether it read a value, and the keys of a valid value.
+        let accessors: [(&str, Read<'_>, &[&str]); 6] = [
+            (
+                "integer",
+                Box::new(|n| Ok(p.integer::<u8>(n, 0..=255)?.is_some())),
+                &["whole"],
+            ),
+            (
+                "at_most",
+                Box::new(|n| Ok(p.at_most(n, 10)?.is_some())),
+                &["whole"],
+            ),
+            (
+                "number",
+                Box::new(|n| Ok(p.number(n)?.is_some())),
+                &["number", "whole"],
+            ),
+            ("text", Box::new(|n| Ok(p.text(n)?.is_some())), &["text"]),
+            ("texts", Box::new(|n| Ok(p.texts(n)?.is_some())), &["texts"]),
+            ("flag", Box::new(|n| Ok(p.flag(n)?.is_some())), &["flag"]),
+        ];
+        let keys = ["list", "texts", "object", "flag", "text", "number", "whole"];
+        for (accessor, read, valid) in &accessors {
+            assert_eq!(read("null"), Ok(false), "{accessor} null");
+            for key in keys {
+                let expected = if valid.contains(&key) {
+                    Ok(true)
+                } else {
+                    Err(invalid(key))
+                };
+                assert_eq!(read(key), expected, "{accessor} {key}");
+            }
+        }
+        // A required parameter that is `null` is missing.
+        assert_eq!(p.required_text("null"), Err(missing("null")));
+        assert_eq!(p.required_number("null"), Err(missing("null")));
+        assert_eq!(
+            p.required_integer::<u8>("null", 0..=255),
+            Err(missing("null"))
+        );
+    }
 }

@@ -138,6 +138,17 @@ if matches!(&command, MediaPlayerCommand::Simple(name) if name != "ZONE2_ON") {
 }
 ```
 
+A driver that maps names of its own to commands, such as the buttons of a device, can use the names of the Integration
+API with `MediaPlayerCommand::from_name(name, params)`. It reads them as the library reads a command of a Remote, so
+the driver keeps no list of its own:
+
+```rust
+assert_eq!(
+    MediaPlayerCommand::from_name("play_pause", Default::default()),
+    Ok(MediaPlayerCommand::PlayPause)
+);
+```
+
 ## The play position
 
 The position is a snapshot, valid at the time it was read. While the state is playing, the Remote counts on from it by

@@ -756,6 +756,34 @@ pub enum MediaPlayerCommand {
     Simple(String),
 }
 
+impl MediaPlayerCommand {
+    /// The command with this name of the Integration API, such as `play_pause` or `seek`, and
+    /// its parameters, read as the library reads a command of a Remote. For a driver that maps
+    /// names of its own, such as the buttons of a device, to commands: the list of names stays
+    /// the one of the library. A name that is no command of the API is
+    /// [`Simple`](Self::Simple).
+    ///
+    /// ```
+    /// use serde_json::json;
+    /// use ucr_integration::entity::MediaPlayerCommand;
+    ///
+    /// let params = json!({ "media_position": 90 }).as_object().cloned().unwrap_or_default();
+    /// let seek = MediaPlayerCommand::from_name("seek", params);
+    /// assert!(matches!(seek, Ok(MediaPlayerCommand::Seek { position: 90, .. })));
+    /// assert_eq!(
+    ///     MediaPlayerCommand::from_name("play_pause", Default::default()),
+    ///     Ok(MediaPlayerCommand::PlayPause)
+    /// );
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`CommandError::BadRequest`] if a parameter is missing or invalid.
+    pub fn from_name(name: &str, params: Map<String, Value>) -> Result<Self, CommandError> {
+        <MediaPlayer as EntityKind>::parse_command(name, params)
+    }
+}
+
 impl sealed::Sealed for MediaPlayer {}
 
 impl EntityKind for MediaPlayer {
