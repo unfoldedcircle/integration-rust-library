@@ -206,6 +206,9 @@ _Changes in the next release_
 
 ### Changed
 
+- A driver version may have up to 40 characters, so a local build with a version from `git describe` starts; it was
+  20. A version over 20 characters logs a warning at `bind`, since the `driver.json` of an install archive allows only
+  20, and the template's `package.sh` refuses to pack it.
 - `Supervisor`: after a stable connection that ends, the next attempt also waits at least 50 ms. With
   `stable_after(Duration::ZERO)`, a connect function that returns at once was called again without a pause.
 - `DeviceStore`: a write that fails after its caller stopped waiting, for example in an aborted setup, is logged as

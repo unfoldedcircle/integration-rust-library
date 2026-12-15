@@ -122,3 +122,8 @@ driver.
 
 `driver_version` sends the English name of the driver as `name`, and the version of the Integration API the library
 implements as `api` (`INTEGRATION_API_VERSION`). That is not the version of the `uc_api` crate.
+
+The version of the driver may have up to 40 characters, so a local build can use a version from `git describe`, such
+as `0.0.4-pre04-31-g7e804a1-dirty`. A longer one stops the driver at `bind`. The `driver.json` of an install archive
+allows only 20 characters: a driver with a longer version logs a warning at `bind`, and the template's `package.sh`
+refuses to pack it.
