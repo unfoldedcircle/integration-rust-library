@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use tokio::sync::{Mutex, watch};
-use tracing::warn;
+use tokio::sync::{Mutex, oneshot, watch};
+use tracing::{error, warn};
 
 use super::{ConfigError, ConfigStore};
 
@@ -332,7 +332,8 @@ impl<D: DeviceConfig> DeviceStore<D> {
     /// Changes the list: first in the file, then for everyone.
     ///
     /// A change whose write has started always ends, with the file and the list in agreement,
-    /// even if the caller stops waiting for it.
+    /// even if the caller stops waiting for it. A write that fails then is logged, since
+    /// nobody else learns of it.
     async fn change(&self, change: impl FnOnce(&mut Vec<D>)) -> Result<(), ConfigError> {
         let writing = self.shared.writing.clone().lock_owned().await;
         let mut devices = self.all();
@@ -341,18 +342,29 @@ impl<D: DeviceConfig> DeviceStore<D> {
             return Ok(());
         }
         let shared = self.shared.clone();
+        let (done, result) = oneshot::channel();
         let write = tokio::spawn(async move {
             let _writing = writing;
-            shared.file.store(&devices).await?;
-            #[cfg(test)]
-            shared
-                .writes
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            shared.devices.send_replace(Arc::new(devices));
-            Ok(())
+            let stored = shared.file.store(&devices).await;
+            if stored.is_ok() {
+                #[cfg(test)]
+                shared
+                    .writes
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                shared.devices.send_replace(Arc::new(devices));
+            }
+            // The caller is gone, for example with an aborted setup.
+            if let Err(Err(failed)) = done.send(stored) {
+                let path = shared.file.path().display();
+                error!(%path, error = %failed, "the devices could not be stored");
+            }
         });
+        if let Ok(result) = result.await {
+            return result;
+        }
+        // The task ended without a result.
         match write.await {
-            Ok(result) => result,
+            Ok(()) => unreachable!("the write task sends its result before it ends"),
             Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
             // The runtime is shutting down.
             Err(error) => Err(ConfigError::Io {
@@ -723,6 +735,48 @@ mod tests {
             DeviceChange::Added(tv("a", "10.0.0.1"))
         );
         assert_eq!(open(&dir).await.all(), devices.all());
+    }
+
+    #[tokio::test]
+    async fn a_failed_write_is_logged_when_the_caller_stopped_waiting() {
+        #[derive(Clone, Default)]
+        struct Log(Arc<std::sync::Mutex<Vec<u8>>>);
+        impl std::io::Write for Log {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let log = Log::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(move || writer.clone())
+            .with_ansi(false)
+            .finish();
+        // The runtime of the test runs the write task on this thread.
+        let _default = tracing::subscriber::set_default(subscriber);
+
+        let dir = TestDir::new();
+        let devices = open(&dir).await;
+        devices.add_or_update(tv("a", "10.0.0.1")).await.unwrap();
+        // A directory where the file was: every write fails.
+        let file = dir.0.join("devices.json");
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+
+        // Nobody waits for this one.
+        let add = devices.add_or_update(tv("b", "10.0.0.2"));
+        assert!(add.now_or_never().is_none());
+        // This one waits for the first to end, and gets its own error.
+        assert!(devices.add_or_update(tv("c", "10.0.0.3")).await.is_err());
+
+        let lines = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        let logged = lines.matches("the devices could not be stored").count();
+        assert_eq!(logged, 1, "{lines}");
+        assert_eq!(devices.all(), [tv("a", "10.0.0.1")]);
     }
 
     #[tokio::test]

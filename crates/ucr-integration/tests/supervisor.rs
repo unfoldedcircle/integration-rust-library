@@ -421,6 +421,34 @@ async fn a_stable_connection_that_ends_is_made_again_at_once() {
 }
 
 #[tokio::test]
+async fn stable_connections_that_end_at_once_are_not_made_in_a_tight_loop() {
+    // Every connection counts as stable, and each ends as soon as it is up.
+    let (driver, tv) = driver().await;
+    let (report, mut reports) = mpsc::unbounded_channel();
+    Supervisor::new(&tv)
+        .stable_after(Duration::ZERO)
+        .run(move |link| {
+            let report = report.clone();
+            async move {
+                let started = Instant::now();
+                link.connected().await;
+                report.send((started, Instant::now())).unwrap();
+                Ok(())
+            }
+        });
+    let _remote = remote(&driver).await;
+    let mut attempts = Vec::new();
+    for _ in 0..4 {
+        let attempt = tokio::time::timeout(SOON, reports.recv()).await;
+        attempts.push(attempt.expect("an attempt in time").unwrap());
+    }
+    for pair in attempts.windows(2) {
+        let gap = pair[1].0 - pair[0].1;
+        assert!(gap >= Duration::from_millis(45), "{gap:?}");
+    }
+}
+
+#[tokio::test]
 async fn a_connection_that_ends_too_soon_is_not_made_again_at_once() {
     let (driver, tv) = driver().await;
     let (report, mut reports) = mpsc::unbounded_channel();
