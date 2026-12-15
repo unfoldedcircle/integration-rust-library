@@ -11,6 +11,8 @@ _Changes in the next release_
 
 ### Added
 
+- `MediaPlayerCommand::from_name(name, params)`: the command with a name of the Integration API and its parameters, as
+  the library reads a command of a Remote, for a driver that maps names of its own to commands.
 - For the tests of a command handler, with the feature `testing`: `EntityHandle::for_test(id)` returns a handle of no
   running driver and the `ReportedUpdates` of it. `CommandError::status` is public, and `Entity::definition()` returns
   the definition as a Remote receives it.
