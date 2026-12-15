@@ -11,6 +11,10 @@ _Changes in the next release_
 
 ### Added
 
+- Speaker groups for the media player, for the Integration API that is in preparation: the feature
+  `MediaPlayerFeature::Grouping`, `GroupMember`, `MediaPlayerUpdate::group_members` and `group_candidates`, and the
+  commands `MediaPlayerCommand::Join`, `Unjoin` and `UnjoinMembers`. A group member can be a player a Remote has not
+  configured. The library sends at most 64 characters of a name and does not limit the lists.
 - `MediaPlayerCommand::from_name(name, params)`: the command with a name of the Integration API and its parameters, as
   the library reads a command of a Remote, for a driver that maps names of its own to commands.
 - For the tests of a command handler, with the feature `testing`: `EntityHandle::for_test(id)` returns a handle of no

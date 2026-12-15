@@ -6,16 +6,19 @@
 
 ## 2. Library
 
-- [ ] 2.1 `src/entity/media_player.rs`: `MediaPlayerFeature::Grouping`; `GroupMember` with rustdoc and a doctest; `MediaPlayerUpdate::group_members` and `group_candidates`; export in `src/entity/mod.rs`
-- [ ] 2.2 `src/entity/media_player.rs`: `MediaPlayerCommand::Join`, `Unjoin`, `UnjoinMembers` with rustdoc, parsed in `parse_command`
-- [ ] 2.3 Unit tests: the feature name; both attributes with and without names, and empty; 40 members sent as given; a name cut to 64 characters; `join` with two members; `unjoin` without and with members; `join` without members, with a text and with a list with a number refused
-- [ ] 2.4 `tests/kinds.rs` or `tests/commands.rs`: end to end with the Remote simulator, `join` reaches the handler and the group attributes arrive in `entity_change`
+- [x] 2.1 `src/entity/media_player.rs`: `MediaPlayerFeature::Grouping`; `GroupMember` with rustdoc and a doctest; `MediaPlayerUpdate::group_members` and `group_candidates`; export in `src/entity/mod.rs`
+- [x] 2.2 `src/entity/media_player.rs`: `MediaPlayerCommand::Join`, `Unjoin`, `UnjoinMembers` with rustdoc, parsed in `parse_command`
+- [x] 2.3 Unit tests: the feature name; both attributes with and without names, and empty; 40 members sent as given; a name cut to 64 characters; `join` with two members; `unjoin` without and with members; `join` without members, with a text and with a list with a number refused
+- [x] 2.4 `tests/kinds.rs` or `tests/commands.rs`: end to end with the Remote simulator, `join` reaches the handler and the group attributes arrive in `entity_change`
 
 ## 3. Docs and gates
 
-- [ ] 3.1 Book (`media-players.md`): a section on speaker groups with the rule that every affected player is updated; `CHANGELOG.md`
-- [ ] 3.2 Gates
+- [x] 3.1 Book (`media-players.md`): a section on speaker groups with the rule that every affected player is updated; `CHANGELOG.md`
+- [x] 3.2 Gates
 
 ## Workflow follow-up
+
+- Raise `INTEGRATION_API_VERSION` and add the group model to the contract test once the
+  Integration API with speaker groups is tagged in core-api.
 
 - Archive the change after its pull request has merged to `main`.
