@@ -13,6 +13,9 @@ _Changes in the next release_
 
 - `MediaPlayerCommand::from_name(name, params)`: the command with a name of the Integration API and its parameters, as
   the library reads a command of a Remote, for a driver that maps names of its own to commands.
+- For the tests of a command handler, with the feature `testing`: `EntityHandle::for_test(id)` returns a handle of no
+  running driver and the `ReportedUpdates` of it. `CommandError::status` is public, and `Entity::definition()` returns
+  the definition as a Remote receives it.
 - A first setup of the standard setup flow can restore a backup: the first page of the library has the choice
   `setup_mode` between a new device and a restore, which shows the backup page empty. A driver with a first page of its
   own adds `DeviceSetupFlow::restore_field()` to it. `SetupFlow::first_page_fields` lets a flow add fields to the first
@@ -217,6 +220,9 @@ _Changes in the next release_
 
 ### Changed
 
+- The manifest of the driver template is `template/Cargo.toml.liquid`. A driver that uses the library as a git
+  dependency no longer gets the error ``invalid character `{` in package name`` from the template in each build;
+  cargo-generate drops the suffix.
 - `add_voice_assistant` checks the definition as `add_entity` does: an audio configuration with other than 1 or 2
   channels, an unknown sample rate or a profile name of the wrong length fails with `Error::InvalidEntity`. Before, it
   was accepted.
