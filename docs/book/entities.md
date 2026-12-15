@@ -143,7 +143,8 @@ The position of a media player has rules of its own: see the documentation of `M
 A `CommandHandler<K>` executes the commands of an entity of kind `K`. It gets the handle of the entity and a typed
 command, such as `SwitchCommand` or `LightCommand`. The library parses the command before the handler runs. An unknown
 command id is answered as not implemented (501), and a parameter of the wrong type or outside its range as a bad
-request (400): the handler is not called.
+request (400): the handler is not called. A media player is the exception for an unknown id: it gets it as
+`MediaPlayerCommand::Simple`, for the simple commands it defines, see [Media players](media-players.md).
 
 A struct that implements the trait:
 
