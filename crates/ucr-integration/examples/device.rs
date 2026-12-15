@@ -28,7 +28,8 @@ async fn connection(strip: DeviceHandle) -> Result<(), Error> {
     let mut wanted = strip.wanted();
     loop {
         wanted.wait_for(true).await?;
-        // While the device is connecting, the Remote shows its entities as unavailable.
+        // Connecting keeps the states of the entities: a device that connects at once does
+        // not make them unavailable for a moment.
         strip.set_connection(DeviceConnection::Connecting).await?;
         tokio::time::sleep(Duration::from_secs(1)).await;
         strip.set_connection(DeviceConnection::Connected).await?;
