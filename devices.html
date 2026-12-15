@@ -1,0 +1,647 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Devices and their connections - Rust SDK for the UC Integration API</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="favicon-8114d1fc.png">
+        <link rel="stylesheet" href="css/variables-8adf115d.css">
+        <link rel="stylesheet" href="css/general-2459343d.css">
+        <link rel="stylesheet" href="css/chrome-ae938929.css">
+        <link rel="stylesheet" href="css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "";
+            const default_light_theme = "light";
+            const default_dark_theme = "navy";
+            window.path_to_searchindex_js = "searchindex-44ac5d0b.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="toc-ea5a3599.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Rust SDK for the UC Integration API</h1>
+
+                    <div class="right-buttons">
+                        <a href="print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/unfoldedcircle/integration-rust-library" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="devices-and-their-connections"><a class="header" href="#devices-and-their-connections">Devices and their connections</a></h1>
+<p>Most drivers talk to a device: a TV, a receiver, a hub. The entities of the driver depend on the connection to it. This
+chapter shows how to group entities by device, when to connect, how to report the connection, and how to keep the
+list of configured devices.</p>
+<p>The examples:</p>
+<ul>
+<li><a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/device.rs">device</a>:
+a device with two entities, connected by hand while a Remote uses it.</li>
+<li><a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/supervisor.rs">supervisor</a>:
+the same with a <code>Supervisor</code>, for a device that cannot be reached at first.</li>
+<li><a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/ws_device.rs">ws_device</a>:
+a device reached over WebSocket, kept connected by a supervisor.</li>
+<li><a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/devices.rs">devices</a>:
+several devices from a <code>DeviceStore</code>, which the setup fills.</li>
+</ul>
+<h2 id="what-a-device-is"><a class="header" href="#what-a-device-is">What a device is</a></h2>
+<p>A device is a group of entities in the library. The Remote doesn’t see it: the Integration API knows only entities, and
+one device state for the whole driver. A device is how the driver tells the library which entities share one
+connection. The library then:</p>
+<ul>
+<li>shows all entities of the device as unavailable while the device can’t be reached;</li>
+<li>tells the driver whether a Remote uses the device (<a href="#when-to-connect"><code>wanted</code></a>);</li>
+<li>runs the commands for the entities of the device one at a time, in the order they arrived.</li>
+</ul>
+<p>The device state of the driver (<code>IntegrationHandle::set_device_state</code>) is not the connection of a device. It is
+<code>Connected</code> from the start and changes only with <code>set_device_state</code>, see <a href="porting.html#device-state-the-drivers-not-a-devices">Device state</a> and
+<a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/docs/adr/0010-the-device-state-is-the-drivers-not-a-devices.md">ADR 0010</a>.</p>
+<p>An entity can also be added without a device, with <code>IntegrationHandle::add_entity</code>; <a href="entities.html">Entities</a> shows how
+to define entities and handle their commands. Use a device when several entities
+depend on one connection, or when the driver should connect only while the device is used.</p>
+<h2 id="adding-a-device-and-its-entities"><a class="header" href="#adding-a-device-and-its-entities">Adding a device and its entities</a></h2>
+<p><code>IntegrationHandle::add_device</code> adds a device with an id and returns a <code>DeviceHandle</code>. Add the entities to the handle.
+From the example <code>device</code>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let strip = handle.add_device("power-strip").await?;
+for (id, name) in [
+    ("switch.outlet-1", "Outlet 1"),
+    ("switch.outlet-2", "Outlet 2"),
+] {
+    let outlet = Switch::entity(id, name).with_attributes(SwitchState::Off);
+    let handler = switch as fn(EntityHandle&lt;Switch&gt;, SwitchCommand) -&gt; _;
+    strip.add_entity(outlet, handler).await?;
+}
+tokio::spawn(connection(strip));
+<span class="boring">}</span></code></pre>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method of <code>DeviceHandle</code></th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>id()</code></td><td>the id of the device</td></tr>
+<tr><td><code>add_entity(entity, handler)</code></td><td>adds an entity of the device</td></tr>
+<tr><td><code>add_media_player(entity, handler)</code></td><td>adds a media player whose media a Remote can browse and search</td></tr>
+<tr><td><code>add_voice_assistant(entity, handler)</code></td><td>adds a voice assistant</td></tr>
+<tr><td><code>set_connection(connection)</code></td><td>tells the library whether the driver is connected to the device</td></tr>
+<tr><td><code>wanted()</code></td><td>whether a Remote uses the device, as a value that can be waited on</td></tr>
+<tr><td><code>remove()</code></td><td>removes the device and all its entities</td></tr>
+</tbody>
+</table>
+</div>
+<p>A device id is unique in the driver: a second <code>add_device</code> with the same id fails with <code>Error::DuplicateDevice</code>. An
+entity id is unique in the driver too (<code>Error::DuplicateEntity</code>). Handles are cheap to clone and work from any task.
+Dropping a handle doesn’t remove the device.</p>
+<p>After <code>remove()</code>, the old handle changes nothing, also when a device with the same id was added since: <code>add_entity</code>
+fails with <code>Error::UnknownDevice</code>, and <code>set_connection</code> does nothing.</p>
+<h2 id="when-to-connect"><a class="header" href="#when-to-connect">When to connect</a></h2>
+<p>A device is <em>wanted</em> while at least one Remote is connected, is not in standby, has not asked the driver to disconnect,
+and is subscribed to at least one entity of the device. A driver that connects only while its device is wanted saves
+the battery of the device and of the Remote.</p>
+<p><code>DeviceHandle::wanted()</code> returns a <code>Wanted</code>:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method of <code>Wanted</code></th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>get()</code></td><td>whether the device is wanted now</td></tr>
+<tr><td><code>wait_for(value)</code></td><td>waits until the device is wanted, or not wanted; returns at once if it is so already</td></tr>
+<tr><td><code>changed()</code></td><td>waits until the value changes, and returns the new value</td></tr>
+<tr><td><code>woken()</code></td><td>waits until a Remote starts to use the device</td></tr>
+</tbody>
+</table>
+</div>
+<p>All three waits fail with <code>Error::Stopped</code> when the device was removed or the driver stopped. The example <code>device</code>
+connects and disconnects with <code>wait_for</code>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>async fn connection(strip: DeviceHandle) -&gt; Result&lt;(), Error&gt; {
+    let mut wanted = strip.wanted();
+    loop {
+        wanted.wait_for(true).await?;
+        strip.set_connection(DeviceConnection::Connecting).await?;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        strip.set_connection(DeviceConnection::Connected).await?;
+        info!("connected to the power strip");
+
+        wanted.wait_for(false).await?;
+        strip.set_connection(DeviceConnection::Disconnected).await?;
+        info!("disconnected from the power strip: no Remote uses it");
+    }
+}
+<span class="boring">}</span></code></pre>
+<p><code>changed()</code> misses a value that changes and changes back before the driver looked: for the driver, the device was
+wanted all the time. A connection may still have gone stale meanwhile. That’s what <code>woken()</code> is for. It fires each time
+a Remote starts to use the device:</p>
+<ul>
+<li>a Remote woke up from standby;</li>
+<li>a Remote asked to connect again, also when it used the device already;</li>
+<li>a Remote subscribed to the first entity of the device.</li>
+</ul>
+<p>The <code>connect</code> that follows the subscription at the start of a session is no second wake. A wake is not lost when
+another Remote wants the device already, or when a Remote leaves and comes back before the driver looked. It returns at
+once if a wake happened since the last call, or since <code>wanted()</code> was called. A new <code>Wanted</code> doesn’t see the wakes
+before it.</p>
+<p>Keep the work on each wake short: it comes more often than only after standby.</p>
+<p>A clone of <code>Wanted</code> remembers on its own what it has seen. To wait for a change and a wake in one <code>select!</code>, wait on two
+clones. The value and the wakes change in one step, so a clone that sees the device wanted also sees the wake that came
+with it:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let mut wanted = device.wanted();
+let mut wakes = wanted.clone();
+loop {
+    tokio::select! {
+        now = wanted.changed() =&gt; {
+            if now? { /* connect */ } else { /* disconnect */ }
+        }
+        woken = wakes.woken() =&gt; {
+            woken?;
+            // Read the state of the device again.
+        }
+    }
+}
+<span class="boring">}</span></code></pre>
+<p>A <a href="#the-supervisor">supervisor</a> does all this, and tries again when the device can’t be reached.</p>
+<h2 id="connection-states"><a class="header" href="#connection-states">Connection states</a></h2>
+<p>The driver reports the connection with <code>DeviceHandle::set_connection</code>. The library derives from it what Remotes see of
+the entities, and nothing else:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th><code>DeviceConnection</code></th><th>Meaning</th><th>The entities</th></tr>
+</thead>
+<tbody>
+<tr><td><code>Disconnected</code></td><td>not connected, on purpose: nobody uses the device. A new device is in this state</td><td>keep the state they had</td></tr>
+<tr><td><code>Connecting</code></td><td>the driver connects</td><td>stay as they were: unavailable after <code>Unreachable</code>, else with their state</td></tr>
+<tr><td><code>Connected</code></td><td>the driver is connected</td><td>show their state</td></tr>
+<tr><td><code>Unreachable</code></td><td>the driver can’t reach the device</td><td>are shown as unavailable</td></tr>
+</tbody>
+</table>
+</div>
+<p>While a device is unavailable, the library keeps the attributes its entities report and shows them when the device is
+back. Setting the connection the device has already does nothing.</p>
+<p><code>Connecting</code> is optional: a driver can go from <code>Disconnected</code> to <code>Connected</code> directly. It keeps the states, so a device
+that connects at once doesn’t make its entities unavailable for a moment each time a Remote wakes up.</p>
+<p>An entity can also report <code>Unavailable</code> as its own state while its device is connected: for example a zone of a
+receiver that is switched off at the mains.</p>
+<h2 id="the-supervisor"><a class="header" href="#the-supervisor">The supervisor</a></h2>
+<p>A <code>Supervisor</code> runs the connect function of the driver while the device is wanted, reports the connection of the
+device, and tries again when the device can’t be reached. The function connects, says that the connection is up, and
+stays until the connection is over. From the example <code>supervisor</code>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>async fn connection(
+    link: Link,
+    attempts: Arc&lt;AtomicU32&gt;,
+    temperature: EntityHandle&lt;Sensor&gt;,
+) -&gt; Result&lt;(), ConnectError&gt; {
+    // "Connecting" takes a moment, and the first two attempts fail.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    if attempts.fetch_add(1, Ordering::Relaxed) &lt; 2 {
+        return Err(ConnectError::Unreachable("no answer".into()));
+    }
+    link.connected().await;
+
+    let mut value = 21.0;
+    let mut readings = tokio::time::interval(Duration::from_secs(5));
+    loop {
+        tokio::select! {
+            // No Remote uses the thermometer anymore.
+            () = link.released() =&gt; return Ok(()),
+            // A Remote woke up: give it a fresh value at once.
+            () = link.woken() =&gt; readings.reset_immediately(),
+            _ = readings.tick() =&gt; {
+                value += 0.1;
+                temperature.update(SensorUpdate::new().value(value)).await.ok();
+            }
+        }
+    }
+}
+<span class="boring">}</span></code></pre>
+<p>Start it for the device. <code>run</code> starts a task of its own and needs a Tokio runtime:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let attempts = Arc::new(AtomicU32::new(0));
+Supervisor::new(&amp;thermometer)
+    .run(move |link| connection(link, attempts.clone(), temperature.clone()));
+<span class="boring">}</span></code></pre>
+<p>The function is called for each attempt. It returns <code>Ok(())</code> when it closed the connection or the device did, and an
+error when the device can’t be reached or refused the credentials:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th><code>ConnectError</code></th><th>The supervisor</th></tr>
+</thead>
+<tbody>
+<tr><td><code>Unreachable(reason)</code></td><td>tries again after a delay</td></tr>
+<tr><td><code>Unauthorized(reason)</code></td><td>doesn’t try again by itself, only at a wake or <code>retry</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>The <code>Link</code> of one connection:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method of <code>Link</code></th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>connected()</code></td><td>tells that the connection is up: the device is <code>Connected</code> from now on</td></tr>
+<tr><td><code>released()</code></td><td>waits until the connection is not needed anymore: no Remote uses the device, the device was removed, or the driver stops. Close the connection and return</td></tr>
+<tr><td><code>woken()</code></td><td>waits until a Remote starts to use the device, as <code>Wanted::woken</code>. The wake that led to this connection doesn’t count</td></tr>
+<tr><td><code>device()</code></td><td>the <code>DeviceHandle</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>The function has five seconds to return after <code>released()</code> (<code>Supervisor::release_grace</code>); then it is ended. A function
+that has not called <code>connected()</code> yet is ended at once: it has no connection to close.</p>
+<p>What the supervisor reports:</p>
+<ul>
+<li><code>Connecting</code> while an attempt runs;</li>
+<li><code>Connected</code> from <code>Link::connected</code> on;</li>
+<li><code>Unreachable</code> after an attempt failed, and while it waits for the next one;</li>
+<li><code>Disconnected</code> after the function closed a connection because no Remote uses the device.</li>
+</ul>
+<p>The device state of the driver is not touched.</p>
+<h3 id="when-it-tries-again"><a class="header" href="#when-it-tries-again">When it tries again</a></h3>
+<p>The first attempt is made at once. Each further attempt waits: half a second, then twice as long as before, up to 30
+seconds. Each delay is shortened at random by up to a fifth. The delay counts from the start of the attempt that
+failed, so a connect that took long is not followed by the full delay as well. After a connection that was up, it
+counts from its end.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Setting</th><th>Default</th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>backoff(initial, max)</code></td><td>500 ms, 30 s</td><td>the delay before the second attempt, and the longest delay. Below 50 ms counts as 50 ms</td></tr>
+<tr><td><code>stable_after(uptime)</code></td><td>30 s</td><td>how long a connection has to be up for the delays to start over when it ends</td></tr>
+<tr><td><code>release_grace(grace)</code></td><td>5 s</td><td>how long the function has to return after <code>released()</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>A connection that was up for <code>stable_after</code> is made again at once when it ends. One that ends sooner counts as a failed
+attempt: a device that drops each connection after a moment is not tried without a pause. Between the end of an
+attempt and the start of the next one there are always at least 50 milliseconds.</p>
+<p>When a Remote starts to use the device (it wakes up, or asks to connect, for example), the next attempt is made at once
+and the delays start over. An attempt that runs is not interrupted: if a Remote woke the device meanwhile and the
+attempt fails, the next one follows at once. A connect function that waits long for a device can also wait on
+<code>Link::woken</code> and start over itself.</p>
+<p><code>run</code> returns a <code>SupervisorHandle</code>. Its <code>retry()</code> makes the next attempt at once and starts the delays over: for a
+driver that has reason to believe the device is back, or that got new credentials. A retry while an attempt runs makes
+the attempt after it at once, if one is needed. Dropping the handle doesn’t end the supervisor.</p>
+<p>The supervisor ends when the device is removed or the driver stops. A connect function that panics counts as a failed
+attempt. This needs unwinding: with <code>panic = "abort"</code> in the driver’s profile, the driver ends instead.</p>
+<h3 id="the-connection-and-the-commands"><a class="header" href="#the-connection-and-the-commands">The connection and the commands</a></h3>
+<p>The command handler needs the connection that the connect function made. The example <code>ws_device</code> shares it in an
+<code>Arc&lt;Mutex&lt;Option&lt;_&gt;&gt;&gt;</code>: the connect function puts the client in after <code>connected()</code> and takes it out at the end, and
+the command handler answers <code>CommandError::ServiceUnavailable</code> while there is none. The client of the device doesn’t
+reconnect by itself there: the supervisor decides when to try again.</p>
+<h2 id="configured-devices"><a class="header" href="#configured-devices">Configured devices</a></h2>
+<p>A driver keeps the devices it was set up with in a <code>config::DeviceStore</code>: a list in a JSON file in the configuration
+directory (<code>config::config_dir</code>, the environment variable <code>UC_CONFIG_HOME</code>, or the current directory). The
+<a href="setup/standard-flow.html">standard setup flow</a> fills it: the library stores, the driver follows the list.</p>
+<p>A stored device implements <code>DeviceConfig</code>: <code>Serialize</code>, <code>Deserialize</code>, <code>Clone</code>, <code>PartialEq</code>, an <code>id</code> and a <code>name</code>.
+The id identifies the device among the devices of the driver and stays the same when its address changes, such as a
+serial number. From the example <code>devices</code>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Lamp {
+    id: String,
+    name: String,
+    address: String,
+    /// How long the lamp takes to switch, in milliseconds. A file of an older version of the
+    /// example has none.
+    #[serde(default)]
+    fade_ms: u32,
+}
+
+impl DeviceConfig for Lamp {
+    fn id(&amp;self) -&gt; &amp;str {
+        &amp;self.id
+    }
+
+    fn name(&amp;self) -&gt; &amp;str {
+        &amp;self.name
+    }
+}
+<span class="boring">}</span></code></pre>
+<p>To read a file of an older version of the driver, give new fields a <code>#[serde(default)]</code>.</p>
+<p><strong>A device with several ids</strong>, such as one per protocol, or one whose id can change with a firmware update, also
+implements <code>matches</code>. It returns <code>true</code> for each id the device knows, and the standard flow doesn’t add the device a
+second time. The default is <code>self.id() == id</code>. From
+<a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/device_setup.rs"><code>tests/device_setup.rs</code></a>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>fn matches(&amp;self, id: &amp;str) -&gt; bool {
+    self.id == id || self.aliases.iter().any(|alias| alias == id)
+}
+<span class="boring">}</span></code></pre>
+<p><code>DeviceStore::matching(id)</code> returns the configured device that matches an id.</p>
+<h3 id="following-the-list"><a class="header" href="#following-the-list">Following the list</a></h3>
+<p><code>DeviceStore::open(file_name)</code> opens the list; a file that doesn’t exist is an empty list. <code>changes()</code> follows it.
+The first changes are a <code>DeviceChange::Added</code> for each device that is configured now, so the devices the driver starts
+with and the ones a setup adds later are handled in one place. From the example <code>devices</code>, shortened:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let mut devices: HashMap&lt;String, Running&gt; = HashMap::new();
+let mut changes = lamps.changes();
+// First the lamps that are stored, then what a setup changes.
+while let Some(change) = changes.next().await {
+    match change {
+        DeviceChange::Added(lamp) =&gt; {
+            devices.insert(lamp.id.clone(), add(&amp;handle, lamp).await?);
+        }
+        DeviceChange::Updated { old, new: lamp } =&gt; {
+            if old.address == lamp.address {
+                // The connection stays, the entity gets the name.
+                if let Some(running) = devices.get(&amp;lamp.id) {
+                    running.switch.redefine(entity(&amp;lamp)).await?;
+                }
+                continue;
+            }
+            // A new address: start over with it.
+            if let Some(running) = devices.remove(&amp;lamp.id) {
+                running.device.remove().await?;
+            }
+            devices.insert(lamp.id.clone(), add(&amp;handle, lamp).await?);
+        }
+        DeviceChange::Removed(lamp) =&gt; {
+            if let Some(running) = devices.remove(&amp;lamp.id) {
+                running.device.remove().await?;
+            }
+        }
+        _ =&gt; {}
+    }
+}
+<span class="boring">}</span></code></pre>
+<p><code>add</code> adds the device, its entity and a supervisor. <code>DeviceChange</code> is <code>non_exhaustive</code>, so the match needs <code>_</code>.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th><code>DeviceChange</code></th><th>When</th></tr>
+</thead>
+<tbody>
+<tr><td><code>Added(device)</code></td><td>the device is new, or was stored when the driver started</td></tr>
+<tr><td><code>Updated { old, new }</code></td><td>the device has other values than before: a setup, a restored backup, or the driver’s own <code>update</code></td></tr>
+<tr><td><code>Removed(device)</code></td><td>the device is not configured anymore</td></tr>
+</tbody>
+</table>
+</div>
+<p>On <code>Updated</code>, the device and its entities stay; adding them again fails. Compare <code>old</code> and <code>new</code>: add new entities,
+<code>redefine</code> changed ones, <code>remove</code> the ones that are gone, and connect again only if what the connection uses changed,
+such as the address or the credentials.</p>
+<p><code>next()</code> returns removed devices first, then changed and added ones in the order of the list. A reader that is late
+gets fewer changes, never wrong ones: a device that was added and removed meanwhile doesn’t appear.</p>
+<h3 id="reading-and-changing-the-list"><a class="header" href="#reading-and-changing-the-list">Reading and changing the list</a></h3>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method of <code>DeviceStore</code></th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>all()</code>, <code>get(id)</code>, <code>contains(id)</code>, <code>is_empty()</code></td><td>read the list</td></tr>
+<tr><td><code>matching(id)</code></td><td>the configured device that <code>matches</code> the id</td></tr>
+<tr><td><code>update(id, change)</code></td><td>changes the stored device in place, such as an address the driver learned</td></tr>
+<tr><td><code>add_or_update(device)</code>, <code>remove(id)</code>, <code>clear()</code>, <code>replace(devices)</code></td><td>change the list</td></tr>
+<tr><td><code>changes()</code></td><td>follows the list</td></tr>
+</tbody>
+</table>
+</div>
+<p>In the standard flow the setup changes the list. The driver uses <code>update</code> for what it learns itself: it changes the
+device as it is stored at that moment, so new credentials that a setup stored meanwhile are not overwritten with an
+older copy, as they would be with <code>get</code> and <code>add_or_update</code>.</p>
+<p>A change is in the file before the list shows it, and a write that has started completes even if its future is
+dropped: the file and the list always agree. A store is cheap to clone; the clones are the same list.</p>
+<p>For other settings of the driver, <code>config::ConfigStore&lt;T&gt;</code> keeps any value as a JSON file. <code>store</code> replaces the file as
+a whole, so after a crash the file has the old or the new content. It keeps nothing in memory and doesn’t lock: let one
+task own it.</p>
+<h2 id="testing"><a class="header" href="#testing">Testing</a></h2>
+<p>A device is tested without a Remote and without the device, with the simulated Remote of
+<a href="testing.html#the-simulated-remote">Testing a driver</a>. Subscribe to an entity of the device to make it wanted, and send
+<code>enter_standby</code>, <code>exit_standby</code>, <code>connect</code> or <code>disconnect</code> to change that. From
+<a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/devices.rs"><code>tests/devices.rs</code></a>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+subscribe(&amp;mut remote, &amp;["a"]).await;
+expect_wanted(&amp;mut wanted, true).await;
+
+remote.send_event("enter_standby", None).await.unwrap();
+expect_wanted(&amp;mut wanted, false).await;
+remote.send_event("exit_standby", None).await.unwrap();
+expect_wanted(&amp;mut wanted, true).await;
+<span class="boring">}</span></code></pre>
+<p><a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/supervisor.rs"><code>tests/supervisor.rs</code></a>
+tests a supervisor with a connect function that reports to the test over a channel. A short <code>backoff</code> keeps such tests
+fast. Keep the <code>DeviceStore</code> of a test in a directory of its own: <code>DeviceStore::with(ConfigStore::at(path))</code>.</p>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="entities.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+                            <a rel="next prefetch" href="setup/index.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="entities.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+                    <a rel="next prefetch" href="setup/index.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="elasticlunr-ef4e11c1.min.js"></script>
+        <script src="mark-09e88c2c.min.js"></script>
+        <script src="searcher-c2a407aa.js"></script>
+
+        <script src="clipboard-1626706a.min.js"></script>
+        <script src="highlight-abc7f01d.js"></script>
+        <script src="book-a0b12cfe.js"></script>
+
+        <!-- Custom JS scripts -->
+
+
+
+    </div>
+    </body>
+</html>

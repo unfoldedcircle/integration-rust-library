@@ -35,10 +35,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-d2011ffc.js";
+            window.path_to_searchindex_js = "searchindex-44ac5d0b.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-96d8f570.js"></script>
+        <script src="toc-ea5a3599.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -178,9 +178,11 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="testing-a-driver"><a class="header" href="#testing-a-driver">Testing a driver</a></h1>
-<p>A driver is tested without a Remote and without a device. There are two ways:</p>
+<p>A driver is tested without a Remote and without a device. There are three ways:</p>
 <ul>
 <li><strong>Plain functions</strong> are tested as they are. The declared settings pages of a setup are such functions.</li>
+<li><strong>The pages of a setup</strong> are answered by a <code>SetupScript</code>, so the driver’s <code>discover</code>, <code>pair</code> and actions run in a unit
+test.</li>
 <li><strong>The whole driver</strong> runs against <code>RemoteSimulator</code> of the crate <code>ucr-integration-testing</code>, which plays the Remote.</li>
 </ul>
 <h2 id="declared-settings-pages"><a class="header" href="#declared-settings-pages">Declared settings pages</a></h2>
@@ -222,6 +224,76 @@ async fn a_startup_volume_above_the_maximum_is_rejected() {
 }
 <span class="boring">}</span></code></pre>
 <p>Run them with <code>cargo test --example setup_receiver</code>.</p>
+<h2 id="the-drivers-part-of-a-setup-setupscript"><a class="header" href="#the-drivers-part-of-a-setup-setupscript">The driver’s part of a setup: <code>SetupScript</code></a></h2>
+<p><code>SetupScript</code> answers the pages the driver shows from a script, in order, and records them. It needs the feature
+<code>testing</code> of the library, in the development dependencies only:</p>
+<pre><code class="language-toml">[dev-dependencies]
+ucr-integration = { git = "https://github.com/unfoldedcircle/integration-rust-library", features = ["testing"] }
+</code></pre>
+<p>Each answer names its page by the page’s id (<code>Form::id</code>) or, for a page without an id, by its English title. A page the
+script doesn’t expect, or one after the last answer, panics with what the driver showed, so the test fails there. The
+script gives the driver what the standard flow would:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method</th><th>For</th></tr>
+</thead>
+<tbody>
+<tr><td><code>search(values)</code></td><td>the <code>Search</code> of <code>DeviceSetup::discover</code>, with the values of the search page; <code>address</code> is the address</td></tr>
+<tr><td><code>ui()</code></td><td>the <code>SetupUi</code> of <code>DeviceSetup::pair</code> and <code>DeviceSetup::action</code></td></tr>
+<tr><td><code>context()</code></td><td>the <code>SetupContext</code> of a <code>SetupFlow</code> of its own</td></tr>
+</tbody>
+</table>
+</div>
+<p>From the tests of the library, a pairing with a wrong PIN, and an action that shows a confirmation:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>#[tokio::test]
+async fn pairing_asks_again_after_a_wrong_pin() {
+    let tvs = TvSetup::default();
+
+    // `discover` with the address the user entered.
+    let script = SetupScript::new();
+    let search = script.search([("address", "10.0.0.3")].into_iter().collect());
+    let found = tvs.discover(&amp;search).await.unwrap();
+    assert_eq!(found.len(), 1);
+
+    // `pair`: a wrong PIN, then the right one.
+    let script = SetupScript::new()
+        .answer("Pairing", [("pin", "0000")])
+        .answer("Pairing", [("pin", "1234")]);
+    let mut ui = script.ui();
+    assert_eq!(tvs.pair(&amp;mut ui, tv("3")).await.unwrap(), tv("3"));
+    let shown = script.shown();
+    assert_eq!(shown.len(), 2);
+    assert_eq!(shown[1].error(), Some("Wrong PIN"));
+    assert!(script.is_done());
+
+    // `action`: a confirmation.
+    let script = SetupScript::new().confirm("Information");
+    assert_eq!(tvs.action(&amp;mut script.ui(), "info", None).await.unwrap(), None);
+}
+<span class="boring">}</span></code></pre>
+<p>The answers:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method</th><th>The page</th></tr>
+</thead>
+<tbody>
+<tr><td><code>answer(page, values)</code></td><td>answers a form with these values, by field id</td></tr>
+<tr><td><code>confirm(page)</code>, <code>decline(page)</code></td><td>continues on a confirmation page, or declines it: the question fails as aborted</td></tr>
+<tr><td><code>wait(page)</code></td><td>lets a page of <code>wait_for</code> wait until its work is done</td></tr>
+<tr><td><code>abort(page)</code></td><td>aborts the setup on the page: the question fails as aborted, and the abort signal fires</td></tr>
+</tbody>
+</table>
+</div>
+<p>And what the setup is: <code>reconfigure()</code>, <code>first_page(values)</code>, <code>answers(values)</code> (the values entered before a
+conversation, <code>SetupUi::answers</code>), <code>language("de")</code>, <code>expert()</code> for the enhanced options, and <code>texts(catalog)</code> for
+<code>SetupUi::text</code>. <code>shown()</code> returns the pages shown so far, each with its <code>id</code>, <code>title</code>, <code>error</code>, <code>is_confirmation</code> and
+<code>fields</code>.</p>
+<p>Discovery finds nothing in a script, and <code>SetupContext::integration</code> is a handle to no running driver: its calls fail.
+For those, run the driver against the simulated Remote.</p>
 <h2 id="the-simulated-remote"><a class="header" href="#the-simulated-remote">The simulated Remote</a></h2>
 <p><code>RemoteSimulator</code> connects to the driver over WebSocket, sends requests and events, and returns what the driver sends.
 Messages are <code>serde_json::Value</code>s in the form they have on the wire, so a test checks exactly what a Remote would get.</p>
@@ -310,22 +382,44 @@ Remote, and answers pings.</p>
 </table>
 </div>
 <h3 id="a-setup-flow"><a class="header" href="#a-setup-flow">A setup flow</a></h3>
-<p>A setup is a sequence of messages: <code>setup_driver</code> starts it, each page arrives as a <code>driver_setup_change</code> event, and
-<code>set_driver_user_data</code> answers it. From
+<p><code>start_setup(reconfigure, first_page)</code> starts a setup as the Remote does after its first page, and returns a session
+that answers the pages. The driver’s page ids are not sent to the Remote, so the session knows a page by its English
+title. From
 <a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/setup.rs"><code>tests/setup.rs</code></a>:</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
-</span>let data = json!({ "setup_data": { "address": "10.0.0.5" } });
-let response = remote.request("setup_driver", Some(data)).await.unwrap();
-assert_eq!(response["code"], 200);
+</span>let mut setup = remote
+    .start_setup(false, json!({ "address": "10.0.0.5" }))
+    .await
+    .unwrap();
+let page = setup.expect_page("Pairing").await.unwrap();
+assert_eq!(page.field_ids(), ["pin"]);
+setup.answer(json!({ "pin": "1" })).await.unwrap();
 
-// The flow asks for the PIN.
-let page = remote.expect_event("driver_setup_change").await.unwrap();
-// ...
-let data = json!({ "input_values": { "pin": "1" } });
-remote.request("set_driver_user_data", Some(data)).await.unwrap();
+// A wrong PIN: the same page again, with the error.
+let again = setup.expect_page("Pairing").await.unwrap();
+assert_eq!(again.error(), Some("INVALID_INPUT"));
+assert_eq!(again.error_message(), Some("Wrong PIN"));
+setup.answer(json!({ "pin": "1234" })).await.unwrap();
+assert_eq!(setup.expect_result().await.unwrap(), SetupResult::Completed);
 <span class="boring">}</span></code></pre>
-<p><a href="setup/reference.html#testing-a-flow">Testing a flow</a> lists the messages of a setup.
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Call</th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>next()</code></td><td>the next page or the result, as <code>SetupStep::Page</code> or <code>SetupStep::Done</code>; progress reports are passed over</td></tr>
+<tr><td><code>expect_page(title)</code></td><td>the next page, which has to have this title</td></tr>
+<tr><td><code>expect_result()</code></td><td>the result: <code>SetupResult::Completed</code>, or <code>Failed</code> with the error, such as <code>NOT_FOUND</code></td></tr>
+<tr><td><code>answer(values)</code>, <code>confirm()</code>, <code>decline()</code></td><td>answers the page</td></tr>
+<tr><td><code>abort()</code></td><td>aborts the setup, as the user does on the Remote</td></tr>
+</tbody>
+</table>
+</div>
+<p>A <code>SetupPage</code> has the <code>title</code>, <code>field_ids</code>, <code>field(id)</code> as on the wire, <code>items(id)</code> of a dropdown, <code>is_confirmation</code>,
+and the <code>error</code> and <code>error_message</code> it was shown again with.</p>
+<p><a href="setup/reference.html#testing-a-flow">Testing a flow</a> lists the messages of a setup, for a test that sends them itself.
 <a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/device_setup.rs"><code>tests/device_setup.rs</code></a>
 tests the standard flow this way. Keep the store of the test in a directory of its own
 (<code>DeviceStore::with(ConfigStore::at(path))</code>).</p>

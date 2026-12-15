@@ -35,10 +35,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-d2011ffc.js";
+            window.path_to_searchindex_js = "searchindex-44ac5d0b.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-96d8f570.js"></script>
+        <script src="toc-ea5a3599.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -189,12 +189,15 @@ driver, sets it up, subscribes to its entities and sends them commands. The libr
 types are documented in the crate (<code>cargo doc --open -p ucr-integration</code>).</p>
 <ul>
 <li><a href="quick-start.html">Quick start</a>: run an example, read a minimal driver, and start a driver of your own.</li>
+<li><a href="entities.html">Entities</a>: define entities, report their attributes, and handle their commands.</li>
+<li><a href="devices.html">Devices and their connections</a>: group entities by device, connect while a Remote uses it, the
+supervisor, and the list of configured devices.</li>
 <li><a href="setup/index.html">The setup flow</a>: how a setup runs on the Remote, the standard flow, the examples and the reference.</li>
 <li><a href="porting.html">Porting from Python or Node.js</a>: what a driver did there, and what to do instead.</li>
-<li><a href="testing.html">Testing a driver</a>: test a driver without a Remote and without a device.</li>
+<li><a href="testing.html">Testing a driver</a>: test a driver without a Remote and without a device, with a setup script or the
+simulated Remote.</li>
 </ul>
-<p>More chapters will follow: entities, devices and the supervisor, media browsing, voice assistants, logging, and
-packaging a driver for the Remote.</p>
+<p>More chapters will follow: media players, packaging and running a driver, logging, and voice assistants.</p>
 <p>The crates:</p>
 <ul>
 <li><code>ucr-integration</code>: the library for the driver.</li>

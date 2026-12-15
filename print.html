@@ -36,10 +36,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-d2011ffc.js";
+            window.path_to_searchindex_js = "searchindex-44ac5d0b.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-96d8f570.js"></script>
+        <script src="toc-ea5a3599.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -190,12 +190,15 @@ driver, sets it up, subscribes to its entities and sends them commands. The libr
 types are documented in the crate (<code>cargo doc --open -p ucr-integration</code>).</p>
 <ul>
 <li><a href="#quick-start">Quick start</a>: run an example, read a minimal driver, and start a driver of your own.</li>
+<li><a href="#entities">Entities</a>: define entities, report their attributes, and handle their commands.</li>
+<li><a href="#devices-and-their-connections">Devices and their connections</a>: group entities by device, connect while a Remote uses it, the
+supervisor, and the list of configured devices.</li>
 <li><a href="#writing-the-setup-of-a-driver">The setup flow</a>: how a setup runs on the Remote, the standard flow, the examples and the reference.</li>
 <li><a href="#porting-a-driver-to-ucr-integration">Porting from Python or Node.js</a>: what a driver did there, and what to do instead.</li>
-<li><a href="#testing-a-driver">Testing a driver</a>: test a driver without a Remote and without a device.</li>
+<li><a href="#testing-a-driver">Testing a driver</a>: test a driver without a Remote and without a device, with a setup script or the
+simulated Remote.</li>
 </ul>
-<p>More chapters will follow: entities, devices and the supervisor, media browsing, voice assistants, logging, and
-packaging a driver for the Remote.</p>
+<p>More chapters will follow: media players, packaging and running a driver, logging, and voice assistants.</p>
 <p>The crates:</p>
 <ul>
 <li><code>ucr-integration</code>: the library for the driver.</li>
@@ -314,6 +317,758 @@ ucr-integration = { git = "https://github.com/unfoldedcircle/integration-rust-li
 <p>Its <code>package.sh</code> builds the archive that installs the driver on the Remote. Install the archive in the web configurator
 of the Remote: in the integrations, choose <em>Add new</em>, then <em>Install custom</em>. The README of the generated driver has the
 details.</p>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="entities"><a class="header" href="#entities">Entities</a></h1>
+<p>An entity is what a driver offers to the Remote: a switch, a light, a media player. The user configures entities in
+the Remote, and the Remote sends them commands. The driver defines each entity, adds it with the code that executes
+its commands, and reports its attributes whenever the device reports them.</p>
+<p>The types are in the module <code>ucr_integration::entity</code>.</p>
+<h2 id="defining-an-entity"><a class="header" href="#defining-an-entity">Defining an entity</a></h2>
+<p>An entity is an <code>Entity&lt;K&gt;</code>, where <code>K</code> is its kind, such as <code>Switch</code> or <code>Light</code>. Each kind has a constructor that
+takes the id and the name:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>use ucr_integration::entity::{Switch, SwitchFeature, SwitchState};
+
+let lamp = Switch::entity("switch.desk", "Desk lamp")
+    .with_features([SwitchFeature::OnOff, SwitchFeature::Toggle])
+    .with_area("Office")
+    .with_attributes(SwitchState::Off);
+assert_eq!(lamp.id(), "switch.desk");
+<span class="boring">}</span></code></pre>
+<p>The id must not change: the Remote stores it for every entity the user configured. The name is a <code>Text</code>, so a plain
+string is the English name, and <code>Text::en("Temperature").with("de", "Temperatur")</code> adds translations.</p>
+<p>Every kind has these methods:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method</th><th>Sets</th></tr>
+</thead>
+<tbody>
+<tr><td><code>with_icon(icon)</code></td><td>the icon, for example <code>uc:light</code>; without one the Remote uses the icon of the entity type</td></tr>
+<tr><td><code>with_description(text)</code></td><td>a description for the user</td></tr>
+<tr><td><code>with_area(area)</code></td><td>the area the entity is in, for example <code>Living room</code></td></tr>
+<tr><td><code>with_attributes(update)</code></td><td>the attributes the entity has from the start; without them it has no state until its first update</td></tr>
+</tbody>
+</table>
+</div>
+<p>The other methods depend on the kind. Most kinds have <code>with_features</code>, which replaces the features set before, and
+many have <code>with_device_class</code>. The constructor sets the features every entity of the kind has: <code>Switch::entity</code> sets
+<code>SwitchFeature::OnOff</code>, <code>Button::entity</code> the press feature, <code>IrEmitter::entity</code> the IR send feature. A <code>Webview</code>
+takes its URL in the constructor: <code>Webview::entity(id, name, url)</code>.</p>
+<p>A sensor, for example:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let outside = Sensor::entity("sensor.outside", "Outside temperature")
+    .with_device_class(SensorDeviceClass::Temperature)
+    .with_decimals(1)
+    .with_attributes(SensorUpdate::new().state(SensorState::On).value(21.5));
+<span class="boring">}</span></code></pre>
+<p>A <code>Remote</code> entity can also propose a button mapping and pages of on-screen buttons, with <code>with_button_mapping</code> and
+<code>with_user_interface</code>. The types are in <code>entity::ui</code>; its crate documentation has an example.</p>
+<h2 id="adding-it-to-the-driver"><a class="header" href="#adding-it-to-the-driver">Adding it to the driver</a></h2>
+<p><code>IntegrationHandle::add_entity</code> adds an entity with its command handler, and returns an <code>EntityHandle&lt;K&gt;</code>. From the
+example <a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/switch.rs"><code>switch</code></a>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let lamp = handle
+    .add_entity(
+        Switch::entity("switch.lamp", "Lamp")
+            .with_features([SwitchFeature::OnOff])
+            .with_attributes(SwitchState::Off),
+        |lamp: EntityHandle&lt;Switch&gt;, command: SwitchCommand| async move {
+            let state = match command {
+                SwitchCommand::On =&gt; SwitchState::On,
+                SwitchCommand::Off =&gt; SwitchState::Off,
+                _ =&gt; return Err(CommandError::NotImplemented("only on and off".into())),
+            };
+            info!(?state, "the lamp was switched");
+            lamp.update(state).await.ok();
+            Ok(())
+        },
+    )
+    .await?;
+<span class="boring">}</span></code></pre>
+<p>An entity can be added at any time, also before the first Remote connects. Remotes that are connected and support it
+are told about the new entity. The add checks the definition: it fails with <code>Error::InvalidEntity</code> for an empty id or
+a definition the kind cannot use, and with <code>Error::DuplicateEntity</code> for an id that exists already.</p>
+<p>The entities that depend on one connection belong to a device. <code>IntegrationHandle::add_device</code> returns a
+<code>DeviceHandle</code>, and its <code>add_entity</code> works the same way. From the example
+<a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/device.rs"><code>device</code></a>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let strip = handle.add_device("power-strip").await?;
+for (id, name) in [
+    ("switch.outlet-1", "Outlet 1"),
+    ("switch.outlet-2", "Outlet 2"),
+] {
+    let outlet = Switch::entity(id, name).with_attributes(SwitchState::Off);
+    let handler = switch as fn(EntityHandle&lt;Switch&gt;, SwitchCommand) -&gt; _;
+    strip.add_entity(outlet, handler).await?;
+}
+<span class="boring">}</span></code></pre>
+<p>While the device is unreachable, its entities show as unavailable. <a href="#devices-and-their-connections">Devices and their connections</a> explains
+the rest.</p>
+<p>Both handles have the same three methods:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method</th><th>Adds</th></tr>
+</thead>
+<tbody>
+<tr><td><code>add_entity(entity, handler)</code></td><td>an entity of any kind, with a <code>CommandHandler</code></td></tr>
+<tr><td><code>add_media_player(entity, handler)</code></td><td>a media player whose handler is also its <code>MediaBrowser</code>, see the example <a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/media_browse.rs"><code>media_browse</code></a></td></tr>
+<tr><td><code>add_voice_assistant(entity, handler)</code></td><td>a voice assistant, with a <code>VoiceHandler</code>, see the example <a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/voice.rs"><code>voice</code></a></td></tr>
+</tbody>
+</table>
+</div>
+<p><code>EntityHandle</code> is cheap to clone and can be used from any task. Dropping it does not remove the entity.</p>
+<h2 id="updating-attributes"><a class="header" href="#updating-attributes">Updating attributes</a></h2>
+<p><code>EntityHandle::update</code> reports attributes of the entity. Each kind has an update builder, such as <code>SwitchUpdate</code> or
+<code>MediaPlayerUpdate</code>, where only what is set is reported. Every kind with a state, except <code>Climate</code> and <code>Raw</code>, also
+takes the state itself as an update:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let update = SwitchUpdate::new().state(SwitchState::On);
+let same: SwitchUpdate = SwitchState::On.into();
+assert_eq!(update, same);
+<span class="boring">}</span></code></pre>
+<p>Call <code>update</code> whenever the device says something, whether or not a Remote is connected. The library does the rest:</p>
+<ul>
+<li>it keeps the latest value of every attribute;</li>
+<li>it sends only the attributes whose value changed; an update with the values the entity has already sends nothing;</li>
+<li>it sends them to the Remotes that subscribed to the entity, and that know its entity type;</li>
+<li>a Remote in standby gets the current attributes of the changed entities when it wakes up;</li>
+<li>it answers <code>get_entity_states</code> from what it keeps, without asking the driver.</li>
+</ul>
+<p><code>update</code> fails only with <code>Error::Stopped</code>, when the driver is not running anymore. An update of an entity that was
+removed is ignored.</p>
+<p>Report what the device confirms, not what was commanded: the Remote shows what the entity reports.</p>
+<p>The position of a media player has rules of its own: see the documentation of <code>MediaPlayerUpdate::position</code> and
+<a href="#media-position-report-jumps-not-seconds">Media position</a> in the porting guide.</p>
+<h2 id="commands"><a class="header" href="#commands">Commands</a></h2>
+<h3 id="the-handler"><a class="header" href="#the-handler">The handler</a></h3>
+<p>A <code>CommandHandler&lt;K&gt;</code> executes the commands of an entity of kind <code>K</code>. It gets the handle of the entity and a typed
+command, such as <code>SwitchCommand</code> or <code>LightCommand</code>. The library parses the command before the handler runs. An unknown
+command id is answered as not implemented (501), and a parameter of the wrong type or outside its range as a bad
+request (400): the handler is not called.</p>
+<p>A struct that implements the trait:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>use ucr_integration::entity::{CommandError, CommandHandler, EntityHandle, Switch, SwitchCommand, SwitchState};
+
+struct Relay { /* the connection to the device */ }
+
+impl CommandHandler&lt;Switch&gt; for Relay {
+    async fn command(&amp;self, entity: &amp;EntityHandle&lt;Switch&gt;, command: SwitchCommand) -&gt; Result&lt;(), CommandError&gt; {
+        let on = match command {
+            SwitchCommand::On =&gt; true,
+            SwitchCommand::Off =&gt; false,
+            _ =&gt; return Err(CommandError::NotImplemented("only on and off".into())),
+        };
+        // Send it to the device here, and fail with `CommandError::ServiceUnavailable` if
+        // the device cannot be reached.
+        let state = if on { SwitchState::On } else { SwitchState::Off };
+        entity.update(state).await.ok();
+        Ok(())
+    }
+}
+<span class="boring">}</span></code></pre>
+<p>A function or a closure that takes the handle by value and the command is a handler too. The example <code>device</code> uses a
+function:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>async fn switch(outlet: EntityHandle&lt;Switch&gt;, command: SwitchCommand) -&gt; Result&lt;(), CommandError&gt; {
+    let state = match command {
+        SwitchCommand::On =&gt; SwitchState::On,
+        SwitchCommand::Off =&gt; SwitchState::Off,
+        _ =&gt; return Err(CommandError::NotImplemented("only on and off".into())),
+    };
+    info!(outlet = outlet.id(), ?state, "switched");
+    outlet.update(state).await.ok();
+    Ok(())
+}
+<span class="boring">}</span></code></pre>
+<p>A closure can hold the handles of other entities. In the example <code>switch</code>, a button turns the lamp off:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>handle
+    .add_entity(
+        Button::entity("button.all-off", "All off"),
+        move |_button: EntityHandle&lt;Button&gt;, _command: ButtonCommand| {
+            let lamp = lamp.clone();
+            async move {
+                lamp.update(SwitchState::Off).await.ok();
+                Ok(())
+            }
+        },
+    )
+    .await?;
+<span class="boring">}</span></code></pre>
+<p>A kind without commands, such as <code>Sensor</code> or <code>Webview</code>, is added with <code>NoCommands</code> as its handler:
+<code>handle.add_entity(outside, NoCommands).await?</code>.</p>
+<h3 id="errors"><a class="header" href="#errors">Errors</a></h3>
+<p><code>Ok</code> tells the Remote that the command was accepted. A <code>CommandError</code> is sent to the Remote with its status code and
+text:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Variant</th><th>Status</th><th>For</th></tr>
+</thead>
+<tbody>
+<tr><td><code>BadRequest(text)</code></td><td>400</td><td>the command or one of its parameters is not valid</td></tr>
+<tr><td><code>NotFound(text)</code></td><td>404</td><td>what the command refers to does not exist</td></tr>
+<tr><td><code>Timeout</code></td><td>408</td><td>the device did not answer in time</td></tr>
+<tr><td><code>Conflict(text)</code></td><td>409</td><td>the command conflicts with one that is running</td></tr>
+<tr><td><code>NotImplemented(text)</code></td><td>501</td><td>the entity does not support the command</td></tr>
+<tr><td><code>ServiceUnavailable(text)</code></td><td>503</td><td>the device cannot be reached at the moment</td></tr>
+<tr><td><code>Failed(text)</code></td><td>500</td><td>the command failed for another reason</td></tr>
+</tbody>
+</table>
+</div>
+<p>A panic in a handler is caught: the Remote gets a 500, and the next command runs. This needs unwinding; with
+<code>panic = "abort"</code> the driver ends instead.</p>
+<h3 id="order-and-timeout"><a class="header" href="#order-and-timeout">Order and timeout</a></h3>
+<p>The commands of an entity run one at a time, in the order they arrived, on a task of their own. The entities of one
+device share that task, so their commands wait for each other. An entity without a device has a task of its own.</p>
+<p>A command has the command timeout from its arrival, the time it waits behind other commands included. The default is
+10 seconds; <code>IntegrationBuilder::command_timeout</code> changes it, and it must be more than 0. A handler that is not done by
+then is dropped, and a command whose time ran out while it waited is not run. The Remote gets <code>Timeout</code> (408) in both
+cases.</p>
+<p>So return as soon as the device took the command. For longer work, such as a send that repeats while a button is
+held, start a task, return <code>Ok</code>, and let the next command stop it. The example
+<a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/long_command.rs"><code>long_command</code></a>
+shows how. Don’t block the thread in a handler: use asynchronous I/O or <code>tokio::task::spawn_blocking</code>.</p>
+<h2 id="changing-entities-at-runtime"><a class="header" href="#changing-entities-at-runtime">Changing entities at runtime</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method</th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>EntityHandle::redefine(entity)</code></td><td>replaces the definition, for example after the device got new features; the attributes and the subscriptions stay</td></tr>
+<tr><td><code>EntityHandle::remove()</code></td><td>removes the entity; removing it again does nothing</td></tr>
+<tr><td><code>DeviceHandle::remove()</code></td><td>removes the device and all its entities</td></tr>
+</tbody>
+</table>
+</div>
+<p>Remotes that support it are told. Others see a new definition when they request the available entities again.</p>
+<p><code>redefine</code> takes an entity with the same id, or fails with <code>Error::InvalidEntity</code>; attributes set on it are not
+applied. After <code>remove</code>, a command that is running finishes, and the commands waiting behind it are answered as not
+found. An entity the user configured stays configured in the Remote and is shown as unavailable.</p>
+<p>A handle belongs to the one entity it was returned for. After a remove, <code>redefine</code> fails with <code>Error::UnknownEntity</code>
+and <code>update</code> is ignored, also when an entity with the same id was added since.</p>
+<p>The example <a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/devices.rs"><code>devices</code></a>
+follows the stored devices. A new name redefines the entity, a new address starts over with a new device:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>DeviceChange::Updated { old, new: lamp } =&gt; {
+    if old.address == lamp.address {
+        // The name or the fade time changed: the connection stays, the entity gets
+        // the name.
+        if let Some(running) = devices.get(&amp;lamp.id) {
+            running.switch.redefine(entity(&amp;lamp)).await?;
+        }
+        continue;
+    }
+    // A new address: start over with it. The connection function of the
+    // supervisor holds the old one.
+    if let Some(running) = devices.remove(&amp;lamp.id) {
+        running.device.remove().await?;
+    }
+    devices.insert(lamp.id.clone(), add(&amp;handle, lamp).await?);
+}
+<span class="boring">}</span></code></pre>
+<h2 id="kinds-the-library-has-no-type-for"><a class="header" href="#kinds-the-library-has-no-type-for">Kinds the library has no type for</a></h2>
+<p><code>Raw</code> is an entity of any type, with features, attributes and commands as they are on the wire. Use it for an entity
+type the library has no kind for yet. The names and values are the ones of the
+<a href="https://github.com/unfoldedcircle/core-api/tree/main/doc/entities">entity documentation</a>; the library does not
+check them.</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>use ucr_integration::entity::{Raw, RawUpdate};
+
+let sensor = Raw::entity("sensor", "sensor.outside", "Outside temperature")
+    .with_device_class("temperature")
+    .with_option("decimals", 1)
+    .with_attributes(RawUpdate::new().set("state", "ON").set("value", 21.5));
+<span class="boring">}</span></code></pre>
+<p><code>Entity&lt;Raw&gt;</code> has <code>with_features</code>, <code>with_device_class</code> and <code>with_option</code>, all with strings. <code>RawUpdate::set</code> sets an
+attribute by name. The handler gets a <code>RawCommand</code> with the fields <code>cmd_id</code> and <code>params</code>. From
+<a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/devices.rs"><code>tests/devices.rs</code></a>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>impl CommandHandler&lt;Raw&gt; for Recorder {
+    async fn command(
+        &amp;self,
+        entity: &amp;EntityHandle&lt;Raw&gt;,
+        command: RawCommand,
+    ) -&gt; Result&lt;(), CommandError&gt; {
+        let name = format!("{} {}", entity.id(), command.cmd_id);
+        self.log.lock().unwrap().push(format!("start {name}"));
+        if command.cmd_id == "wait" {
+            self.release.notified().await;
+        } else {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        self.log.lock().unwrap().push(format!("end {name}"));
+        Ok(())
+    }
+}
+<span class="boring">}</span></code></pre>
+<p>The library offers an entity only to Remotes that know its entity type. A Remote that does not say which types it
+knows is offered every entity.</p>
+<h2 id="the-kinds"><a class="header" href="#the-kinds">The kinds</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Kind</th><th>Constructor</th><th>Command</th><th>Update</th></tr>
+</thead>
+<tbody>
+<tr><td><code>Button</code></td><td><code>Button::entity(id, name)</code></td><td><code>ButtonCommand</code></td><td><code>ButtonUpdate</code></td></tr>
+<tr><td><code>Climate</code></td><td><code>Climate::entity(id, name)</code></td><td><code>ClimateCommand</code></td><td><code>ClimateUpdate</code></td></tr>
+<tr><td><code>Cover</code></td><td><code>Cover::entity(id, name)</code></td><td><code>CoverCommand</code></td><td><code>CoverUpdate</code></td></tr>
+<tr><td><code>IrEmitter</code></td><td><code>IrEmitter::entity(id, name)</code></td><td><code>IrEmitterCommand</code></td><td><code>IrEmitterUpdate</code></td></tr>
+<tr><td><code>Light</code></td><td><code>Light::entity(id, name)</code></td><td><code>LightCommand</code></td><td><code>LightUpdate</code></td></tr>
+<tr><td><code>MediaPlayer</code></td><td><code>MediaPlayer::entity(id, name)</code></td><td><code>MediaPlayerCommand</code></td><td><code>MediaPlayerUpdate</code></td></tr>
+<tr><td><code>Number</code></td><td><code>Number::entity(id, name)</code></td><td><code>NumberCommand</code></td><td><code>NumberUpdate</code></td></tr>
+<tr><td><code>Remote</code></td><td><code>Remote::entity(id, name)</code></td><td><code>RemoteCommand</code></td><td><code>RemoteUpdate</code></td></tr>
+<tr><td><code>Select</code></td><td><code>Select::entity(id, name)</code></td><td><code>SelectCommand</code></td><td><code>SelectUpdate</code></td></tr>
+<tr><td><code>Sensor</code></td><td><code>Sensor::entity(id, name)</code></td><td>none, use <code>NoCommands</code></td><td><code>SensorUpdate</code></td></tr>
+<tr><td><code>Switch</code></td><td><code>Switch::entity(id, name)</code></td><td><code>SwitchCommand</code></td><td><code>SwitchUpdate</code></td></tr>
+<tr><td><code>VoiceAssistant</code></td><td><code>VoiceAssistant::entity(id, name)</code></td><td>none, added with a <code>VoiceHandler</code></td><td><code>VoiceAssistantUpdate</code></td></tr>
+<tr><td><code>Webview</code></td><td><code>Webview::entity(id, name, url)</code></td><td>none, use <code>NoCommands</code></td><td><code>WebviewUpdate</code></td></tr>
+<tr><td><code>Raw</code></td><td><code>Raw::entity(type, id, name)</code></td><td><code>RawCommand</code></td><td><code>RawUpdate</code></td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="testing"><a class="header" href="#testing">Testing</a></h2>
+<p><code>RemoteSimulator</code> of the crate <code>ucr-integration-testing</code> plays the Remote: it subscribes, sends commands and returns
+the <code>entity_change</code> events the driver sends. From
+<a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/entities.rs"><code>tests/entities.rs</code></a>,
+where <code>subscribe</code> is a helper of the test that sends <code>subscribe_events</code>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+subscribe(&amp;mut remote, &amp;[]).await;
+
+let update = RawUpdate::new().set("state", "ON").set("value", 21);
+sensor.update(update).await.unwrap();
+let event = remote.expect_event("entity_change").await.unwrap();
+assert_eq!(event["msg_data"]["attributes"], json!({ "value": 21 }));
+<span class="boring">}</span></code></pre>
+<p><a href="#testing-a-driver">Testing a driver</a> shows how to start the driver for a test and what the simulator can do.</p>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="devices-and-their-connections"><a class="header" href="#devices-and-their-connections">Devices and their connections</a></h1>
+<p>Most drivers talk to a device: a TV, a receiver, a hub. The entities of the driver depend on the connection to it. This
+chapter shows how to group entities by device, when to connect, how to report the connection, and how to keep the
+list of configured devices.</p>
+<p>The examples:</p>
+<ul>
+<li><a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/device.rs">device</a>:
+a device with two entities, connected by hand while a Remote uses it.</li>
+<li><a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/supervisor.rs">supervisor</a>:
+the same with a <code>Supervisor</code>, for a device that cannot be reached at first.</li>
+<li><a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/ws_device.rs">ws_device</a>:
+a device reached over WebSocket, kept connected by a supervisor.</li>
+<li><a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/devices.rs">devices</a>:
+several devices from a <code>DeviceStore</code>, which the setup fills.</li>
+</ul>
+<h2 id="what-a-device-is"><a class="header" href="#what-a-device-is">What a device is</a></h2>
+<p>A device is a group of entities in the library. The Remote doesn’t see it: the Integration API knows only entities, and
+one device state for the whole driver. A device is how the driver tells the library which entities share one
+connection. The library then:</p>
+<ul>
+<li>shows all entities of the device as unavailable while the device can’t be reached;</li>
+<li>tells the driver whether a Remote uses the device (<a href="#when-to-connect"><code>wanted</code></a>);</li>
+<li>runs the commands for the entities of the device one at a time, in the order they arrived.</li>
+</ul>
+<p>The device state of the driver (<code>IntegrationHandle::set_device_state</code>) is not the connection of a device. It is
+<code>Connected</code> from the start and changes only with <code>set_device_state</code>, see <a href="#device-state-the-drivers-not-a-devices">Device state</a> and
+<a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/docs/adr/0010-the-device-state-is-the-drivers-not-a-devices.md">ADR 0010</a>.</p>
+<p>An entity can also be added without a device, with <code>IntegrationHandle::add_entity</code>; <a href="#entities">Entities</a> shows how
+to define entities and handle their commands. Use a device when several entities
+depend on one connection, or when the driver should connect only while the device is used.</p>
+<h2 id="adding-a-device-and-its-entities"><a class="header" href="#adding-a-device-and-its-entities">Adding a device and its entities</a></h2>
+<p><code>IntegrationHandle::add_device</code> adds a device with an id and returns a <code>DeviceHandle</code>. Add the entities to the handle.
+From the example <code>device</code>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let strip = handle.add_device("power-strip").await?;
+for (id, name) in [
+    ("switch.outlet-1", "Outlet 1"),
+    ("switch.outlet-2", "Outlet 2"),
+] {
+    let outlet = Switch::entity(id, name).with_attributes(SwitchState::Off);
+    let handler = switch as fn(EntityHandle&lt;Switch&gt;, SwitchCommand) -&gt; _;
+    strip.add_entity(outlet, handler).await?;
+}
+tokio::spawn(connection(strip));
+<span class="boring">}</span></code></pre>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method of <code>DeviceHandle</code></th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>id()</code></td><td>the id of the device</td></tr>
+<tr><td><code>add_entity(entity, handler)</code></td><td>adds an entity of the device</td></tr>
+<tr><td><code>add_media_player(entity, handler)</code></td><td>adds a media player whose media a Remote can browse and search</td></tr>
+<tr><td><code>add_voice_assistant(entity, handler)</code></td><td>adds a voice assistant</td></tr>
+<tr><td><code>set_connection(connection)</code></td><td>tells the library whether the driver is connected to the device</td></tr>
+<tr><td><code>wanted()</code></td><td>whether a Remote uses the device, as a value that can be waited on</td></tr>
+<tr><td><code>remove()</code></td><td>removes the device and all its entities</td></tr>
+</tbody>
+</table>
+</div>
+<p>A device id is unique in the driver: a second <code>add_device</code> with the same id fails with <code>Error::DuplicateDevice</code>. An
+entity id is unique in the driver too (<code>Error::DuplicateEntity</code>). Handles are cheap to clone and work from any task.
+Dropping a handle doesn’t remove the device.</p>
+<p>After <code>remove()</code>, the old handle changes nothing, also when a device with the same id was added since: <code>add_entity</code>
+fails with <code>Error::UnknownDevice</code>, and <code>set_connection</code> does nothing.</p>
+<h2 id="when-to-connect"><a class="header" href="#when-to-connect">When to connect</a></h2>
+<p>A device is <em>wanted</em> while at least one Remote is connected, is not in standby, has not asked the driver to disconnect,
+and is subscribed to at least one entity of the device. A driver that connects only while its device is wanted saves
+the battery of the device and of the Remote.</p>
+<p><code>DeviceHandle::wanted()</code> returns a <code>Wanted</code>:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method of <code>Wanted</code></th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>get()</code></td><td>whether the device is wanted now</td></tr>
+<tr><td><code>wait_for(value)</code></td><td>waits until the device is wanted, or not wanted; returns at once if it is so already</td></tr>
+<tr><td><code>changed()</code></td><td>waits until the value changes, and returns the new value</td></tr>
+<tr><td><code>woken()</code></td><td>waits until a Remote starts to use the device</td></tr>
+</tbody>
+</table>
+</div>
+<p>All three waits fail with <code>Error::Stopped</code> when the device was removed or the driver stopped. The example <code>device</code>
+connects and disconnects with <code>wait_for</code>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>async fn connection(strip: DeviceHandle) -&gt; Result&lt;(), Error&gt; {
+    let mut wanted = strip.wanted();
+    loop {
+        wanted.wait_for(true).await?;
+        strip.set_connection(DeviceConnection::Connecting).await?;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        strip.set_connection(DeviceConnection::Connected).await?;
+        info!("connected to the power strip");
+
+        wanted.wait_for(false).await?;
+        strip.set_connection(DeviceConnection::Disconnected).await?;
+        info!("disconnected from the power strip: no Remote uses it");
+    }
+}
+<span class="boring">}</span></code></pre>
+<p><code>changed()</code> misses a value that changes and changes back before the driver looked: for the driver, the device was
+wanted all the time. A connection may still have gone stale meanwhile. That’s what <code>woken()</code> is for. It fires each time
+a Remote starts to use the device:</p>
+<ul>
+<li>a Remote woke up from standby;</li>
+<li>a Remote asked to connect again, also when it used the device already;</li>
+<li>a Remote subscribed to the first entity of the device.</li>
+</ul>
+<p>The <code>connect</code> that follows the subscription at the start of a session is no second wake. A wake is not lost when
+another Remote wants the device already, or when a Remote leaves and comes back before the driver looked. It returns at
+once if a wake happened since the last call, or since <code>wanted()</code> was called. A new <code>Wanted</code> doesn’t see the wakes
+before it.</p>
+<p>Keep the work on each wake short: it comes more often than only after standby.</p>
+<p>A clone of <code>Wanted</code> remembers on its own what it has seen. To wait for a change and a wake in one <code>select!</code>, wait on two
+clones. The value and the wakes change in one step, so a clone that sees the device wanted also sees the wake that came
+with it:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let mut wanted = device.wanted();
+let mut wakes = wanted.clone();
+loop {
+    tokio::select! {
+        now = wanted.changed() =&gt; {
+            if now? { /* connect */ } else { /* disconnect */ }
+        }
+        woken = wakes.woken() =&gt; {
+            woken?;
+            // Read the state of the device again.
+        }
+    }
+}
+<span class="boring">}</span></code></pre>
+<p>A <a href="#the-supervisor">supervisor</a> does all this, and tries again when the device can’t be reached.</p>
+<h2 id="connection-states"><a class="header" href="#connection-states">Connection states</a></h2>
+<p>The driver reports the connection with <code>DeviceHandle::set_connection</code>. The library derives from it what Remotes see of
+the entities, and nothing else:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th><code>DeviceConnection</code></th><th>Meaning</th><th>The entities</th></tr>
+</thead>
+<tbody>
+<tr><td><code>Disconnected</code></td><td>not connected, on purpose: nobody uses the device. A new device is in this state</td><td>keep the state they had</td></tr>
+<tr><td><code>Connecting</code></td><td>the driver connects</td><td>stay as they were: unavailable after <code>Unreachable</code>, else with their state</td></tr>
+<tr><td><code>Connected</code></td><td>the driver is connected</td><td>show their state</td></tr>
+<tr><td><code>Unreachable</code></td><td>the driver can’t reach the device</td><td>are shown as unavailable</td></tr>
+</tbody>
+</table>
+</div>
+<p>While a device is unavailable, the library keeps the attributes its entities report and shows them when the device is
+back. Setting the connection the device has already does nothing.</p>
+<p><code>Connecting</code> is optional: a driver can go from <code>Disconnected</code> to <code>Connected</code> directly. It keeps the states, so a device
+that connects at once doesn’t make its entities unavailable for a moment each time a Remote wakes up.</p>
+<p>An entity can also report <code>Unavailable</code> as its own state while its device is connected: for example a zone of a
+receiver that is switched off at the mains.</p>
+<h2 id="the-supervisor"><a class="header" href="#the-supervisor">The supervisor</a></h2>
+<p>A <code>Supervisor</code> runs the connect function of the driver while the device is wanted, reports the connection of the
+device, and tries again when the device can’t be reached. The function connects, says that the connection is up, and
+stays until the connection is over. From the example <code>supervisor</code>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>async fn connection(
+    link: Link,
+    attempts: Arc&lt;AtomicU32&gt;,
+    temperature: EntityHandle&lt;Sensor&gt;,
+) -&gt; Result&lt;(), ConnectError&gt; {
+    // "Connecting" takes a moment, and the first two attempts fail.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    if attempts.fetch_add(1, Ordering::Relaxed) &lt; 2 {
+        return Err(ConnectError::Unreachable("no answer".into()));
+    }
+    link.connected().await;
+
+    let mut value = 21.0;
+    let mut readings = tokio::time::interval(Duration::from_secs(5));
+    loop {
+        tokio::select! {
+            // No Remote uses the thermometer anymore.
+            () = link.released() =&gt; return Ok(()),
+            // A Remote woke up: give it a fresh value at once.
+            () = link.woken() =&gt; readings.reset_immediately(),
+            _ = readings.tick() =&gt; {
+                value += 0.1;
+                temperature.update(SensorUpdate::new().value(value)).await.ok();
+            }
+        }
+    }
+}
+<span class="boring">}</span></code></pre>
+<p>Start it for the device. <code>run</code> starts a task of its own and needs a Tokio runtime:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let attempts = Arc::new(AtomicU32::new(0));
+Supervisor::new(&amp;thermometer)
+    .run(move |link| connection(link, attempts.clone(), temperature.clone()));
+<span class="boring">}</span></code></pre>
+<p>The function is called for each attempt. It returns <code>Ok(())</code> when it closed the connection or the device did, and an
+error when the device can’t be reached or refused the credentials:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th><code>ConnectError</code></th><th>The supervisor</th></tr>
+</thead>
+<tbody>
+<tr><td><code>Unreachable(reason)</code></td><td>tries again after a delay</td></tr>
+<tr><td><code>Unauthorized(reason)</code></td><td>doesn’t try again by itself, only at a wake or <code>retry</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>The <code>Link</code> of one connection:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method of <code>Link</code></th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>connected()</code></td><td>tells that the connection is up: the device is <code>Connected</code> from now on</td></tr>
+<tr><td><code>released()</code></td><td>waits until the connection is not needed anymore: no Remote uses the device, the device was removed, or the driver stops. Close the connection and return</td></tr>
+<tr><td><code>woken()</code></td><td>waits until a Remote starts to use the device, as <code>Wanted::woken</code>. The wake that led to this connection doesn’t count</td></tr>
+<tr><td><code>device()</code></td><td>the <code>DeviceHandle</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>The function has five seconds to return after <code>released()</code> (<code>Supervisor::release_grace</code>); then it is ended. A function
+that has not called <code>connected()</code> yet is ended at once: it has no connection to close.</p>
+<p>What the supervisor reports:</p>
+<ul>
+<li><code>Connecting</code> while an attempt runs;</li>
+<li><code>Connected</code> from <code>Link::connected</code> on;</li>
+<li><code>Unreachable</code> after an attempt failed, and while it waits for the next one;</li>
+<li><code>Disconnected</code> after the function closed a connection because no Remote uses the device.</li>
+</ul>
+<p>The device state of the driver is not touched.</p>
+<h3 id="when-it-tries-again"><a class="header" href="#when-it-tries-again">When it tries again</a></h3>
+<p>The first attempt is made at once. Each further attempt waits: half a second, then twice as long as before, up to 30
+seconds. Each delay is shortened at random by up to a fifth. The delay counts from the start of the attempt that
+failed, so a connect that took long is not followed by the full delay as well. After a connection that was up, it
+counts from its end.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Setting</th><th>Default</th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>backoff(initial, max)</code></td><td>500 ms, 30 s</td><td>the delay before the second attempt, and the longest delay. Below 50 ms counts as 50 ms</td></tr>
+<tr><td><code>stable_after(uptime)</code></td><td>30 s</td><td>how long a connection has to be up for the delays to start over when it ends</td></tr>
+<tr><td><code>release_grace(grace)</code></td><td>5 s</td><td>how long the function has to return after <code>released()</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>A connection that was up for <code>stable_after</code> is made again at once when it ends. One that ends sooner counts as a failed
+attempt: a device that drops each connection after a moment is not tried without a pause. Between the end of an
+attempt and the start of the next one there are always at least 50 milliseconds.</p>
+<p>When a Remote starts to use the device (it wakes up, or asks to connect, for example), the next attempt is made at once
+and the delays start over. An attempt that runs is not interrupted: if a Remote woke the device meanwhile and the
+attempt fails, the next one follows at once. A connect function that waits long for a device can also wait on
+<code>Link::woken</code> and start over itself.</p>
+<p><code>run</code> returns a <code>SupervisorHandle</code>. Its <code>retry()</code> makes the next attempt at once and starts the delays over: for a
+driver that has reason to believe the device is back, or that got new credentials. A retry while an attempt runs makes
+the attempt after it at once, if one is needed. Dropping the handle doesn’t end the supervisor.</p>
+<p>The supervisor ends when the device is removed or the driver stops. A connect function that panics counts as a failed
+attempt. This needs unwinding: with <code>panic = "abort"</code> in the driver’s profile, the driver ends instead.</p>
+<h3 id="the-connection-and-the-commands"><a class="header" href="#the-connection-and-the-commands">The connection and the commands</a></h3>
+<p>The command handler needs the connection that the connect function made. The example <code>ws_device</code> shares it in an
+<code>Arc&lt;Mutex&lt;Option&lt;_&gt;&gt;&gt;</code>: the connect function puts the client in after <code>connected()</code> and takes it out at the end, and
+the command handler answers <code>CommandError::ServiceUnavailable</code> while there is none. The client of the device doesn’t
+reconnect by itself there: the supervisor decides when to try again.</p>
+<h2 id="configured-devices"><a class="header" href="#configured-devices">Configured devices</a></h2>
+<p>A driver keeps the devices it was set up with in a <code>config::DeviceStore</code>: a list in a JSON file in the configuration
+directory (<code>config::config_dir</code>, the environment variable <code>UC_CONFIG_HOME</code>, or the current directory). The
+<a href="#the-standard-flow">standard setup flow</a> fills it: the library stores, the driver follows the list.</p>
+<p>A stored device implements <code>DeviceConfig</code>: <code>Serialize</code>, <code>Deserialize</code>, <code>Clone</code>, <code>PartialEq</code>, an <code>id</code> and a <code>name</code>.
+The id identifies the device among the devices of the driver and stays the same when its address changes, such as a
+serial number. From the example <code>devices</code>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Lamp {
+    id: String,
+    name: String,
+    address: String,
+    /// How long the lamp takes to switch, in milliseconds. A file of an older version of the
+    /// example has none.
+    #[serde(default)]
+    fade_ms: u32,
+}
+
+impl DeviceConfig for Lamp {
+    fn id(&amp;self) -&gt; &amp;str {
+        &amp;self.id
+    }
+
+    fn name(&amp;self) -&gt; &amp;str {
+        &amp;self.name
+    }
+}
+<span class="boring">}</span></code></pre>
+<p>To read a file of an older version of the driver, give new fields a <code>#[serde(default)]</code>.</p>
+<p><strong>A device with several ids</strong>, such as one per protocol, or one whose id can change with a firmware update, also
+implements <code>matches</code>. It returns <code>true</code> for each id the device knows, and the standard flow doesn’t add the device a
+second time. The default is <code>self.id() == id</code>. From
+<a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/device_setup.rs"><code>tests/device_setup.rs</code></a>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>fn matches(&amp;self, id: &amp;str) -&gt; bool {
+    self.id == id || self.aliases.iter().any(|alias| alias == id)
+}
+<span class="boring">}</span></code></pre>
+<p><code>DeviceStore::matching(id)</code> returns the configured device that matches an id.</p>
+<h3 id="following-the-list"><a class="header" href="#following-the-list">Following the list</a></h3>
+<p><code>DeviceStore::open(file_name)</code> opens the list; a file that doesn’t exist is an empty list. <code>changes()</code> follows it.
+The first changes are a <code>DeviceChange::Added</code> for each device that is configured now, so the devices the driver starts
+with and the ones a setup adds later are handled in one place. From the example <code>devices</code>, shortened:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let mut devices: HashMap&lt;String, Running&gt; = HashMap::new();
+let mut changes = lamps.changes();
+// First the lamps that are stored, then what a setup changes.
+while let Some(change) = changes.next().await {
+    match change {
+        DeviceChange::Added(lamp) =&gt; {
+            devices.insert(lamp.id.clone(), add(&amp;handle, lamp).await?);
+        }
+        DeviceChange::Updated { old, new: lamp } =&gt; {
+            if old.address == lamp.address {
+                // The connection stays, the entity gets the name.
+                if let Some(running) = devices.get(&amp;lamp.id) {
+                    running.switch.redefine(entity(&amp;lamp)).await?;
+                }
+                continue;
+            }
+            // A new address: start over with it.
+            if let Some(running) = devices.remove(&amp;lamp.id) {
+                running.device.remove().await?;
+            }
+            devices.insert(lamp.id.clone(), add(&amp;handle, lamp).await?);
+        }
+        DeviceChange::Removed(lamp) =&gt; {
+            if let Some(running) = devices.remove(&amp;lamp.id) {
+                running.device.remove().await?;
+            }
+        }
+        _ =&gt; {}
+    }
+}
+<span class="boring">}</span></code></pre>
+<p><code>add</code> adds the device, its entity and a supervisor. <code>DeviceChange</code> is <code>non_exhaustive</code>, so the match needs <code>_</code>.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th><code>DeviceChange</code></th><th>When</th></tr>
+</thead>
+<tbody>
+<tr><td><code>Added(device)</code></td><td>the device is new, or was stored when the driver started</td></tr>
+<tr><td><code>Updated { old, new }</code></td><td>the device has other values than before: a setup, a restored backup, or the driver’s own <code>update</code></td></tr>
+<tr><td><code>Removed(device)</code></td><td>the device is not configured anymore</td></tr>
+</tbody>
+</table>
+</div>
+<p>On <code>Updated</code>, the device and its entities stay; adding them again fails. Compare <code>old</code> and <code>new</code>: add new entities,
+<code>redefine</code> changed ones, <code>remove</code> the ones that are gone, and connect again only if what the connection uses changed,
+such as the address or the credentials.</p>
+<p><code>next()</code> returns removed devices first, then changed and added ones in the order of the list. A reader that is late
+gets fewer changes, never wrong ones: a device that was added and removed meanwhile doesn’t appear.</p>
+<h3 id="reading-and-changing-the-list"><a class="header" href="#reading-and-changing-the-list">Reading and changing the list</a></h3>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method of <code>DeviceStore</code></th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>all()</code>, <code>get(id)</code>, <code>contains(id)</code>, <code>is_empty()</code></td><td>read the list</td></tr>
+<tr><td><code>matching(id)</code></td><td>the configured device that <code>matches</code> the id</td></tr>
+<tr><td><code>update(id, change)</code></td><td>changes the stored device in place, such as an address the driver learned</td></tr>
+<tr><td><code>add_or_update(device)</code>, <code>remove(id)</code>, <code>clear()</code>, <code>replace(devices)</code></td><td>change the list</td></tr>
+<tr><td><code>changes()</code></td><td>follows the list</td></tr>
+</tbody>
+</table>
+</div>
+<p>In the standard flow the setup changes the list. The driver uses <code>update</code> for what it learns itself: it changes the
+device as it is stored at that moment, so new credentials that a setup stored meanwhile are not overwritten with an
+older copy, as they would be with <code>get</code> and <code>add_or_update</code>.</p>
+<p>A change is in the file before the list shows it, and a write that has started completes even if its future is
+dropped: the file and the list always agree. A store is cheap to clone; the clones are the same list.</p>
+<p>For other settings of the driver, <code>config::ConfigStore&lt;T&gt;</code> keeps any value as a JSON file. <code>store</code> replaces the file as
+a whole, so after a crash the file has the old or the new content. It keeps nothing in memory and doesn’t lock: let one
+task own it.</p>
+<h2 id="testing-1"><a class="header" href="#testing-1">Testing</a></h2>
+<p>A device is tested without a Remote and without the device, with the simulated Remote of
+<a href="#the-simulated-remote">Testing a driver</a>. Subscribe to an entity of the device to make it wanted, and send
+<code>enter_standby</code>, <code>exit_standby</code>, <code>connect</code> or <code>disconnect</code> to change that. From
+<a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/devices.rs"><code>tests/devices.rs</code></a>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+subscribe(&amp;mut remote, &amp;["a"]).await;
+expect_wanted(&amp;mut wanted, true).await;
+
+remote.send_event("enter_standby", None).await.unwrap();
+expect_wanted(&amp;mut wanted, false).await;
+remote.send_event("exit_standby", None).await.unwrap();
+expect_wanted(&amp;mut wanted, true).await;
+<span class="boring">}</span></code></pre>
+<p><a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/supervisor.rs"><code>tests/supervisor.rs</code></a>
+tests a supervisor with a connect function that reports to the test over a channel. A short <code>backoff</code> keeps such tests
+fast. Keep the <code>DeviceStore</code> of a test in a directory of its own: <code>DeviceStore::with(ConfigStore::at(path))</code>.</p>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="writing-the-setup-of-a-driver"><a class="header" href="#writing-the-setup-of-a-driver">Writing the setup of a driver</a></h1>
 <p>This guide is for developers who write the setup of a driver with <code>ucr-integration</code>. It explains how a setup runs on
@@ -1030,7 +1785,7 @@ digits, a checkbox as <code>true</code> or <code>false</code>, a dropdown as the
 </div>
 <p><code>InputValues</code> implements <code>FromIterator&lt;(K, V)&gt;</code> for tests: <code>[("port", "8080")].into_iter().collect()</code>. The values are
 often secrets: <code>Debug</code> prints only the ids, and a driver should not log them either.</p>
-<h2 id="errors"><a class="header" href="#errors">Errors</a></h2>
+<h2 id="errors-1"><a class="header" href="#errors-1">Errors</a></h2>
 <p>A <code>SetupError</code> has a kind (<code>SetupErrorKind</code>) and optionally a message for the user. <code>kind()</code> and <code>message()</code> read
 them.</p>
 <div class="table-wrapper">
@@ -1090,8 +1845,10 @@ original wording in another language.</li>
 <ul>
 <li><strong>Declared pages</strong> are plain functions: call <code>settings_form</code> and <code>apply_settings</code> with values collected into
 <code>InputValues</code>, as the tests of <a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/setup_receiver.rs"><code>setup_receiver</code></a> do.</li>
+<li><strong>The driver’s part</strong> (<code>discover</code>, <code>pair</code>, the own actions) runs with a <code>SetupScript</code>, which answers the pages from a
+script; see <a href="#the-drivers-part-of-a-setup-setupscript">Testing a driver</a>.</li>
 <li><strong>The whole flow</strong> runs against <code>RemoteSimulator</code> of the crate <code>ucr-integration-testing</code>, which plays the Remote. Start
-the driver with the flow on a free local port, connect the simulator, and send the messages of a setup.
+the driver with the flow on a free local port, connect the simulator, and run the setup with <code>start_setup</code>, or send its messages yourself.
 <a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/device_setup.rs"><code>tests/device_setup.rs</code></a> tests the standard flow this way, and
 <a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/setup.rs"><code>tests/setup.rs</code></a> own flows. Keep the store of the test in a directory
 of its own (<code>DeviceStore::with(ConfigStore::at(path))</code>). A page that moves on by itself may take longer than the
@@ -1235,9 +1992,11 @@ allows only 20 characters: a driver with a longer version logs a warning at <cod
 refuses to pack it.</p>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="testing-a-driver"><a class="header" href="#testing-a-driver">Testing a driver</a></h1>
-<p>A driver is tested without a Remote and without a device. There are two ways:</p>
+<p>A driver is tested without a Remote and without a device. There are three ways:</p>
 <ul>
 <li><strong>Plain functions</strong> are tested as they are. The declared settings pages of a setup are such functions.</li>
+<li><strong>The pages of a setup</strong> are answered by a <code>SetupScript</code>, so the driver’s <code>discover</code>, <code>pair</code> and actions run in a unit
+test.</li>
 <li><strong>The whole driver</strong> runs against <code>RemoteSimulator</code> of the crate <code>ucr-integration-testing</code>, which plays the Remote.</li>
 </ul>
 <h2 id="declared-settings-pages"><a class="header" href="#declared-settings-pages">Declared settings pages</a></h2>
@@ -1279,6 +2038,76 @@ async fn a_startup_volume_above_the_maximum_is_rejected() {
 }
 <span class="boring">}</span></code></pre>
 <p>Run them with <code>cargo test --example setup_receiver</code>.</p>
+<h2 id="the-drivers-part-of-a-setup-setupscript"><a class="header" href="#the-drivers-part-of-a-setup-setupscript">The driver’s part of a setup: <code>SetupScript</code></a></h2>
+<p><code>SetupScript</code> answers the pages the driver shows from a script, in order, and records them. It needs the feature
+<code>testing</code> of the library, in the development dependencies only:</p>
+<pre><code class="language-toml">[dev-dependencies]
+ucr-integration = { git = "https://github.com/unfoldedcircle/integration-rust-library", features = ["testing"] }
+</code></pre>
+<p>Each answer names its page by the page’s id (<code>Form::id</code>) or, for a page without an id, by its English title. A page the
+script doesn’t expect, or one after the last answer, panics with what the driver showed, so the test fails there. The
+script gives the driver what the standard flow would:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method</th><th>For</th></tr>
+</thead>
+<tbody>
+<tr><td><code>search(values)</code></td><td>the <code>Search</code> of <code>DeviceSetup::discover</code>, with the values of the search page; <code>address</code> is the address</td></tr>
+<tr><td><code>ui()</code></td><td>the <code>SetupUi</code> of <code>DeviceSetup::pair</code> and <code>DeviceSetup::action</code></td></tr>
+<tr><td><code>context()</code></td><td>the <code>SetupContext</code> of a <code>SetupFlow</code> of its own</td></tr>
+</tbody>
+</table>
+</div>
+<p>From the tests of the library, a pairing with a wrong PIN, and an action that shows a confirmation:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>#[tokio::test]
+async fn pairing_asks_again_after_a_wrong_pin() {
+    let tvs = TvSetup::default();
+
+    // `discover` with the address the user entered.
+    let script = SetupScript::new();
+    let search = script.search([("address", "10.0.0.3")].into_iter().collect());
+    let found = tvs.discover(&amp;search).await.unwrap();
+    assert_eq!(found.len(), 1);
+
+    // `pair`: a wrong PIN, then the right one.
+    let script = SetupScript::new()
+        .answer("Pairing", [("pin", "0000")])
+        .answer("Pairing", [("pin", "1234")]);
+    let mut ui = script.ui();
+    assert_eq!(tvs.pair(&amp;mut ui, tv("3")).await.unwrap(), tv("3"));
+    let shown = script.shown();
+    assert_eq!(shown.len(), 2);
+    assert_eq!(shown[1].error(), Some("Wrong PIN"));
+    assert!(script.is_done());
+
+    // `action`: a confirmation.
+    let script = SetupScript::new().confirm("Information");
+    assert_eq!(tvs.action(&amp;mut script.ui(), "info", None).await.unwrap(), None);
+}
+<span class="boring">}</span></code></pre>
+<p>The answers:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method</th><th>The page</th></tr>
+</thead>
+<tbody>
+<tr><td><code>answer(page, values)</code></td><td>answers a form with these values, by field id</td></tr>
+<tr><td><code>confirm(page)</code>, <code>decline(page)</code></td><td>continues on a confirmation page, or declines it: the question fails as aborted</td></tr>
+<tr><td><code>wait(page)</code></td><td>lets a page of <code>wait_for</code> wait until its work is done</td></tr>
+<tr><td><code>abort(page)</code></td><td>aborts the setup on the page: the question fails as aborted, and the abort signal fires</td></tr>
+</tbody>
+</table>
+</div>
+<p>And what the setup is: <code>reconfigure()</code>, <code>first_page(values)</code>, <code>answers(values)</code> (the values entered before a
+conversation, <code>SetupUi::answers</code>), <code>language("de")</code>, <code>expert()</code> for the enhanced options, and <code>texts(catalog)</code> for
+<code>SetupUi::text</code>. <code>shown()</code> returns the pages shown so far, each with its <code>id</code>, <code>title</code>, <code>error</code>, <code>is_confirmation</code> and
+<code>fields</code>.</p>
+<p>Discovery finds nothing in a script, and <code>SetupContext::integration</code> is a handle to no running driver: its calls fail.
+For those, run the driver against the simulated Remote.</p>
 <h2 id="the-simulated-remote"><a class="header" href="#the-simulated-remote">The simulated Remote</a></h2>
 <p><code>RemoteSimulator</code> connects to the driver over WebSocket, sends requests and events, and returns what the driver sends.
 Messages are <code>serde_json::Value</code>s in the form they have on the wire, so a test checks exactly what a Remote would get.</p>
@@ -1367,22 +2196,44 @@ Remote, and answers pings.</p>
 </table>
 </div>
 <h3 id="a-setup-flow"><a class="header" href="#a-setup-flow">A setup flow</a></h3>
-<p>A setup is a sequence of messages: <code>setup_driver</code> starts it, each page arrives as a <code>driver_setup_change</code> event, and
-<code>set_driver_user_data</code> answers it. From
+<p><code>start_setup(reconfigure, first_page)</code> starts a setup as the Remote does after its first page, and returns a session
+that answers the pages. The driver’s page ids are not sent to the Remote, so the session knows a page by its English
+title. From
 <a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/setup.rs"><code>tests/setup.rs</code></a>:</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
-</span>let data = json!({ "setup_data": { "address": "10.0.0.5" } });
-let response = remote.request("setup_driver", Some(data)).await.unwrap();
-assert_eq!(response["code"], 200);
+</span>let mut setup = remote
+    .start_setup(false, json!({ "address": "10.0.0.5" }))
+    .await
+    .unwrap();
+let page = setup.expect_page("Pairing").await.unwrap();
+assert_eq!(page.field_ids(), ["pin"]);
+setup.answer(json!({ "pin": "1" })).await.unwrap();
 
-// The flow asks for the PIN.
-let page = remote.expect_event("driver_setup_change").await.unwrap();
-// ...
-let data = json!({ "input_values": { "pin": "1" } });
-remote.request("set_driver_user_data", Some(data)).await.unwrap();
+// A wrong PIN: the same page again, with the error.
+let again = setup.expect_page("Pairing").await.unwrap();
+assert_eq!(again.error(), Some("INVALID_INPUT"));
+assert_eq!(again.error_message(), Some("Wrong PIN"));
+setup.answer(json!({ "pin": "1234" })).await.unwrap();
+assert_eq!(setup.expect_result().await.unwrap(), SetupResult::Completed);
 <span class="boring">}</span></code></pre>
-<p><a href="#testing-a-flow">Testing a flow</a> lists the messages of a setup.
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Call</th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>next()</code></td><td>the next page or the result, as <code>SetupStep::Page</code> or <code>SetupStep::Done</code>; progress reports are passed over</td></tr>
+<tr><td><code>expect_page(title)</code></td><td>the next page, which has to have this title</td></tr>
+<tr><td><code>expect_result()</code></td><td>the result: <code>SetupResult::Completed</code>, or <code>Failed</code> with the error, such as <code>NOT_FOUND</code></td></tr>
+<tr><td><code>answer(values)</code>, <code>confirm()</code>, <code>decline()</code></td><td>answers the page</td></tr>
+<tr><td><code>abort()</code></td><td>aborts the setup, as the user does on the Remote</td></tr>
+</tbody>
+</table>
+</div>
+<p>A <code>SetupPage</code> has the <code>title</code>, <code>field_ids</code>, <code>field(id)</code> as on the wire, <code>items(id)</code> of a dropdown, <code>is_confirmation</code>,
+and the <code>error</code> and <code>error_message</code> it was shown again with.</p>
+<p><a href="#testing-a-flow">Testing a flow</a> lists the messages of a setup, for a test that sends them itself.
 <a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/device_setup.rs"><code>tests/device_setup.rs</code></a>
 tests the standard flow this way. Keep the store of the test in a directory of its own
 (<code>DeviceStore::with(ConfigStore::at(path))</code>).</p>

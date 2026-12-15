@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-d2011ffc.js";
+            window.path_to_searchindex_js = "../searchindex-44ac5d0b.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-96d8f570.js"></script>
+        <script src="../toc-ea5a3599.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -455,8 +455,10 @@ original wording in another language.</li>
 <ul>
 <li><strong>Declared pages</strong> are plain functions: call <code>settings_form</code> and <code>apply_settings</code> with values collected into
 <code>InputValues</code>, as the tests of <a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/setup_receiver.rs"><code>setup_receiver</code></a> do.</li>
+<li><strong>The driver’s part</strong> (<code>discover</code>, <code>pair</code>, the own actions) runs with a <code>SetupScript</code>, which answers the pages from a
+script; see <a href="../testing.html#the-drivers-part-of-a-setup-setupscript">Testing a driver</a>.</li>
 <li><strong>The whole flow</strong> runs against <code>RemoteSimulator</code> of the crate <code>ucr-integration-testing</code>, which plays the Remote. Start
-the driver with the flow on a free local port, connect the simulator, and send the messages of a setup.
+the driver with the flow on a free local port, connect the simulator, and run the setup with <code>start_setup</code>, or send its messages yourself.
 <a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/device_setup.rs"><code>tests/device_setup.rs</code></a> tests the standard flow this way, and
 <a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/setup.rs"><code>tests/setup.rs</code></a> own flows. Keep the store of the test in a directory
 of its own (<code>DeviceStore::with(ConfigStore::at(path))</code>). A page that moves on by itself may take longer than the
