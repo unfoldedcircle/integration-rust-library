@@ -65,7 +65,7 @@ pub(crate) fn keep_pair(
 
 /// The time as UTC in ISO 8601 with milliseconds, such as `2026-12-11T10:00:00.000Z`. A time
 /// before 1970 is given as 1970.
-fn timestamp(time: SystemTime) -> String {
+pub(crate) fn timestamp(time: SystemTime) -> String {
     let since_epoch = time.duration_since(UNIX_EPOCH).unwrap_or(Duration::ZERO);
     let seconds = since_epoch.as_secs();
     let (days, of_day) = (seconds / 86_400, seconds % 86_400);
