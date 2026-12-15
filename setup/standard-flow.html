@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-c9b73bab.js";
+            window.path_to_searchindex_js = "../searchindex-d2011ffc.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-96d8f570.js"></script>
@@ -179,7 +179,10 @@
                     <main>
                         <h1 id="the-standard-flow"><a class="header" href="#the-standard-flow">The standard flow</a></h1>
 <h2 id="what-the-user-sees"><a class="header" href="#what-the-user-sees">What the user sees</a></h2>
-<p><strong>A first setup</strong>, after the first page:</p>
+<p><strong>A first setup</strong>, after the first page. The first page of the library has the choice <code>setup_mode</code> between setting up a
+new device (<code>new</code>, selected) and restoring a backup (<code>restore</code>). A restore shows the backup page empty; the pasted list
+becomes the devices, without the steps below. A driver with a first page of its own adds <code>DeviceSetupFlow::restore_field</code>
+to it to offer the restore.</p>
 <ol>
 <li><strong>Search</strong> (<code>search</code>): an address that may stay empty, and the fields the driver adds with <code>search_field</code>. Without
 a search page (<code>without_search_page</code>), the setup starts at the next step.</li>

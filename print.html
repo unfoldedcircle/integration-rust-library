@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-c9b73bab.js";
+            window.path_to_searchindex_js = "searchindex-d2011ffc.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-96d8f570.js"></script>
@@ -375,7 +375,10 @@ storage, in every language of the library, and the driver cannot get them wrong.
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="the-standard-flow"><a class="header" href="#the-standard-flow">The standard flow</a></h1>
 <h2 id="what-the-user-sees"><a class="header" href="#what-the-user-sees">What the user sees</a></h2>
-<p><strong>A first setup</strong>, after the first page:</p>
+<p><strong>A first setup</strong>, after the first page. The first page of the library has the choice <code>setup_mode</code> between setting up a
+new device (<code>new</code>, selected) and restoring a backup (<code>restore</code>). A restore shows the backup page empty; the pasted list
+becomes the devices, without the steps below. A driver with a first page of its own adds <code>DeviceSetupFlow::restore_field</code>
+to it to offer the restore.</p>
 <ol>
 <li><strong>Search</strong> (<code>search</code>): an address that may stay empty, and the fields the driver adds with <code>search_field</code>. Without
 a search page (<code>without_search_page</code>), the setup starts at the next step.</li>
@@ -835,7 +838,9 @@ the checkbox of the enhanced options, <code>device</code> on the device page, <c
 backup page.</p>
 <p>The backup is the list of devices as JSON, in the form the <code>DeviceStore</code> keeps them, in a text field to copy. A list
 pasted back replaces all devices. A text that is not a list of devices, a device without an id, or an id twice is
-refused on the same page, and nothing changes. The backup contains what the devices store, credentials included.</p>
+refused on the same page, and nothing changes. The backup contains what the devices store, credentials included. A
+first setup can restore a backup as well: with <code>restore</code> as the value of <code>setup_mode</code> on the first page
+(<code>restore_field()</code>), it shows the backup page empty, and the pasted list becomes the devices.</p>
 <h2 id="devicesetup"><a class="header" href="#devicesetup"><code>DeviceSetup</code></a></h2>
 <p>The part of the setup that differs from driver to driver.</p>
 <div class="table-wrapper">
