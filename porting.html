@@ -35,7 +35,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-b9ad1d96.js";
+            window.path_to_searchindex_js = "searchindex-a2ed1865.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-96d8f570.js"></script>
@@ -276,6 +276,10 @@ driver.</p>
 <h2 id="driver-version"><a class="header" href="#driver-version">Driver version</a></h2>
 <p><code>driver_version</code> sends the English name of the driver as <code>name</code>, and the version of the Integration API the library
 implements as <code>api</code> (<code>INTEGRATION_API_VERSION</code>). That is not the version of the <code>uc_api</code> crate.</p>
+<p>The version of the driver may have up to 40 characters, so a local build can use a version from <code>git describe</code>, such
+as <code>0.0.4-pre04-31-g7e804a1-dirty</code>. A longer one stops the driver at <code>bind</code>. The <code>driver.json</code> of an install archive
+allows only 20 characters: a driver with a longer version logs a warning at <code>bind</code>, and the template’s <code>package.sh</code>
+refuses to pack it.</p>
 
                     </main>
 
