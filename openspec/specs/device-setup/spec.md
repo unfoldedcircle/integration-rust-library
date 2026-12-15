@@ -88,10 +88,11 @@ place.
 - **THEN** it takes the place of the chosen device in one write
 
 ### Requirement: A device is not added twice
-When a device is added in a reconfiguration, the standard flow SHALL NOT offer found devices
-that are configured already, and SHALL fail the setup as already configured if the user
-entered the address of one, or if the driver pairs or changes a device into the id of another
-configured device. Nothing SHALL be stored then.
+When a device is added in a reconfiguration, the standard flow SHALL NOT offer found devices that
+match a configured device (`DeviceConfig::matches`, by default the same id), and SHALL fail the
+setup as already configured if the user entered the address of one, or if the driver pairs a
+matching device or changes one into the id of another configured device. A failure for one
+configured device SHALL name it. Nothing SHALL be stored then.
 
 #### Scenario: A configured device is found again
 - **WHEN** the driver finds a configured device and a new one
@@ -100,6 +101,10 @@ configured device. Nothing SHALL be stored then.
 #### Scenario: Paired as a configured device
 - **WHEN** the driver pairs the chosen device and returns it with the id of a configured device
 - **THEN** the setup fails as already configured and the list is unchanged
+
+#### Scenario: Found under another id
+- **WHEN** a search finds only a device with an id that a configured device matches
+- **THEN** the setup fails as already configured, with a message that names the configured device
 
 ### Requirement: An aborted setup stores nothing
 When a setup is aborted, the standard flow SHALL stop a search or a pairing that runs and
@@ -337,3 +342,22 @@ the setup it belongs to.
 #### Scenario: A first setup
 - **WHEN** a first setup searches, pairs a device and stores it
 - **THEN** the log names the steps search, discover, choice, pair and store in this order
+
+### Requirement: A first setup can restore a backup
+The first page of the library for a driver with the standard flow SHALL have the dropdown
+`setup_mode` with `new`, selected, and `restore`. When a first setup starts with `restore`, the
+flow SHALL show the backup page empty instead of the search, SHALL check the pasted text as a
+restore in the menu does, and SHALL store the list as the devices, without a search or a
+pairing.
+
+#### Scenario: Restore at the first setup
+- **WHEN** a first setup starts with `setup_mode` `restore` and the user pastes a backup of two devices
+- **THEN** the two devices are stored, and the driver's `discover` and `pair` are not called
+
+#### Scenario: Not a backup
+- **WHEN** the pasted text is not a list of devices
+- **THEN** the restore page is shown again with the message, and nothing is stored
+
+#### Scenario: A new device
+- **WHEN** a first setup starts with `setup_mode` `new`
+- **THEN** the search page is shown
