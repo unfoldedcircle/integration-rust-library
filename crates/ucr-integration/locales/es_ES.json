@@ -33,6 +33,11 @@
       "expert": {
         "options": "Configurar opciones avanzadas"
       },
+      "first": {
+        "label": "Configuración",
+        "new": "Configurar un dispositivo nuevo",
+        "restore": "Restaurar una copia de seguridad"
+      },
       "log_level": {
         "default": "Predeterminado ({level})",
         "note": "Para buscar errores. Un nivel de registro distinto del predeterminado se mantiene hasta que se vuelva al predeterminado. Debug y trace ralentizan el controlador.",
@@ -48,6 +53,10 @@
         "remove": "Quitar un dispositivo",
         "reset": "Restablecer la configuración y volver a configurar",
         "title": "Modo de configuración"
+      },
+      "restore": {
+        "note": "Pega el texto de una copia de seguridad de los dispositivos de este controlador y continúa. Se convierte en los dispositivos configurados.",
+        "title": "Restaurar una copia de seguridad"
       }
     },
     "error": {

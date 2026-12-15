@@ -33,6 +33,11 @@
       "expert": {
         "options": "Configurar opções avançadas"
       },
+      "first": {
+        "label": "Configuração",
+        "new": "Configurar um novo dispositivo",
+        "restore": "Restaurar uma cópia de segurança"
+      },
       "log_level": {
         "default": "Predefinido ({level})",
         "note": "Para procurar erros. Um nível de registo diferente do predefinido mantém-se até ser reposto o predefinido. Debug e trace tornam o controlador mais lento.",
@@ -48,6 +53,10 @@
         "remove": "Remover um dispositivo",
         "reset": "Repor a configuração e configurar de novo",
         "title": "Modo de configuração"
+      },
+      "restore": {
+        "note": "Cola o texto de uma cópia de segurança dos dispositivos deste controlador e continua. Passa a ser a lista de dispositivos configurados.",
+        "title": "Restaurar uma cópia de segurança"
       }
     },
     "error": {

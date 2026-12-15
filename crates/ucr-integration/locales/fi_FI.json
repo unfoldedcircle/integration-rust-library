@@ -33,6 +33,11 @@
       "expert": {
         "options": "Määritä lisäasetukset"
       },
+      "first": {
+        "label": "Asennus",
+        "new": "Määritä uusi laite",
+        "restore": "Palauta varmuuskopio"
+      },
       "log_level": {
         "default": "Oletus ({level})",
         "note": "Virheiden etsimiseen. Oletuksesta poikkeava lokitaso pysyy, kunnes se palautetaan oletukseksi. Debug ja trace hidastavat ajuria.",
@@ -48,6 +53,10 @@
         "remove": "Poista laite",
         "reset": "Nollaa määritys ja aloita alusta",
         "title": "Määritystila"
+      },
+      "restore": {
+        "note": "Liitä tämän ajurin laitteiden varmuuskopion teksti ja jatka. Siitä tulevat määritetyt laitteet.",
+        "title": "Palauta varmuuskopio"
       }
     },
     "error": {

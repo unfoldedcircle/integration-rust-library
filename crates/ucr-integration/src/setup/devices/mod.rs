@@ -262,6 +262,11 @@ pub trait DeviceSetup: Send + Sync + 'static {
 ///   the user entered; has the driver pair it; shows the driver's settings pages for it; and
 ///   stores it in place of all devices stored before. When nothing is found, or the driver
 ///   rejects the address, the search page is shown again with the message.
+/// - **A restore at a first setup**: the first page of the library has the choice
+///   `setup_mode` ([`restore_field`](Self::restore_field)) between setting up a new device and
+///   restoring a backup. A restore shows the backup page empty, and the pasted list becomes
+///   the devices, without a search or a pairing. A driver with a first page of its own adds
+///   the field to it to offer the restore.
 /// - **A later setup** shows a menu of actions: add a device, configure or remove one, start
 ///   over as a first setup, back up and restore the devices, and the driver's own actions.
 ///   `configure` is selected, or `add` when no device can be configured. An action for a
@@ -422,6 +427,22 @@ impl<S: DeviceSetup> DeviceSetupFlow<S> {
         self
     }
 
+    /// The choice between setting up a new device and restoring a backup, for the first page of
+    /// a first setup. The first page of the library has it; a driver with a first page of its
+    /// own ([`DriverMetadata::with_setup_form`](crate::DriverMetadata::with_setup_form)) adds
+    /// it there to offer the restore. Its id is `setup_mode`, with the items `new`, selected,
+    /// and `restore`.
+    pub fn restore_field(&self) -> Field {
+        let text = |key: &str| self.texts.text(&format!("setup.devices.first.{key}"));
+        let items = [
+            (runner::NEW, text("new")),
+            (runner::RESTORE, text("restore")),
+        ];
+        Field::dropdown(runner::SETUP_MODE, text("label"), items)
+            .selected(runner::NEW)
+            .into()
+    }
+
     /// Takes the texts of the pages from `texts` where it has their keys, and from the
     /// library otherwise. The keys are those of `locales/en_US.json` of the library under
     /// `setup.devices`: `setup.devices.address.note`, for example, is the note about the
@@ -437,5 +458,9 @@ impl<S: DeviceSetup> DeviceSetupFlow<S> {
 impl<S: DeviceSetup> SetupFlow for DeviceSetupFlow<S> {
     async fn run(&self, ctx: SetupContext) -> Result<(), SetupError> {
         runner::Run::new(self, ctx).run().await
+    }
+
+    fn first_page_fields(&self) -> Vec<Field> {
+        vec![self.restore_field()]
     }
 }

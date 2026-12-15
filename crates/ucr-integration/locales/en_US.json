@@ -33,6 +33,11 @@
       "expert": {
         "options": "Configure enhanced options"
       },
+      "first": {
+        "label": "Setup",
+        "new": "Set up a new device",
+        "restore": "Restore a backup"
+      },
       "log_level": {
         "default": "Default ({level})",
         "note": "For finding errors. A log level other than the default stays until it is set back to the default. Debug and trace slow the driver down.",
@@ -48,6 +53,10 @@
         "remove": "Remove a device",
         "reset": "Reset the configuration and set up again",
         "title": "Configuration mode"
+      },
+      "restore": {
+        "note": "Paste the text of a backup of the devices of this driver and continue. It becomes the configured devices.",
+        "title": "Restore a backup"
       }
     },
     "error": {

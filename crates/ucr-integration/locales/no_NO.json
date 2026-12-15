@@ -33,6 +33,11 @@
       "expert": {
         "options": "Konfigurer avanserte alternativer"
       },
+      "first": {
+        "label": "Oppsett",
+        "new": "Sett opp en ny enhet",
+        "restore": "Gjenopprett en sikkerhetskopi"
+      },
       "log_level": {
         "default": "Standard ({level})",
         "note": "For feilsøking. Et annet loggnivå enn standarden beholdes til det settes tilbake til standarden. Debug og trace gjør driveren tregere.",
@@ -48,6 +53,10 @@
         "remove": "Fjern en enhet",
         "reset": "Tilbakestill konfigurasjonen og sett opp på nytt",
         "title": "Konfigurasjonsmodus"
+      },
+      "restore": {
+        "note": "Lim inn teksten fra en sikkerhetskopi av enhetene til denne driveren, og fortsett. Den blir de konfigurerte enhetene.",
+        "title": "Gjenopprett en sikkerhetskopi"
       }
     },
     "error": {

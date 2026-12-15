@@ -33,6 +33,11 @@
       "expert": {
         "options": "Configura le opzioni avanzate"
       },
+      "first": {
+        "label": "Configurazione",
+        "new": "Configura un nuovo dispositivo",
+        "restore": "Ripristina un backup"
+      },
       "log_level": {
         "default": "Predefinito ({level})",
         "note": "Per cercare gli errori. Un livello di log diverso da quello predefinito resta finché non viene riportato al predefinito. Debug e trace rallentano il driver.",
@@ -48,6 +53,10 @@
         "remove": "Rimuovi un dispositivo",
         "reset": "Ripristina la configurazione e configura di nuovo",
         "title": "Modalità di configurazione"
+      },
+      "restore": {
+        "note": "Incolla il testo di un backup dei dispositivi di questo driver e continua. Diventa l'elenco dei dispositivi configurati.",
+        "title": "Ripristina un backup"
       }
     },
     "error": {

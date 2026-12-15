@@ -11,6 +11,10 @@ _Changes in the next release_
 
 ### Added
 
+- A first setup of the standard setup flow can restore a backup: the first page of the library has the choice
+  `setup_mode` between a new device and a restore, which shows the backup page empty. A driver with a first page of its
+  own adds `DeviceSetupFlow::restore_field()` to it. `SetupFlow::first_page_fields` lets a flow add fields to the first
+  page of the library.
 - `DeviceConfig::matches(id)`, by default `self.id() == id`: a device with several ids, or whose id changes with a
   firmware update, knows each of them. When the standard setup flow adds a device, it leaves out found devices that
   match a configured one, and refuses a paired one with an error that names the configured device.

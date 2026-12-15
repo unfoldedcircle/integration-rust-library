@@ -33,6 +33,11 @@
       "expert": {
         "options": "Erwiterti Optione konfiguriere"
       },
+      "first": {
+        "label": "Iirichtig",
+        "new": "Es nöis Grät iirichte",
+        "restore": "E Sicherig widerherstelle"
+      },
       "log_level": {
         "default": "Standard ({level})",
         "note": "Für d Fehlersuechi. Es anders Log-Level als dr Standard blibt, bis es uf dr Standard zrüggsetzt wird. Debug und Trace mache dr Treiber langsamer.",
@@ -48,6 +53,10 @@
         "remove": "Es Grät entferne",
         "reset": "Konfiguration zrüggsetze und nöi yrichte",
         "title": "Konfigurationsmodus"
+      },
+      "restore": {
+        "note": "Füeg dr Text vo nere Sicherig vo de Grät vo däm Treiber ii und fahr wiiter: Er wird zu de konfigurierte Grät.",
+        "title": "E Sicherig widerherstelle"
       }
     },
     "error": {

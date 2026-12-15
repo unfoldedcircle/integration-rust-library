@@ -33,6 +33,11 @@
       "expert": {
         "options": "Geavanceerde opties configureren"
       },
+      "first": {
+        "label": "Instellen",
+        "new": "Een nieuw apparaat instellen",
+        "restore": "Een back-up terugzetten"
+      },
       "log_level": {
         "default": "Standaard ({level})",
         "note": "Voor het zoeken naar fouten. Een ander logniveau dan de standaard blijft tot het teruggezet wordt naar de standaard. Debug en trace maken de driver trager.",
@@ -48,6 +53,10 @@
         "remove": "Een apparaat verwijderen",
         "reset": "De configuratie opnieuw instellen en opnieuw beginnen",
         "title": "Configuratiemodus"
+      },
+      "restore": {
+        "note": "Plak de tekst van een back-up van de apparaten van deze driver en ga verder. Die wordt de geconfigureerde apparaten.",
+        "title": "Een back-up terugzetten"
       }
     },
     "error": {

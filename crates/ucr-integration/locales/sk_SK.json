@@ -33,6 +33,11 @@
       "expert": {
         "options": "Nastaviť rozšírené možnosti"
       },
+      "first": {
+        "label": "Nastavenie",
+        "new": "Nastaviť nové zariadenie",
+        "restore": "Obnoviť zálohu"
+      },
       "log_level": {
         "default": "Predvolená ({level})",
         "note": "Na hľadanie chýb. Iná úroveň protokolovania ako predvolená zostane, kým sa nevráti na predvolenú. Debug a trace spomaľujú ovládač.",
@@ -48,6 +53,10 @@
         "remove": "Odstrániť zariadenie",
         "reset": "Obnoviť nastavenie a nastaviť znova",
         "title": "Režim nastavenia"
+      },
+      "restore": {
+        "note": "Vložte text zálohy zariadení tohto ovládača a pokračujte: stane sa zoznamom nakonfigurovaných zariadení.",
+        "title": "Obnoviť zálohu"
       }
     },
     "error": {

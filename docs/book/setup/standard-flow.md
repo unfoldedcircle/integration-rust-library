@@ -2,7 +2,10 @@
 
 ## What the user sees
 
-**A first setup**, after the first page:
+**A first setup**, after the first page. The first page of the library has the choice `setup_mode` between setting up a
+new device (`new`, selected) and restoring a backup (`restore`). A restore shows the backup page empty; the pasted list
+becomes the devices, without the steps below. A driver with a first page of its own adds `DeviceSetupFlow::restore_field`
+to it to offer the restore.
 
 1. **Search** (`search`): an address that may stay empty, and the fields the driver adds with `search_field`. Without
    a search page (`without_search_page`), the setup starts at the next step.

@@ -22,7 +22,9 @@ backup page.
 
 The backup is the list of devices as JSON, in the form the `DeviceStore` keeps them, in a text field to copy. A list
 pasted back replaces all devices. A text that is not a list of devices, a device without an id, or an id twice is
-refused on the same page, and nothing changes. The backup contains what the devices store, credentials included.
+refused on the same page, and nothing changes. The backup contains what the devices store, credentials included. A
+first setup can restore a backup as well: with `restore` as the value of `setup_mode` on the first page
+(`restore_field()`), it shows the backup page empty, and the pasted list becomes the devices.
 
 ## `DeviceSetup`
 

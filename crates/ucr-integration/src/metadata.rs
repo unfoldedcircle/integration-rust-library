@@ -289,15 +289,20 @@ impl DriverMetadata {
     }
 
     /// The first page of the setup for a driver that gives none: a title and a note that
-    /// says how to start the setup, from the catalog of the library.
-    pub(crate) fn with_default_setup_form(self) -> Self {
+    /// says how to start the setup, from the catalog of the library, and the fields of the
+    /// setup flow.
+    pub(crate) fn with_default_setup_form(self, fields: Vec<Field>) -> Self {
         let texts = crate::i18n::Catalog::library();
         let note = Field::label(
             "info",
             texts.text("setup.start.title"),
             texts.text("setup.start.text"),
         );
-        self.with_setup_form(Form::new(texts.text("setup.start.title")).field(note))
+        let mut form = Form::new(texts.text("setup.start.title")).field(note);
+        for field in fields {
+            form = form.field(field);
+        }
+        self.with_setup_form(form)
     }
 
     /// Sets the port the driver listens on unless another address is configured.

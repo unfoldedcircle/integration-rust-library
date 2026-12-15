@@ -153,6 +153,8 @@ impl StateMachineImpl for Frame {
         let next = match (*step, *event) {
             (S::Start, E::Begin { configured: true }) => S::Menu,
             (S::Start, E::Begin { configured: false }) => S::Search,
+            // A first setup that restores a backup.
+            (S::Start, E::Chose(M::Backup)) => S::Backup,
 
             (S::Menu, E::Chose(M::Add | M::Reset)) => S::Search,
             (S::Menu, E::Chose(M::Device)) => S::Device,
@@ -350,6 +352,27 @@ mod tests {
             Event::Finished { changed: false },
         ]);
         assert_eq!(outputs.last(), Some(&Output::Enter(Step::Done)));
+    }
+
+    #[test]
+    fn a_first_setup_can_start_with_a_restore() {
+        let outputs = run(&[
+            Event::Chose(MenuChoice::Backup),
+            Event::Rejected,
+            Event::Finished { changed: true },
+            Event::Stored,
+        ]);
+        assert_eq!(
+            outputs,
+            [
+                Output::Enter(Step::Backup),
+                Output::Reshow,
+                Output::Enter(Step::Store),
+                Output::Enter(Step::Done),
+            ]
+        );
+        // No other menu choice at the start.
+        assert!(refuses(Step::Start, Event::Chose(MenuChoice::Add)));
     }
 
     #[test]

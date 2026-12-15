@@ -1135,6 +1135,50 @@ async fn the_devices_are_backed_up_and_restored() {
 }
 
 #[tokio::test]
+async fn a_first_setup_restores_a_backup() {
+    // The first page of the library offers the restore.
+    let mut setup = setup_with(&[]).await;
+    let mut remote = setup.remote().await;
+    let response = remote.request("get_driver_metadata", None).await.unwrap();
+    let mode = &response["msg_data"]["setup_data_schema"]["settings"][1];
+    assert_eq!(mode["id"], "setup_mode", "{mode}");
+    assert_eq!(mode["field"]["dropdown"]["value"], "new", "{mode}");
+    let items = &mode["field"]["dropdown"]["items"];
+    assert_eq!(items[0]["id"], "new");
+    assert_eq!(items[1]["id"], "restore");
+    assert_eq!(items[1]["label"]["en"], "Restore a backup");
+
+    // A restore shows the backup page empty, without a search; a text that is no backup is
+    // refused on the same page.
+    start_with(&mut remote, false, json!({ "setup_mode": "restore" })).await;
+    let event = setup_event(&mut remote).await;
+    let input = &event["require_user_action"]["input"];
+    assert_eq!(input["title"]["en"], "Restore a backup", "{event}");
+    assert_eq!(input["settings"][1]["id"], "config");
+    assert_eq!(input["settings"][1]["field"]["textarea"]["value"], "");
+    answer(&mut remote, json!({ "config": "no backup" })).await;
+    let event = setup_event(&mut remote).await;
+    assert_eq!(
+        event["require_user_action"]["input"]["title"]["en"],
+        "Restore a backup"
+    );
+    assert!(event["error_message"]["en"].is_string(), "{event}");
+
+    let backup = serde_json::to_string(&[tv("1"), tv("2")]).unwrap();
+    answer(&mut remote, json!({ "config": backup })).await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+    assert_eq!(setup.change().await, DeviceChange::Added(tv("1")));
+    assert_eq!(setup.change().await, DeviceChange::Added(tv("2")));
+    assert_eq!(setup.devices.all(), [tv("1"), tv("2")]);
+    // No search, no pairing.
+    assert!(setup.tvs.calls().is_empty(), "{:?}", setup.tvs.calls());
+
+    // `new` is the search as before.
+    start_with(&mut remote, false, json!({ "setup_mode": "new" })).await;
+    assert_eq!(page(&mut remote).await.0, "Setup mode");
+}
+
+#[tokio::test]
 async fn a_text_that_is_not_a_backup_changes_nothing() {
     let mut setup = setup_with(&[tv("1")]).await;
     let mut remote = setup.remote().await;
