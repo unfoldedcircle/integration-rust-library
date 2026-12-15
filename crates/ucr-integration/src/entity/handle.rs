@@ -62,6 +62,8 @@ pub(crate) async fn add_voice_assistant(
     if entity.id().is_empty() {
         return Err(Error::InvalidEntity("the id is empty".into()));
     }
+    <super::VoiceAssistant as EntityKind>::validate(&entity.def.features, &entity.def.options)
+        .map_err(Error::InvalidEntity)?;
     let handle = EntityHandle::new(entity.id(), commands.clone());
     let (reply, result) = oneshot::channel();
     let add = Command::AddEntity {

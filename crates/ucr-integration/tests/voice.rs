@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use common::Driver;
 use serde_json::{Value, json};
+use ucr_integration::Error;
 use ucr_integration::entity::{VoiceAssistant, VoiceAssistantFeature, VoiceAssistantState};
 use ucr_integration::voice::{AudioConfig, SampleFormat, VoiceError, VoiceErrorKind, VoiceSession};
 use ucr_integration_testing::RemoteSimulator;
@@ -105,6 +106,25 @@ async fn driver() -> (Driver, Seen) {
         .await
         .unwrap();
     (driver, seen)
+}
+
+#[tokio::test]
+async fn an_invalid_voice_assistant_is_not_added() {
+    let driver = Driver::start().await;
+    let invalid = [
+        (AudioConfig::new(3, 16000, SampleFormat::I16), "channels"),
+        (AudioConfig::new(1, 12345, SampleFormat::I16), "sample rate"),
+    ];
+    for (audio, named) in invalid {
+        let entity = VoiceAssistant::entity("voice.assistant", "Assistant").with_audio(audio);
+        let error = driver
+            .handle
+            .add_voice_assistant(entity, |session| assistant(session, Seen::default()))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, Error::InvalidEntity(_)), "{error}");
+        assert!(error.to_string().contains(named), "{error}");
+    }
 }
 
 fn voice_start(params: Value) -> Option<Value> {
