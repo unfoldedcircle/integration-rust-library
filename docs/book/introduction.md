@@ -17,12 +17,16 @@ types are documented in the crate (`cargo doc --open -p ucr-integration`).
 - [Entities](entities.md): define entities, report their attributes, and handle their commands.
 - [Devices and their connections](devices.md): group entities by device, connect while a Remote uses it, the
   supervisor, and the list of configured devices.
+- [Media players](media-players.md): the attributes and commands of a media player, the play position, and browsing
+  and searching media.
+- [Voice assistants](voice.md): the voice assistant entity and a voice session, from the audio to the response.
 - [The setup flow](setup/index.md): how a setup runs on the Remote, the standard flow, the examples and the reference.
 - [Porting from Python or Node.js](porting.md): what a driver did there, and what to do instead.
 - [Testing a driver](testing.md): test a driver without a Remote and without a device, with a setup script or the
   simulated Remote.
-
-More chapters will follow: media players, packaging and running a driver, logging, and voice assistants.
+- [Logging and debugging](logging.md): the log output, its levels, the level at runtime, and tracing the messages.
+- [Packaging and running a driver](packaging.md): `driver.json`, the archive for the Remote, the environment
+  variables, mDNS, TLS and shutdown.
 
 The crates:
 
