@@ -35,10 +35,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-44ac5d0b.js";
+            window.path_to_searchindex_js = "searchindex-783805ce.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-ea5a3599.js"></script>
+        <script src="toc-897801d8.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -310,7 +310,8 @@ removed is ignored.</p>
 <p>A <code>CommandHandler&lt;K&gt;</code> executes the commands of an entity of kind <code>K</code>. It gets the handle of the entity and a typed
 command, such as <code>SwitchCommand</code> or <code>LightCommand</code>. The library parses the command before the handler runs. An unknown
 command id is answered as not implemented (501), and a parameter of the wrong type or outside its range as a bad
-request (400): the handler is not called.</p>
+request (400): the handler is not called. A media player is the exception for an unknown id: it gets it as
+<code>MediaPlayerCommand::Simple</code>, for the simple commands it defines, see <a href="media-players.html">Media players</a>.</p>
 <p>A struct that implements the trait:</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {

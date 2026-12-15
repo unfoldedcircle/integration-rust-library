@@ -1,0 +1,568 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Media players - Rust SDK for the UC Integration API</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="favicon-8114d1fc.png">
+        <link rel="stylesheet" href="css/variables-8adf115d.css">
+        <link rel="stylesheet" href="css/general-2459343d.css">
+        <link rel="stylesheet" href="css/chrome-ae938929.css">
+        <link rel="stylesheet" href="css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "";
+            const default_light_theme = "light";
+            const default_dark_theme = "navy";
+            window.path_to_searchindex_js = "searchindex-783805ce.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="toc-897801d8.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Rust SDK for the UC Integration API</h1>
+
+                    <div class="right-buttons">
+                        <a href="print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/unfoldedcircle/integration-rust-library" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="media-players"><a class="header" href="#media-players">Media players</a></h1>
+<p>A media player is a device that plays audio or video: a receiver, a TV, a streaming box, a speaker. It has more
+features, attributes and commands than any other entity, it reports a play position, and a Remote can browse and
+search its media. This chapter shows what is special about it. <a href="entities.html">Entities</a> explains what all entities
+share: adding them, updates, command handlers and errors.</p>
+<p>The example <a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/media_browse.rs"><code>media_browse</code></a>
+is a media player whose library of albums can be browsed and searched.</p>
+<h2 id="defining-a-media-player"><a class="header" href="#defining-a-media-player">Defining a media player</a></h2>
+<p><code>MediaPlayer::entity(id, name)</code> defines a media player without features. From the crate documentation:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>use ucr_integration::entity::{
+    MediaPlayer, MediaPlayerDeviceClass, MediaPlayerFeature, MediaPlayerState, MediaPlayerUpdate,
+};
+
+let receiver = MediaPlayer::entity("media_player.receiver", "Receiver")
+    .with_features([
+        MediaPlayerFeature::OnOff,
+        MediaPlayerFeature::Volume,
+        MediaPlayerFeature::VolumeUpDown,
+        MediaPlayerFeature::MuteToggle,
+        MediaPlayerFeature::SelectSource,
+        MediaPlayerFeature::MediaTitle,
+    ])
+    .with_device_class(MediaPlayerDeviceClass::Receiver)
+    .with_simple_commands(["ZONE2_ON", "ZONE2_OFF"])
+    .with_attributes(
+        MediaPlayerUpdate::new()
+            .state(MediaPlayerState::On)
+            .volume(35)
+            .source_list(["TV", "Bluetooth"])
+            .source("TV"),
+    );
+<span class="boring">}</span></code></pre>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method</th><th>Sets</th></tr>
+</thead>
+<tbody>
+<tr><td><code>with_features(features)</code></td><td>the <code>MediaPlayerFeature</code>s, replacing the ones set before; the Remote offers the controls of the features and shows the attributes that belong to them</td></tr>
+<tr><td><code>with_device_class(class)</code></td><td><code>Receiver</code>, <code>SetTopBox</code>, <code>Speaker</code>, <code>StreamingBox</code> or <code>Tv</code>; the Remote may show another icon for it</td></tr>
+<tr><td><code>with_simple_commands(names)</code></td><td>commands of the device that no feature covers, see <a href="#commands">Commands</a></td></tr>
+<tr><td><code>with_volume_steps(steps)</code></td><td>how many volume levels the device has, from 2 to 100; the default is 100</td></tr>
+<tr><td><code>with_stable_ids(browse, search)</code></td><td>whether the ids of browsing and searching stay valid, see <a href="#browsing-and-searching-media">Browsing</a></td></tr>
+</tbody>
+</table>
+</div>
+<p>A volume step count outside 2 to 100, or a simple command with an invalid name, makes the add fail with
+<code>Error::InvalidEntity</code>.</p>
+<h3 id="the-attributes"><a class="header" href="#the-attributes">The attributes</a></h3>
+<p><code>MediaPlayerUpdate</code> reports the attributes. Only what is set is sent, and a <code>MediaPlayerState</code> can be used wherever an
+update is expected:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method</th><th>Attribute</th></tr>
+</thead>
+<tbody>
+<tr><td><code>state(state)</code></td><td><code>On</code>, <code>Off</code>, <code>Playing</code>, <code>Paused</code>, <code>Standby</code>, <code>Buffering</code>, <code>Unavailable</code> or <code>Unknown</code></td></tr>
+<tr><td><code>volume(level)</code>, <code>muted(bool)</code></td><td>the volume from 0 to 100 (a larger value is sent as 100), and mute</td></tr>
+<tr><td><code>position(seconds)</code>, <code>position_at(seconds, time)</code>, <code>position_updated_at(time)</code></td><td>the play position and the time it was read, see <a href="#the-play-position">The play position</a></td></tr>
+<tr><td><code>duration(seconds)</code></td><td>the duration of the media</td></tr>
+<tr><td><code>title</code>, <code>artist</code>, <code>album</code>, <code>playlist</code></td><td>what is playing</td></tr>
+<tr><td><code>media_id(id)</code>, <code>media_type(type)</code></td><td>the id the device knows the media by, and its type, such as <code>music</code>, <code>video</code>, <code>movie</code> or <code>tv_show</code></td></tr>
+<tr><td><code>image_url(url)</code></td><td>the image of the media: a URL the Remote can fetch, or a data URI with a base64 image; prefer a URL</td></tr>
+<tr><td><code>image_url_small</code>, <code>image_url_medium</code>, <code>image_url_large</code></td><td>the image in several sizes, instead of <code>image_url</code></td></tr>
+<tr><td><code>repeat(mode)</code>, <code>shuffle(bool)</code></td><td><code>RepeatMode::Off</code>, <code>All</code> or <code>One</code>, and shuffle</td></tr>
+<tr><td><code>source(name)</code>, <code>source_list(names)</code></td><td>the selected input source, and the ones that can be selected</td></tr>
+<tr><td><code>sound_mode(name)</code>, <code>sound_mode_list(names)</code></td><td>the selected sound mode, and the ones that can be selected</td></tr>
+<tr><td><code>play_media_actions(actions)</code></td><td>the <code>PlayAction</code>s that play media supports; a player with <code>PlayMediaAction</code> must report them</td></tr>
+<tr><td><code>search_media_classes(classes)</code></td><td>the media classes a search can be limited to, for <code>SearchMediaClasses</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>From the crate documentation:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let now_playing = MediaPlayerUpdate::new()
+    .state(MediaPlayerState::Playing)
+    .title("So What")
+    .artist("Miles Davis")
+    .album("Kind of Blue")
+    .duration(562)
+    .position(0);
+<span class="boring">}</span></code></pre>
+<h3 id="clearing-the-media"><a class="header" href="#clearing-the-media">Clearing the media</a></h3>
+<p>An attribute that is not set in an update keeps its value. To take a value away, clear it: the update sends <code>null</code>, and
+the Remote no longer shows a value.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method</th><th>Clears</th></tr>
+</thead>
+<tbody>
+<tr><td><code>clear_media()</code></td><td>everything that describes the media: the position and its time, the duration, the title, artist, album and playlist, the id and type, and the images</td></tr>
+<tr><td><code>clear_position()</code></td><td>the position and its time, so that the Remote stops counting, such as for a live stream</td></tr>
+<tr><td><code>clear_duration()</code></td><td>the duration</td></tr>
+</tbody>
+</table>
+</div>
+<p>Use <code>clear_media</code> when the player stopped, or plays something it cannot describe. A value set before the clear in the
+same update is cleared as well; one set after it is kept:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let stopped = MediaPlayerUpdate::new().state(MediaPlayerState::On).clear_media();
+<span class="boring">}</span></code></pre>
+<h2 id="commands"><a class="header" href="#commands">Commands</a></h2>
+<p>The handler gets a <code>MediaPlayerCommand</code>. The library parses it before the handler runs, and answers a missing or
+invalid parameter with a bad request (400): <code>volume</code> above 100, an unknown repeat mode, a seek without a position.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Command</th><th>Parameter</th></tr>
+</thead>
+<tbody>
+<tr><td><code>On</code>, <code>Off</code>, <code>Toggle</code></td><td></td></tr>
+<tr><td><code>PlayPause</code>, <code>Stop</code>, <code>Previous</code>, <code>Next</code>, <code>FastForward</code>, <code>Rewind</code></td><td></td></tr>
+<tr><td><code>Seek { position }</code></td><td>the position in seconds</td></tr>
+<tr><td><code>Volume(level)</code></td><td>a level from 0 to 100</td></tr>
+<tr><td><code>VolumeUp</code>, <code>VolumeDown</code>, <code>MuteToggle</code>, <code>Mute</code>, <code>Unmute</code></td><td></td></tr>
+<tr><td><code>Repeat(mode)</code>, <code>Shuffle(bool)</code></td><td>the <code>RepeatMode</code>, and on or off</td></tr>
+<tr><td><code>ChannelUp</code>, <code>ChannelDown</code></td><td></td></tr>
+<tr><td><code>CursorUp</code>, <code>CursorDown</code>, <code>CursorLeft</code>, <code>CursorRight</code>, <code>CursorEnter</code>, <code>Back</code></td><td></td></tr>
+<tr><td><code>Digit(n)</code></td><td>a number key, 0 to 9</td></tr>
+<tr><td><code>FunctionRed</code>, <code>FunctionGreen</code>, <code>FunctionYellow</code>, <code>FunctionBlue</code></td><td></td></tr>
+<tr><td><code>Home</code>, <code>Menu</code>, <code>ContextMenu</code>, <code>Guide</code>, <code>Info</code>, <code>Settings</code></td><td></td></tr>
+<tr><td><code>SelectSource(name)</code>, <code>SelectSoundMode(name)</code></td><td>one of the reported sources or sound modes</td></tr>
+<tr><td><code>Record</code>, <code>MyRecordings</code>, <code>Live</code>, <code>Eject</code>, <code>OpenClose</code>, <code>AudioTrack</code>, <code>Subtitle</code></td><td></td></tr>
+<tr><td><code>PlayMedia { media_id, media_type, action }</code></td><td>an item, usually one browsing returned; <code>action</code> <code>None</code> means now</td></tr>
+<tr><td><code>ClearPlaylist</code></td><td></td></tr>
+<tr><td><code>Simple(name)</code></td><td>a simple command of the entity</td></tr>
+</tbody>
+</table>
+</div>
+<p><code>Seek</code> and <code>PlayMedia</code> may get more fields later, so match them with <code>..</code>. The library does not check a command
+against the features of the entity: a handler answers what it does not support with <code>CommandError::NotImplemented</code>.</p>
+<p>A command id that is not a command of the Integration API reaches the handler as <code>Simple</code>, with its name. This is how
+the commands of <code>with_simple_commands</code> arrive. A name has uppercase letters, digits and the characters
+<code>/_.:+#*°@%()?-</code>; the Integration API states up to 20 characters, and the library takes a longer name, up to 60, with
+a warning. Since any unknown id arrives as <code>Simple</code>, answer a name the driver does not know with <code>NotImplemented</code>.
+From <a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/media.rs"><code>tests/media.rs</code></a>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>if matches!(&amp;command, MediaPlayerCommand::Simple(name) if name != "ZONE2_ON") {
+    return Err(CommandError::NotImplemented("no such command".into()));
+}
+<span class="boring">}</span></code></pre>
+<h2 id="the-play-position"><a class="header" href="#the-play-position">The play position</a></h2>
+<p>The position is a snapshot, valid at the time it was read. While the state is playing, the Remote counts on from it by
+itself, so don’t send it every second.</p>
+<p><strong>When to send a new position.</strong> Whenever it no longer follows from the last one:</p>
+<ul>
+<li>when playback starts, pauses or resumes;</li>
+<li>after a seek, fast forward or rewind;</li>
+<li>when a new media item starts, also at 0 again;</li>
+<li>when buffering ends.</li>
+</ul>
+<p>Send the state in the same update if it changed too. While playback goes on, a position every 10 to 60 seconds
+corrects the drift between the player and the Remote; more often only costs energy.</p>
+<p><strong>The time.</strong> The time is when the position was read, on the clock of the host the driver runs on:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method</th><th>Takes</th></tr>
+</thead>
+<tbody>
+<tr><td><code>position(seconds)</code></td><td>the position alone; the library adds the time, see below</td></tr>
+<tr><td><code>position_at(seconds, time)</code></td><td>the position with the time as a <code>SystemTime</code>: <code>SystemTime::now()</code> when the device answered, not when the update is sent, if the two differ</td></tr>
+<tr><td><code>position_updated_at(time)</code></td><td>the time as an RFC 3339 date and time in UTC, preferably with milliseconds, such as <code>2026-12-11T10:00:00.000Z</code></td></tr>
+</tbody>
+</table>
+</div>
+<p><code>position_at</code> sends the time in RFC 3339 in UTC with milliseconds. A new time restarts the count, also at the same
+position, such as 0 for the next track.</p>
+<p>A device that reports the time of its position on its own clock needs a conversion first, for example the current time
+minus the age of the position. Don’t forward the device’s value.</p>
+<p>Change the time only when the position was read again, not when another attribute such as the volume changes: the
+position would be shown too far back. Leave the time out when it is not known, rather than estimating it.</p>
+<p><strong>What the library does.</strong> A new position without its time is sent with the time the library received it, and so is
+the same position with a new state: a player that resumes where it paused counts from the resume. The same position
+with the same state gets no new time. The library always sends the position and its time together, and it never
+changes the values the driver reports: a Remote that reads the entity states later gets the position and the time as
+they were reported.</p>
+<p><strong>The clock.</strong> Both the time of <code>position_at</code> and the time the library adds come from the clock of the driver’s host.
+Keep that clock in sync, for example with NTP. From Integration API 0.21.1 on, the Remote corrects a constant
+difference to the clock of a driver on another host, but a clock that jumps makes the shown position jump.</p>
+<p>In the example <code>media_browse</code>, playing a track is a new item, so the update has the position 0 and no time:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>MediaPlayerUpdate::new()
+    .state(MediaPlayerState::Playing)
+    .title(tracks[number])
+    .artist(artist)
+    .album(album_title)
+    .duration(TRACK_LENGTH)
+    .position(0)
+<span class="boring">}</span></code></pre>
+<h2 id="browsing-and-searching-media"><a class="header" href="#browsing-and-searching-media">Browsing and searching media</a></h2>
+<p>To let a Remote browse and search the media of a player, add it with <code>add_media_player</code> instead of <code>add_entity</code>. Both
+<code>IntegrationHandle</code> and <code>DeviceHandle</code> have it. The handler implements <code>CommandHandler&lt;MediaPlayer&gt;</code> and also
+<code>MediaBrowser</code> of the module <code>ucr_integration::media</code>, and the Remote plays an item with <code>PlayMedia</code>. Give the player
+the features <code>BrowseMedia</code> and <code>SearchMedia</code>, and <code>PlayMedia</code> for the play command. From the example <code>media_browse</code>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>integration
+    .handle()
+    .add_media_player(player, Player)
+    .await?;
+<span class="boring">}</span></code></pre>
+<p>A media player added with <code>add_entity</code> has no browser: a browse or search request for it is answered as not
+implemented (501).</p>
+<h3 id="the-browser"><a class="header" href="#the-browser">The browser</a></h3>
+<p><code>MediaBrowser</code> has two functions:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Function</th><th>Returns</th></tr>
+</thead>
+<tbody>
+<tr><td><code>browse(request)</code></td><td>a <code>BrowseResult</code>: the top level when <code>request.media_id</code> is <code>None</code>, the named item otherwise, with the requested page of its children</td></tr>
+<tr><td><code>search(request)</code></td><td>a <code>SearchResult</code>: the requested page of the items that match <code>request.query</code>; the default answers as not implemented (501)</td></tr>
+</tbody>
+</table>
+</div>
+<p>A <code>MediaItem</code> has an id the device knows it by and a title, and is built like an update:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let album = MediaItem::new("album-7", "Kind of Blue")
+    .artist("Miles Davis")
+    .media_class("album")
+    .media_type("album")
+    .thumbnail("http://host/covers/7.jpg")
+    .browsable()
+    .playable();
+<span class="boring">}</span></code></pre>
+<p><code>browsable</code>, <code>playable</code> and <code>searchable</code> say what the Remote can do with the item. <code>media_class</code> chooses how the
+Remote shows it, such as <code>album</code>, <code>directory</code> or <code>track</code>. <code>media_type</code> comes back with the id when the item is browsed
+or played. <code>subtitle</code> and <code>duration</code> are optional too.</p>
+<p>The browse of the example <code>media_browse</code> returns the albums at the top level, and the tracks of an album:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>async fn browse(&amp;self, request: BrowseRequest) -&gt; Result&lt;BrowseResult, CommandError&gt; {
+    // The Remote asks for a page of the items: skip what is before it, take its size.
+    let (offset, limit) = (request.paging.offset(), request.paging.limit as usize);
+    match request.media_id.as_deref() {
+        // The root: the albums.
+        None =&gt; {
+            let albums = (0..ALBUMS.len()).skip(offset).take(limit).map(album);
+            let root = MediaItem::new("root", "Albums")
+                .media_class("directory")
+                .items(albums);
+            Ok(BrowseResult::new(root).total(ALBUMS.len() as u32))
+        }
+        // An album: its tracks.
+        Some(id) =&gt; {
+            let number = id.strip_prefix("album/").and_then(|n| n.parse().ok());
+            let number: usize = number
+                .filter(|number| *number &lt; ALBUMS.len())
+                .ok_or_else(|| CommandError::NotFound(format!("no album {id}")))?;
+            let tracks = ALBUMS[number].2;
+            let page = (0..tracks.len()).skip(offset).take(limit);
+            let items = page.map(|track_number| track(number, track_number));
+            Ok(BrowseResult::new(album(number).items(items)).total(tracks.len() as u32))
+        }
+    }
+}
+<span class="boring">}</span></code></pre>
+<p>An error is sent to the Remote with its status code, as for a command: <code>NotFound</code> (404) for an unknown id.</p>
+<h3 id="paging"><a class="header" href="#paging">Paging</a></h3>
+<p>The Remote asks for a page. <code>request.paging</code> has the <code>page</code>, starting with 1, and the <code>limit</code>, the number of items of
+a page; <code>offset()</code> is the number of items before the page. A request without paging asks for page 1 with 10 items. A
+limit over 100 is taken as 100, and a request for page 0 or for no items is answered as a bad request (400).</p>
+<p>Return only the requested page, and set the total number of items with <code>total</code>, so that the Remote knows whether there
+are more pages. The library sends at most <code>limit</code> items and leaves out the rest with a warning.</p>
+<h3 id="what-the-library-checks"><a class="header" href="#what-the-library-checks">What the library checks</a></h3>
+<p>The library sends an item in the shape the Integration API defines, and logs a warning for each item it changes or
+leaves out:</p>
+<ul>
+<li>An item without a title, or with an id over 255 characters, is not sent. If it is the browsed item itself, the
+request fails with 500.</li>
+<li>A title, subtitle, artist or album over 255 characters is cut to 255. A class or type over 255 characters, or a
+thumbnail over 32768, is not sent.</li>
+<li>Only the browsed item has children: the children of a child and of search results are not sent.</li>
+</ul>
+<h3 id="stable-ids"><a class="header" href="#stable-ids">Stable ids</a></h3>
+<p><code>request.stable_ids</code> says that the Remote will store the ids of the result, for example in a shortcut. Return ids that
+stay valid, or say with <code>with_stable_ids</code> that there are none. <code>StableIds::Always</code>, <code>OnRequest</code> (the ids stay valid
+when the request asks for it) or <code>Never</code>, once for browsing and once for searching. Without the option, both always
+return stable ids.</p>
+<h3 id="calls-and-limits"><a class="header" href="#calls-and-limits">Calls and limits</a></h3>
+<p>The library calls the browser on a task of its own, several at a time if a Remote sends several requests, and it
+keeps answering other requests and commands meanwhile. It runs at most 16 browse and search requests at a time, and
+answers more with 503. A call that takes longer than the command timeout (10 seconds unless
+<code>IntegrationBuilder::command_timeout</code> sets another) is dropped and answered with 408. A panic is answered with 500.</p>
+<h2 id="testing"><a class="header" href="#testing">Testing</a></h2>
+<p><code>BrowseRequest::new()</code>, <code>SearchRequest::new(query)</code> and <code>Paging::new(page, limit)</code> build requests outside the library,
+so a unit test calls the browser directly. Their fields can be changed:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let mut browse = BrowseRequest::new();
+browse.media_id = Some("album-7".into());
+assert_eq!(browse.paging, Paging::new(1, 10));
+assert_eq!(SearchRequest::new("blue").query, "blue");
+<span class="boring">}</span></code></pre>
+<p>To test what a Remote gets, run the driver against <code>RemoteSimulator</code>, as <a href="testing.html">Testing a driver</a> shows.
+<code>browse_media</code> and <code>search_media</code> are requests; the answers are <code>media_browse</code> and <code>media_search</code>. From
+<a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/media.rs"><code>tests/media.rs</code></a>,
+where <code>browse</code> is a helper of the test that adds the entity id to the data:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>// The second page of two.
+let page = browse(json!({ "paging": { "page": 2, "limit": 2 } }));
+let response = remote.request("browse_media", page).await.unwrap();
+assert_eq!(
+    response["msg_data"]["pagination"],
+    json!({ "page": 2, "limit": 1, "count": 3 })
+);
+<span class="boring">}</span></code></pre>
+<p>The <code>limit</code> of the pagination in the answer is the number of items it returns, and <code>count</code> is the total.</p>
+<p>The same file tests the position. A new position without a time arrives with the time the library added:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>player
+    .update(MediaPlayerUpdate::new().position(0))
+    .await
+    .unwrap();
+let change = remote.expect_event("entity_change").await.unwrap();
+let attributes = &amp;change["msg_data"]["attributes"];
+assert_eq!(attributes["media_position"], 0);
+<span class="boring">}</span></code></pre>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="devices.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+                            <a rel="next prefetch" href="voice.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="devices.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+                    <a rel="next prefetch" href="voice.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="elasticlunr-ef4e11c1.min.js"></script>
+        <script src="mark-09e88c2c.min.js"></script>
+        <script src="searcher-c2a407aa.js"></script>
+
+        <script src="clipboard-1626706a.min.js"></script>
+        <script src="highlight-abc7f01d.js"></script>
+        <script src="book-a0b12cfe.js"></script>
+
+        <!-- Custom JS scripts -->
+
+
+
+    </div>
+    </body>
+</html>

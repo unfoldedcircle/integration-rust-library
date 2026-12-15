@@ -1,0 +1,517 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Packaging and running a driver - Rust SDK for the UC Integration API</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="favicon-8114d1fc.png">
+        <link rel="stylesheet" href="css/variables-8adf115d.css">
+        <link rel="stylesheet" href="css/general-2459343d.css">
+        <link rel="stylesheet" href="css/chrome-ae938929.css">
+        <link rel="stylesheet" href="css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "";
+            const default_light_theme = "light";
+            const default_dark_theme = "navy";
+            window.path_to_searchindex_js = "searchindex-783805ce.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="toc-897801d8.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Rust SDK for the UC Integration API</h1>
+
+                    <div class="right-buttons">
+                        <a href="print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/unfoldedcircle/integration-rust-library" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="packaging-and-running-a-driver"><a class="header" href="#packaging-and-running-a-driver">Packaging and running a driver</a></h1>
+<p>A driver runs in one of two places: installed on the Remote, or on another host in the local network, where the Remote
+connects to it as an external integration. The code is the same. What changes is how it is built and what the
+environment tells it.</p>
+<p>This chapter starts from a driver generated from the
+<a href="https://github.com/unfoldedcircle/integration-rust-library/tree/main/template">template</a>, see the
+<a href="quick-start.html#a-driver-of-your-own">quick start</a>.</p>
+<h2 id="driverjson-and-drivermetadata"><a class="header" href="#driverjson-and-drivermetadata"><code>driver.json</code> and <code>DriverMetadata</code></a></h2>
+<p>The metadata is what the Remote shows of the driver. Most drivers keep it in <code>driver.json</code> and compile the file in. The
+template does this in <code>main.rs</code>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let metadata = DriverMetadata::from_json(include_str!("../driver.json"))?
+    .with_version(env!("CARGO_PKG_VERSION"));
+<span class="boring">}</span></code></pre>
+<p>The same file goes into the install archive, so the binary and the Remote read the same metadata.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Field</th><th>Required</th><th>In code</th><th>Limit</th></tr>
+</thead>
+<tbody>
+<tr><td><code>driver_id</code></td><td>yes</td><td><code>DriverMetadata::new</code></td><td>not empty; unique among the drivers of a Remote</td></tr>
+<tr><td><code>name</code></td><td>yes</td><td><code>DriverMetadata::new</code></td><td>not empty; language keys such as <code>en</code> or <code>de_CH</code></td></tr>
+<tr><td><code>version</code></td><td>yes, may be <code>""</code></td><td><code>with_version</code></td><td>40 characters, see below</td></tr>
+<tr><td><code>min_core_api</code></td><td>no</td><td><code>with_min_core_api</code></td><td>20 characters</td></tr>
+<tr><td><code>icon</code></td><td>no</td><td><code>with_icon</code></td><td>255 characters</td></tr>
+<tr><td><code>description</code></td><td>no</td><td><code>with_description</code></td><td>language keys such as <code>en</code> or <code>de_CH</code></td></tr>
+<tr><td><code>developer</code></td><td>no</td><td><code>with_developer</code></td><td><code>name</code> 50, <code>url</code> 255, <code>email</code> 100 characters</td></tr>
+<tr><td><code>home_page</code></td><td>no</td><td><code>with_home_page</code></td><td>255 characters</td></tr>
+<tr><td><code>release_date</code></td><td>no</td><td><code>with_release_date</code></td><td><code>YYYY-MM-DD</code></td></tr>
+<tr><td><code>port</code></td><td>no</td><td><code>with_port</code></td><td>the port to listen on; not sent to the Remote</td></tr>
+</tbody>
+</table>
+</div>
+<p>Fields that <code>DriverMetadata</code> has no method for, such as <code>setup_data_schema</code>, are kept and sent to the Remote unchanged.
+<code>from_json</code> fails if the text is not JSON, if <code>driver_id</code>, <code>name</code> or <code>version</code> is missing, or if <code>driver_id</code> or <code>name</code>
+is empty. The error names the field. The other limits are checked at <code>bind</code>, which fails with
+<code>Error::InvalidMetadata</code>.</p>
+<h3 id="the-version"><a class="header" href="#the-version">The version</a></h3>
+<p>In the template, <code>version</code> in <code>driver.json</code> stays empty. The version comes from <code>Cargo.toml</code>, through
+<code>CARGO_PKG_VERSION</code>. <code>package.sh</code> writes it into the <code>driver.json</code> of the archive.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Length of the version</th><th>At <code>bind</code></th><th><code>package.sh</code></th></tr>
+</thead>
+<tbody>
+<tr><td>empty</td><td>fails: <code>`version` is empty</code></td><td>—</td></tr>
+<tr><td>1 to 20 characters</td><td>fine</td><td>packs the archive</td></tr>
+<tr><td>21 to 40 characters</td><td>a warning in the log; the driver runs</td><td>refuses: the Remote refuses the archive</td></tr>
+<tr><td>more than 40 characters</td><td>fails</td><td>refuses</td></tr>
+</tbody>
+</table>
+</div>
+<p>The 40 characters leave room for a local build with a version from <code>git describe</code>, such as
+<code>0.0.4-pre04-31-g7e804a1-dirty</code>. Such a driver runs on another host. An install archive allows only 20 characters.
+SemVer is preferred.</p>
+<h3 id="the-icon"><a class="header" href="#the-icon">The icon</a></h3>
+<p><code>"icon": "uc:integration"</code> names an icon of the Remote. For an icon of your own, put the file next to <code>driver.json</code> and
+set <code>"icon": "custom:&lt;file&gt;"</code>. <code>package.sh</code> copies the file into the archive.</p>
+<p><code>package.sh</code> reads <code>driver_id</code>, <code>version</code> and <code>icon</code> line by line, with <code>sed</code>. Keep each of them on a line of its own.</p>
+<h2 id="building-for-the-remote"><a class="header" href="#building-for-the-remote">Building for the Remote</a></h2>
+<p>The Remote runs a statically linked aarch64 binary. <code>package.sh</code> builds it with
+<a href="https://github.com/cross-rs/cross">cross</a>, which needs Docker, for the target <code>aarch64-unknown-linux-musl</code>:</p>
+<pre><code class="language-shell">cargo install cross --version 0.2.5 --locked
+./package.sh
+</code></pre>
+<p>On a Mac with Apple silicon, cross 0.2.5 runs its amd64 images under emulation. Add the toolchain once, and pass the
+platform on each build:</p>
+<pre><code class="language-shell">rustup toolchain add stable-x86_64-unknown-linux-gnu --profile minimal --force-non-host
+CROSS_CONTAINER_OPTS="--platform linux/amd64" ./package.sh
+</code></pre>
+<p>The script:</p>
+<ol>
+<li>reads the version from <code>Cargo.toml</code> and <code>driver_id</code> from <code>driver.json</code>;</li>
+<li>stops if the version has more than 20 characters;</li>
+<li>builds the release binary with <code>cross</code>;</li>
+<li>packs the archive and prints its path.</li>
+</ol>
+<p>The release profile of the template has <code>lto = true</code>, <code>codegen-units = 1</code> and <code>strip = true</code>, to keep the binary small.</p>
+<p>The archive is <code>target/dist/&lt;driver_id&gt;-&lt;version&gt;-aarch64.tar.gz</code>:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Path in the archive</th><th>What</th></tr>
+</thead>
+<tbody>
+<tr><td><code>driver.json</code></td><td>the <code>driver.json</code> of the project, with the version of <code>Cargo.toml</code></td></tr>
+<tr><td><code>bin/driver</code></td><td>the binary</td></tr>
+<tr><td><code>&lt;file&gt;</code></td><td>the custom icon, if <code>icon</code> is <code>custom:&lt;file&gt;</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>Install the archive in the web configurator of the Remote: in the integrations, choose <em>Add new</em>, then
+<em>Install custom</em>. See
+<a href="https://github.com/unfoldedcircle/core-api/blob/main/doc/integration-driver/driver-installation.md">Custom driver installation on the Remote</a>.</p>
+<h3 id="the-ci-workflow"><a class="header" href="#the-ci-workflow">The CI workflow</a></h3>
+<p>The template has <code>.github/workflows/build.yml</code>. <code>cargo generate</code> copies it as it is, since its GitHub expressions look
+like the placeholders of the template.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Trigger</th><th>What runs</th></tr>
+</thead>
+<tbody>
+<tr><td>a push to <code>main</code>, a pull request</td><td><code>cargo fmt --check</code>, <code>cargo clippy --all-targets -- -D warnings</code>, <code>cargo test</code>, then <code>package.sh</code>; the archive is uploaded as the workflow artifact <code>driver</code></td></tr>
+<tr><td>a tag <code>v*</code></td><td>the same, then a GitHub release for the tag, with the archive attached</td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="on-the-remote-and-on-another-host"><a class="header" href="#on-the-remote-and-on-another-host">On the Remote and on another host</a></h2>
+<p><code>bind</code> reads the environment of the process. The Remote configures a driver it runs with environment variables. On
+another host, nothing needs to be set: the defaults work.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th></th><th>On the Remote</th><th>On another host</th></tr>
+</thead>
+<tbody>
+<tr><td>Binary</td><td>aarch64, statically linked, from <code>package.sh</code></td><td><code>cargo run</code>, any target</td></tr>
+<tr><td>Address and port</td><td>set by the Remote</td><td>all IPv4 interfaces, port 9090 by default</td></tr>
+<tr><td>Registered as</td><td>an installed custom driver</td><td>an external integration, <code>ws://&lt;address of the host&gt;:&lt;port&gt;</code></td></tr>
+<tr><td>mDNS advertisement</td><td>off: the Remote sets <code>UC_DISABLE_MDNS_PUBLISH</code> to <code>true</code></td><td>on</td></tr>
+<tr><td>Configuration directory</td><td><code>UC_CONFIG_HOME</code>, set by the Remote</td><td>the current directory</td></tr>
+<tr><td>Writable directories</td><td>only <code>config_dir()</code> and <code>data_dir()</code>; kept on an update of the driver</td><td>wherever the process may write</td></tr>
+<tr><td>Log output</td><td>to the systemd journal, with priorities</td><td>to standard output, with time and level, unless systemd sends it to the journal</td></tr>
+<tr><td>Authentication token</td><td>none: every Remote that can reach the driver may use it</td><td>optional, <code>auth_token</code></td></tr>
+<tr><td>Stopped by</td><td>SIGTERM</td><td>Ctrl-C or SIGTERM, with <code>run_until_shutdown</code></td></tr>
+</tbody>
+</table>
+</div>
+<h3 id="the-environment-variables"><a class="header" href="#the-environment-variables">The environment variables</a></h3>
+<p>An empty variable counts as not set. A value that cannot be used for the address, the port or the setup timeout makes
+<code>bind</code> fail with <code>Error::InvalidEnvironment</code>, which names the variable.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Variable</th><th>Setting</th><th>Default</th><th>Code or environment</th></tr>
+</thead>
+<tbody>
+<tr><td><code>UC_INTEGRATION_INTERFACE</code></td><td>the IP address to listen on</td><td>all IPv4 interfaces (<code>0.0.0.0</code>)</td><td>code: <code>listen</code> wins</td></tr>
+<tr><td><code>UC_INTEGRATION_HTTP_PORT</code></td><td>the port to listen on</td><td>the <code>port</code> of the metadata, or else 9090</td><td>code: <code>listen</code> wins; the variable wins over the <code>port</code> of the metadata</td></tr>
+<tr><td><code>UC_API_MSG_TRACING</code></td><td>message tracing: <code>in</code>, <code>out</code> or <code>all</code>; any other value: none</td><td>none</td><td>code: <code>message_tracing</code> wins</td></tr>
+<tr><td><code>UC_DISABLE_MDNS_PUBLISH</code></td><td><code>true</code> or <code>1</code>: no mDNS advertisement; any other value: advertise</td><td>advertise</td><td>code: <code>mdns</code> wins</td></tr>
+<tr><td><code>UC_MDNS_LOCAL_HOSTNAME</code></td><td>the host name of the mDNS advertisement</td><td>made from the driver id</td><td>environment only</td></tr>
+<tr><td><code>UC_SETUP_TIMEOUT</code></td><td>how long a setup may take, in whole seconds; <code>0</code> for no limit</td><td>no limit</td><td><strong>environment</strong>: it wins over <code>setup_timeout</code></td></tr>
+<tr><td><code>UC_CONFIG_HOME</code></td><td><code>config::config_dir()</code></td><td>the current directory</td><td>environment only</td></tr>
+<tr><td><code>UC_DATA_HOME</code></td><td><code>config::data_dir()</code></td><td><code>config_dir()</code></td><td>environment only</td></tr>
+<tr><td><code>UC_LOG_LEVEL</code></td><td>the log level of <code>logging::init</code>: <code>trace</code>, <code>debug</code>, <code>info</code>, <code>warn</code> or <code>error</code></td><td><code>info</code></td><td>code: <code>logging::init_with_level</code> wins</td></tr>
+<tr><td><code>RUST_LOG</code></td><td>the log level and levels per target</td><td>—</td><td>environment: it wins over the code and <code>UC_LOG_LEVEL</code></td></tr>
+</tbody>
+</table>
+</div>
+<p><a href="logging.html">Logging and debugging</a> explains the log levels. <code>UC_SETUP_TIMEOUT</code> and <code>RUST_LOG</code> are the settings where
+the environment wins over the code. Set a longer limit for a setup in code
+with <code>setup_timeout</code>; whoever runs the driver can still change it. Without either, a setup has no limit of its own: the
+UI of the Remote has its own and aborts the setup.</p>
+<p><code>listen_tls_only</code> (feature <code>tls</code>) does not use <code>UC_INTEGRATION_INTERFACE</code> and <code>UC_INTEGRATION_HTTP_PORT</code>, see
+<a href="#tls">TLS</a>.</p>
+<h3 id="other-settings-of-the-builder"><a class="header" href="#other-settings-of-the-builder">Other settings of the builder</a></h3>
+<p>These are set in code only:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method</th><th>Default</th><th>What</th></tr>
+</thead>
+<tbody>
+<tr><td><code>command_timeout</code></td><td>10 seconds</td><td>how long a command may take, the wait behind other commands of its device included</td></tr>
+<tr><td><code>heartbeat</code></td><td>20 s interval, 40 s timeout</td><td>the ping to a Remote, and when a silent connection is closed</td></tr>
+<tr><td><code>max_message_size</code></td><td>256 KiB</td><td>the largest message a Remote may send</td></tr>
+<tr><td><code>max_connections</code></td><td>10</td><td>how many connections may be open at once</td></tr>
+<tr><td><code>auth_token</code></td><td>none</td><td>a token Remotes must authenticate with</td></tr>
+</tbody>
+</table>
+</div>
+<p><code>bind</code> fails with <code>Error::InvalidSetting</code> for a zero command timeout, a zero heartbeat interval, a heartbeat timeout
+shorter than the interval, or zero for the message size or the connections.</p>
+<p>Port 0 in <code>listen</code> lets the operating system choose a free port. <code>Integration::local_addr</code> returns the port it chose:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let integration = Integration::builder(metadata)
+    .listen(([127, 0, 0, 1], 0))
+    .bind()
+    .await?;
+info!("listening on {}", integration.local_addr());
+<span class="boring">}</span></code></pre>
+<h2 id="mdns"><a class="header" href="#mdns">mDNS</a></h2>
+<h3 id="the-advertisement"><a class="header" href="#the-advertisement">The advertisement</a></h3>
+<p>With the feature <code>mdns</code>, which is a default feature, a running driver advertises itself so that Remotes in the local
+network find it:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th></th><th>Value</th></tr>
+</thead>
+<tbody>
+<tr><td>Service type</td><td><code>_uc-integration._tcp</code></td></tr>
+<tr><td>Instance name</td><td>the driver id</td></tr>
+<tr><td>Host name</td><td><code>UC_MDNS_LOCAL_HOSTNAME</code>, or else the driver id with every character other than a letter or digit replaced by <code>-</code>, with <code>.local.</code></td></tr>
+<tr><td>Port</td><td>the port the driver listens on</td></tr>
+<tr><td>TXT record</td><td><code>name</code>, <code>developer</code>, <code>ver</code> (the driver version), <code>ver_api</code>, <code>pwd</code> (<code>true</code> if a token is set)</td></tr>
+<tr><td>TXT record with TLS</td><td><code>wss_port=&lt;port&gt;</code> next to plain WebSocket; <code>wss=true</code> for secure WebSocket only</td></tr>
+</tbody>
+</table>
+</div>
+<p>A TXT entry <code>key=value</code> longer than 255 bytes is cut to fit, with a warning. If the advertisement cannot be published,
+the driver logs a warning and serves Remotes all the same: a Remote can still connect by address. At shutdown the
+driver withdraws the advertisement.</p>
+<p>The driver does not advertise itself when:</p>
+<ul>
+<li><code>UC_DISABLE_MDNS_PUBLISH</code> is <code>true</code> or <code>1</code>, as it is on the Remote;</li>
+<li>the code calls <code>mdns(false)</code> on the builder; <code>mdns(true)</code> advertises whatever the environment says;</li>
+<li>the library is built without the feature <code>mdns</code>.</li>
+</ul>
+<h3 id="discovering-devices"><a class="header" href="#discovering-devices">Discovering devices</a></h3>
+<p>Discovery is how a driver finds its own devices in the network, see <code>IntegrationHandle::discovery</code> and the module
+<code>discovery</code>. The library does not tie it to one mDNS implementation. An <code>MdnsProvider</code> does the work, and the driver
+uses the same interface whichever provider it is:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Provider</th><th>What</th><th>When</th></tr>
+</thead>
+<tbody>
+<tr><td><code>AvahiBrowse</code></td><td>asks the avahi daemon of the machine with the <code>avahi-browse</code> tool</td><td>tried first: where avahi runs, as on the Remote and on most Linux systems, it already listens to the network</td></tr>
+<tr><td><code>InProcessMdns</code> (feature <code>mdns</code>)</td><td>speaks mDNS in the process, with the <code>mdns-sd</code> crate</td><td>where <code>avahi-browse</code> is not installed, or ends before it reports anything</td></tr>
+<tr><td>your own</td><td>a type that implements <code>MdnsProvider</code></td><td>set with <code>IntegrationBuilder::mdns_discovery</code>; it replaces the two above</td></tr>
+</tbody>
+</table>
+</div>
+<p>A provider that cannot work on the machine returns <code>DiscoveryError::Unavailable</code> from <code>browse</code>, and the library tries
+the next one.</p>
+<h2 id="tls"><a class="header" href="#tls">TLS</a></h2>
+<p>With the feature <code>tls</code>, a driver can serve secure WebSocket (<code>wss</code>). The library uses <code>rustls</code> and brings no
+cryptography of its own: the driver installs a rustls <code>CryptoProvider</code> once, before it creates the <code>TlsConfig</code>.</p>
+<pre><code class="language-toml">[dependencies]
+ucr-integration = { git = "https://github.com/unfoldedcircle/integration-rust-library", features = ["tls"] }
+</code></pre>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>rustls::crypto::aws_lc_rs::default_provider().install_default().ok();
+
+let tls = TlsConfig::from_pem_files("certificate.pem", "key.pem")?;
+let integration = Integration::builder(metadata)
+    .listen_tls(([0, 0, 0, 0], 9443), tls)
+    .bind()
+    .await?;
+<span class="boring">}</span></code></pre>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method</th><th>Plain WebSocket</th><th>Secure WebSocket</th><th>mDNS advertises</th></tr>
+</thead>
+<tbody>
+<tr><td><code>listen_tls</code></td><td>on the address of <code>listen</code> or of the environment</td><td>on its own address</td><td>the plain port, with <code>wss_port</code></td></tr>
+<tr><td><code>listen_tls_only</code></td><td>none; <code>listen</code> and the environment variables for it are not used</td><td>on its own address</td><td>the secure port, with <code>wss=true</code></td></tr>
+</tbody>
+</table>
+</div>
+<p><code>TlsConfig::from_pem</code> takes the PEM text, and <code>from_pem_files</code> reads two files once. A <code>TlsConfig</code> can also be made from
+a <code>rustls::ServerConfig</code> with <code>into()</code>, for example to replace the certificate while the driver runs.
+<code>Integration::tls_local_addr</code> returns the address of the secure listener. The Remote has to trust the certificate.</p>
+<h2 id="shutdown"><a class="header" href="#shutdown">Shutdown</a></h2>
+<p>A driver serves Remotes with one of three methods of <code>Integration</code>:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method</th><th>Serves until</th></tr>
+</thead>
+<tbody>
+<tr><td><code>run_until_shutdown</code></td><td>Ctrl-C, or on Unix the signal SIGTERM, which is how the Remote stops a driver</td></tr>
+<tr><td><code>run_until(future)</code></td><td>the future completes</td></tr>
+<tr><td><code>run</code></td><td>the task is cancelled</td></tr>
+</tbody>
+</table>
+</div>
+<p>The template uses <code>run_until_shutdown</code>. When it ends, the driver:</p>
+<ul>
+<li>accepts no new connection;</li>
+<li>closes the open connections with WebSocket close code 1001, and drops those not closed after 5 seconds;</li>
+<li>withdraws the mDNS advertisement.</li>
+</ul>
+<p>Each method returns <code>Error::Stopped</code> if the driver stopped by itself because of an internal failure. Return the result
+from <code>main</code>, so that the process ends with an error then.</p>
+<p>An <code>Integration</code> that is dropped without having run stops its engine as well.</p>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="logging.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="logging.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="elasticlunr-ef4e11c1.min.js"></script>
+        <script src="mark-09e88c2c.min.js"></script>
+        <script src="searcher-c2a407aa.js"></script>
+
+        <script src="clipboard-1626706a.min.js"></script>
+        <script src="highlight-abc7f01d.js"></script>
+        <script src="book-a0b12cfe.js"></script>
+
+        <!-- Custom JS scripts -->
+
+
+
+    </div>
+    </body>
+</html>

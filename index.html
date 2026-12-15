@@ -35,10 +35,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-44ac5d0b.js";
+            window.path_to_searchindex_js = "searchindex-783805ce.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-ea5a3599.js"></script>
+        <script src="toc-897801d8.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -192,12 +192,17 @@ types are documented in the crate (<code>cargo doc --open -p ucr-integration</co
 <li><a href="entities.html">Entities</a>: define entities, report their attributes, and handle their commands.</li>
 <li><a href="devices.html">Devices and their connections</a>: group entities by device, connect while a Remote uses it, the
 supervisor, and the list of configured devices.</li>
+<li><a href="media-players.html">Media players</a>: the attributes and commands of a media player, the play position, and browsing
+and searching media.</li>
+<li><a href="voice.html">Voice assistants</a>: the voice assistant entity and a voice session, from the audio to the response.</li>
 <li><a href="setup/index.html">The setup flow</a>: how a setup runs on the Remote, the standard flow, the examples and the reference.</li>
 <li><a href="porting.html">Porting from Python or Node.js</a>: what a driver did there, and what to do instead.</li>
 <li><a href="testing.html">Testing a driver</a>: test a driver without a Remote and without a device, with a setup script or the
 simulated Remote.</li>
+<li><a href="logging.html">Logging and debugging</a>: the log output, its levels, the level at runtime, and tracing the messages.</li>
+<li><a href="packaging.html">Packaging and running a driver</a>: <code>driver.json</code>, the archive for the Remote, the environment
+variables, mDNS, TLS and shutdown.</li>
 </ul>
-<p>More chapters will follow: media players, packaging and running a driver, logging, and voice assistants.</p>
 <p>The crates:</p>
 <ul>
 <li><code>ucr-integration</code>: the library for the driver.</li>

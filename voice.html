@@ -1,0 +1,518 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Voice assistants - Rust SDK for the UC Integration API</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="favicon-8114d1fc.png">
+        <link rel="stylesheet" href="css/variables-8adf115d.css">
+        <link rel="stylesheet" href="css/general-2459343d.css">
+        <link rel="stylesheet" href="css/chrome-ae938929.css">
+        <link rel="stylesheet" href="css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "";
+            const default_light_theme = "light";
+            const default_dark_theme = "navy";
+            window.path_to_searchindex_js = "searchindex-783805ce.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="toc-897801d8.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Rust SDK for the UC Integration API</h1>
+
+                    <div class="right-buttons">
+                        <a href="print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/unfoldedcircle/integration-rust-library" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="voice-assistants"><a class="header" href="#voice-assistants">Voice assistants</a></h1>
+<p>A voice assistant entity takes voice commands. The user holds the voice button of the Remote and speaks, the Remote
+sends the audio to the driver, and the driver passes it on to its assistant. The driver then reports what the assistant
+understood and did, and the Remote shows it.</p>
+<p>The entity types are in <code>ucr_integration::entity</code>, the session types in <code>ucr_integration::voice</code>. What all entities
+share, such as the id, the name and updates, is in <a href="entities.html">Entities</a>.</p>
+<h2 id="the-voice-assistant-entity"><a class="header" href="#the-voice-assistant-entity">The voice assistant entity</a></h2>
+<p><code>VoiceAssistant::entity(id, name)</code> defines the entity. From the crate documentation:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>use ucr_integration::entity::{VoiceAssistant, VoiceAssistantFeature, VoiceAssistantState};
+use ucr_integration::voice::{AudioConfig, SampleFormat, VoiceProfile};
+
+let assistant = VoiceAssistant::entity("voice.home", "Home assistant")
+    .with_features([VoiceAssistantFeature::Transcription, VoiceAssistantFeature::ResponseText])
+    .with_audio(AudioConfig::new(1, 16000, SampleFormat::I16))
+    .with_profiles([VoiceProfile::new("en", "English"), VoiceProfile::new("de", "Deutsch")])
+    .with_preferred_profile("en")
+    .with_attributes(VoiceAssistantState::On);
+<span class="boring">}</span></code></pre>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method</th><th>Sets</th></tr>
+</thead>
+<tbody>
+<tr><td><code>with_features(features)</code></td><td>what the assistant reports back; replaces the features set before</td></tr>
+<tr><td><code>with_audio(audio)</code></td><td>the audio format the driver wants</td></tr>
+<tr><td><code>with_profiles(profiles)</code></td><td>the profiles the user can choose from</td></tr>
+<tr><td><code>with_preferred_profile(id)</code></td><td>the profile that is used unless the user chooses another</td></tr>
+</tbody>
+</table>
+</div>
+<p>The features are <code>VoiceAssistantFeature</code>:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Feature</th><th>The assistant reports</th></tr>
+</thead>
+<tbody>
+<tr><td><code>Transcription</code></td><td>the words it understood</td></tr>
+<tr><td><code>ResponseText</code></td><td>a text about what it did</td></tr>
+<tr><td><code>ResponseSpeech</code></td><td>a spoken answer about what it did</td></tr>
+</tbody>
+</table>
+</div>
+<p>Without features a voice command is sent, and its result is only seen or heard on the device.</p>
+<p><strong>The audio format.</strong> <code>AudioConfig::new(channels, sample_rate, sample_format)</code> is uncompressed PCM. A driver can ask for
+1 or 2 channels, and a sample rate of 8000, 11025, 16000, 22050, 24000, 44100 or 48000 Hz. The sample formats are
+<code>I8</code>, <code>I16</code>, <code>I32</code>, <code>U8</code>, <code>U16</code>, <code>U32</code> and <code>F32</code> of <code>SampleFormat</code>, little endian. <code>AudioConfig::default()</code> is what a
+Remote sends unless the entity asks for something else: one channel, 16000 Hz, <code>I16</code>. A Remote that cannot provide the
+format the driver asked for sends the default.</p>
+<p><strong>Profiles.</strong> A <code>VoiceProfile</code> is a way to use the assistant that the user can choose, such as a language or a
+processing pipeline. It has an id and a name of 1 to 50 characters. <code>language</code> sets the language code it recognizes,
+and <code>features</code> sets features that differ from those of the entity:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let profile = VoiceProfile::new("de-local", "Deutsch, lokal")
+    .language("de")
+    .features([VoiceAssistantFeature::Transcription]);
+<span class="boring">}</span></code></pre>
+<p><strong>Attributes.</strong> The only attribute is the state, a <code>VoiceAssistantState</code>: <code>On</code> (ready for voice commands), <code>Off</code> (the
+device is there, but takes no voice commands at the moment), <code>Unavailable</code> and <code>Unknown</code>. A state can be used wherever
+a <code>VoiceAssistantUpdate</code> is expected, so <code>assistant.update(VoiceAssistantState::Off)</code> works as for other entities.</p>
+<h2 id="the-handler"><a class="header" href="#the-handler">The handler</a></h2>
+<p>A voice assistant has no commands for a <code>CommandHandler</code>. It is added with
+<code>add_voice_assistant(entity, handler)</code> of <code>IntegrationHandle</code> or <code>DeviceHandle</code>, and a <code>VoiceHandler</code>. Like
+<code>add_entity</code>, it returns an <code>EntityHandle</code>. An async function that takes a <code>VoiceSession</code> and returns
+<code>Result&lt;(), VoiceError&gt;</code> is a handler. From the example
+<a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/examples/voice.rs"><code>voice</code></a>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>/// One voice command, from the first word to the answer.
+async fn session(mut session: VoiceSession) -&gt; Result&lt;(), VoiceError&gt; {
+    let audio = session.audio();
+    info!(?audio, profile = session.profile_id(), "voice command");
+
+    // A real driver connects to its assistant here and passes every chunk on, for example
+    // with `send_binary` of ucr-ws-client, which takes the chunk without copying it.
+    let mut bytes = 0;
+    while let Some(chunk) = session.next_chunk().await? {
+        bytes += chunk.len();
+    }
+    if bytes == 0 {
+        return Err(VoiceError::no_text_recognized("I heard nothing."));
+    }
+
+    let bytes_per_second = audio.sample_rate as usize * usize::from(audio.channels) * 2;
+    let seconds = bytes as f64 / bytes_per_second as f64;
+    session
+        .transcript("(this assistant does not understand words)")
+        .await?;
+    session
+        .text_response(true, format!("I heard {seconds:.1} seconds of audio."))
+        .await
+}
+<span class="boring">}</span></code></pre>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let assistant = VoiceAssistant::entity("voice.listener", "Listener")
+    .with_features([
+        VoiceAssistantFeature::Transcription,
+        VoiceAssistantFeature::ResponseText,
+    ])
+    .with_attributes(VoiceAssistantState::On);
+handle.add_voice_assistant(assistant, session).await?;
+<span class="boring">}</span></code></pre>
+<p>The library calls the handler once per voice command, on a task of its own. Don’t block the thread in it. A handler that
+needs state of its own is a closure that clones it, as in the tests:
+<code>move |session| assistant(session, for_handler.clone())</code>.</p>
+<h2 id="a-session"><a class="header" href="#a-session">A session</a></h2>
+<p><strong>The start.</strong> The Remote sends the command <code>voice_start</code>. The driver answers it at once, and then calls the handler
+with a <code>VoiceSession</code>:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method</th><th>Returns</th></tr>
+</thead>
+<tbody>
+<tr><td><code>entity_id()</code></td><td>the id of the voice assistant entity</td></tr>
+<tr><td><code>session_id()</code></td><td>the id the Remote gave the session</td></tr>
+<tr><td><code>audio()</code></td><td>the <code>AudioConfig</code> of the audio the Remote sends</td></tr>
+<tr><td><code>profile_id()</code></td><td>the profile the user chose, if the entity has profiles</td></tr>
+<tr><td><code>wants_speech_response()</code></td><td>whether the Remote wants a spoken answer</td></tr>
+</tbody>
+</table>
+</div>
+<p>Parameters the Remote leaves out have the defaults of <code>AudioConfig::default()</code>. The format of a session is the one of
+<code>audio()</code>, not the one the entity asked for.</p>
+<p><strong>Ready.</strong> The Remote starts to record only after the driver is ready, and shows the user that it listens. <code>ready()</code>
+tells it. Calling it is optional: the first <code>next_chunk()</code> does it. Call <code>ready()</code> earlier if the driver has something
+to do between being ready and reading. A release of the voice button before the driver is ready does not reach the
+driver.</p>
+<p><strong>The audio.</strong> <code>next_chunk()</code> waits for the next chunk: raw samples in the format of <code>audio()</code>, as <code>bytes::Bytes</code>,
+usually 100 to 200 milliseconds of audio. It returns <code>None</code> when the user has released the voice button and all audio
+was read, and <code>None</code> again on every later call. A session without audio shows an error on the device; a handler that
+must not start its assistant for such a command waits for the first chunk before it starts it.</p>
+<p>The Remote announces the format before the audio. When it announces another format than the one of <code>voice_start</code>, the
+session ends with the error <code>INVALID_AUDIO</code>, and the handler’s next request for audio fails.</p>
+<p><strong>What the driver reports.</strong> Each call sends an <code>assistant_event</code> to the Remote that started the session:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method</th><th>Event</th><th>Reports</th></tr>
+</thead>
+<tbody>
+<tr><td><code>ready()</code></td><td><code>ready</code></td><td>the driver is ready for the audio</td></tr>
+<tr><td><code>transcript(text)</code></td><td><code>stt_response</code></td><td>the words the assistant understood</td></tr>
+<tr><td><code>text_response(success, text)</code></td><td><code>text_response</code></td><td>what the assistant did, as a text, and whether it succeeded</td></tr>
+<tr><td><code>speech_response(url, mime_type)</code></td><td><code>speech_response</code></td><td>an audio file the Remote fetches and plays, see below</td></tr>
+</tbody>
+</table>
+</div>
+<p>The URL of a spoken answer is the address of an audio file the Remote can fetch and play, and the MIME type is its type,
+for example <code>audio/mpeg</code>.</p>
+<p><strong>The end.</strong> The session ends when the handler returns:</p>
+<ul>
+<li><code>Ok(())</code> sends the event <code>finished</code>.</li>
+<li>An error sends the event <code>error</code> with the code and the message of the <code>VoiceError</code>. The Remote shows it.</li>
+<li>A panic is caught and sends <code>error</code> with <code>UNEXPECTED_ERROR</code>. This needs unwinding: built with <code>panic = "abort"</code>, the
+driver ends instead.</li>
+<li>A handler that runs longer than the session timeout is dropped, and the Remote gets <code>error</code> with <code>TIMEOUT</code>.</li>
+</ul>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th><code>VoiceError</code></th><th>Code</th><th>Meaning</th></tr>
+</thead>
+<tbody>
+<tr><td><code>service_unavailable(message)</code></td><td><code>SERVICE_UNAVAILABLE</code></td><td>the assistant cannot be reached</td></tr>
+<tr><td><code>invalid_audio(message)</code></td><td><code>INVALID_AUDIO</code></td><td>the audio cannot be used</td></tr>
+<tr><td><code>no_text_recognized(message)</code></td><td><code>NO_TEXT_RECOGNIZED</code></td><td>no speech was recognized in the audio</td></tr>
+<tr><td><code>intent_failed(message)</code></td><td><code>INTENT_FAILED</code></td><td>the assistant understood the words but could not act on them</td></tr>
+<tr><td><code>tts_failed(message)</code></td><td><code>TTS_FAILED</code></td><td>the spoken answer could not be produced</td></tr>
+<tr><td><code>timeout(message)</code></td><td><code>TIMEOUT</code></td><td>the assistant did not answer in time</td></tr>
+<tr><td><code>unexpected(message)</code></td><td><code>UNEXPECTED_ERROR</code></td><td>any other failure</td></tr>
+<tr><td><code>aborted()</code></td><td><code>UNEXPECTED_ERROR</code></td><td>the session was ended</td></tr>
+</tbody>
+</table>
+</div>
+<p><code>kind()</code> returns the reason as a <code>VoiceErrorKind</code>, <code>message()</code> the message.</p>
+<p><strong>The Remote ends it.</strong> A session is aborted when its Remote disconnects, or when the same Remote starts a new session
+for the entity. The library also aborts it after an <code>INVALID_AUDIO</code> error or when the audio is not read (see
+<a href="#limits">Limits</a>). Then <code>next_chunk()</code> and the reports fail with an error of the kind <code>VoiceErrorKind::Aborted</code>, and
+nothing the handler reports or returns reaches the Remote anymore. A handler that has not returned 5 seconds after the
+abort is dropped.</p>
+<p>A handler that waits for something else, such as the answer of its assistant, ends that at once with <code>aborted()</code> of the
+session. A connection to a device that needs a clean end is closed before the handler returns. From the crate
+documentation:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let answer = tokio::select! {
+    () = session.aborted() =&gt; return Err(VoiceError::aborted()),
+    answer = ask_assistant() =&gt; answer?,
+};
+session.text_response(true, answer).await
+<span class="boring">}</span></code></pre>
+<h2 id="limits"><a class="header" href="#limits">Limits</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Limit</th><th>Value</th><th>When it is reached</th></tr>
+</thead>
+<tbody>
+<tr><td>Audio waiting for the handler</td><td>64 chunks</td><td>the session ends with <code>error</code> and <code>UNEXPECTED_ERROR</code></td></tr>
+<tr><td>Session timeout</td><td><code>timeout</code> of <code>voice_start</code> in seconds, else 30</td><td>the handler is dropped, the Remote gets <code>TIMEOUT</code></td></tr>
+<tr><td>Time to return after an abort</td><td>5 seconds</td><td>the handler is dropped</td></tr>
+<tr><td>Sessions per entity</td><td>one</td><td><code>voice_start</code> of another Remote is answered with 503</td></tr>
+</tbody>
+</table>
+</div>
+<p>Audio is not dropped silently: when a 65th chunk arrives that the handler has not read, the session ends. So read the
+audio without delay, and pass each chunk on as it comes.</p>
+<p><strong>The start acknowledgement.</strong> The Remote waits at most 2 seconds for the answer to <code>voice_start</code>, so the driver answers
+with code 200 before it calls the handler, not after. A handler can connect to its assistant before it is ready: the
+Remote starts to record only after <code>ready</code>. The driver answers <code>voice_start</code> without a session id, or with a sample
+format that does not exist, with 400, and any other command for the entity with 501. In none of these cases is the
+handler called.</p>
+<p>When the Remote that started a session sends <code>voice_start</code> for the same entity again, the running session is aborted
+without events, a warning is logged, and the new session starts.</p>
+<h2 id="testing-with-the-simulator"><a class="header" href="#testing-with-the-simulator">Testing with the simulator</a></h2>
+<p><code>RemoteSimulator</code> of <code>ucr-integration-testing</code> plays the Remote, see <a href="testing.html">Testing a driver</a>. A voice session is
+a <code>voice_start</code> command, and then the audio as binary messages:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Call</th><th>Sends</th></tr>
+</thead>
+<tbody>
+<tr><td><code>voice_begin(session_id, channels, sample_rate, sample_format)</code></td><td>the announcement of the PCM audio</td></tr>
+<tr><td><code>voice_data(session_id, samples)</code></td><td>audio samples</td></tr>
+<tr><td><code>voice_end(session_id)</code></td><td>the end of the audio, as when the user releases the voice button</td></tr>
+</tbody>
+</table>
+</div>
+<p>The sample format is given by its name, for example <code>"I16"</code>.</p>
+<p>From
+<a href="https://github.com/unfoldedcircle/integration-rust-library/blob/main/crates/ucr-integration/tests/voice.rs"><code>tests/voice.rs</code></a>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let command = voice_start(json!({
+    "session_id": 8,
+    "audio_cfg": { "channels": 1, "sample_rate": 8000, "sample_format": "I16" },
+    "speech_response": true,
+    "profile_id": "de"
+}));
+let response = remote.request("entity_command", command).await.unwrap();
+assert_eq!(
+    (&amp;response["msg"], &amp;response["code"]),
+    (&amp;json!("result"), &amp;json!(200))
+);
+// The handler asks for audio without having said that it is ready.
+assert_eq!(
+    assistant_event(&amp;mut remote).await,
+    json!({ "type": "ready", "entity_id": "voice.assistant", "session_id": 8 })
+);
+
+remote.voice_begin(8, 1, 8000, "I16").await.unwrap();
+for chunk in [[7u8, 1], [7, 2], [7, 3]] {
+    remote.voice_data(8, &amp;chunk).await.unwrap();
+}
+remote.voice_end(8).await.unwrap();
+
+let event = assistant_event(&amp;mut remote).await;
+assert_eq!(event["type"], "stt_response");
+assert_eq!(event["data"], json!({ "text": "turn on the light" }));
+<span class="boring">}</span></code></pre>
+<p><code>voice_start</code> and <code>assistant_event</code> are helpers of the test. The first builds the <code>entity_command</code>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>fn voice_start(params: Value) -&gt; Option&lt;Value&gt; {
+    Some(json!({
+        "entity_type": "voice_assistant",
+        "entity_id": "voice.assistant",
+        "cmd_id": "voice_start",
+        "params": params
+    }))
+}
+<span class="boring">}</span></code></pre>
+<p>The second waits with <code>expect_event("assistant_event")</code> and returns its <code>msg_data</code>. The same file tests the errors, the
+timeout (with <code>"timeout": 1</code> in <code>voice_start</code>), a handler that stops reading, and a Remote that disconnects.</p>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="media-players.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+                            <a rel="next prefetch" href="setup/index.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="media-players.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+                    <a rel="next prefetch" href="setup/index.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="elasticlunr-ef4e11c1.min.js"></script>
+        <script src="mark-09e88c2c.min.js"></script>
+        <script src="searcher-c2a407aa.js"></script>
+
+        <script src="clipboard-1626706a.min.js"></script>
+        <script src="highlight-abc7f01d.js"></script>
+        <script src="book-a0b12cfe.js"></script>
+
+        <!-- Custom JS scripts -->
+
+
+
+    </div>
+    </body>
+</html>
