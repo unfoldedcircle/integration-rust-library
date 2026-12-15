@@ -50,7 +50,8 @@
 //! ([`DeviceState`](crate::DeviceState)) is not touched.
 //!
 //! - The device is [connecting](DeviceConnection::Connecting) while an attempt runs. Its
-//!   entities are unavailable: a command would fail.
+//!   entities stay as they were: unavailable after the device was unreachable, else with
+//!   their state.
 //! - It is [connected](DeviceConnection::Connected) from [`Link::connected`] on, and the
 //!   entities show their state.
 //! - It is [unreachable](DeviceConnection::Unreachable), and its entities unavailable, after
@@ -58,9 +59,11 @@
 //! - It is [disconnected](DeviceConnection::Disconnected) after the function closed a
 //!   connection because no Remote uses the device. The entities keep their state.
 //!
-//! So the entities of a device are unavailable for a moment each time a Remote wakes up
-//! and the driver connects again. Keep that moment short: connect first, read the state
-//! of the device after [`Link::connected`].
+//! So a device that connects again when a Remote wakes up keeps the states of its entities.
+//! A command that arrives before [`Link::connected`] finds no connection: answer it with
+//! [`CommandError::ServiceUnavailable`](crate::entity::CommandError::ServiceUnavailable), as
+//! the example `ws_device` does. Keep that moment short: connect first, read the state of
+//! the device after [`Link::connected`].
 //!
 //! # When it tries again
 //!

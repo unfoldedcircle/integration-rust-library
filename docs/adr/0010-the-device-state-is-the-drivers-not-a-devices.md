@@ -38,6 +38,9 @@ is decided in one place, the entity state.
 ## Consequences
 
 - A driver whose devices are all off is `CONNECTED` and its entities say what is the case.
-- Entities of a device show as unavailable while it connects, also when a Remote wakes up
-  and the driver reconnects: an entity that looks usable would take commands that fail.
+- Entities of a device keep their state while it connects after it was connected or
+  disconnected, also when a Remote wakes up and the driver reconnects: a command that
+  arrives meanwhile finds no connection, and the handler answers it with
+  `ServiceUnavailable`. Entities of a device that was unreachable stay unavailable until it
+  is connected.
 - There is no state of the driver that the library sets by itself after the start.
