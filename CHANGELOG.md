@@ -206,6 +206,9 @@ _Changes in the next release_
 
 ### Changed
 
+- The docs of the media position follow the rules of Integration API 0.21.1: when to send a new position, an update
+  every 10 to 60 seconds against drift, a time on the clock of the driver's host (convert a device's own time, don't
+  forward it), no new time without a new reading, and no estimated time.
 - A driver version may have up to 40 characters, so a local build with a version from `git describe` starts; it was
   20. A version over 20 characters logs a warning at `bind`, since the `driver.json` of an install archive allows only
   20, and the template's `package.sh` refuses to pack it.

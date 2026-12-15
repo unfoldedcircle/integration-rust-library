@@ -75,7 +75,7 @@ impl CommandHandler<MediaPlayer> for Player {
                 let (album, number) = track_of(&media_id).ok_or_else(unknown)?;
                 let (album_title, artist, tracks) = ALBUMS[album];
                 info!("playing {}", tracks[number]);
-                // The Remote counts the position on from here.
+                // A new item: a new position, which the Remote counts on from while playing.
                 MediaPlayerUpdate::new()
                     .state(MediaPlayerState::Playing)
                     .title(tracks[number])
