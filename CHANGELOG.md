@@ -215,6 +215,9 @@ _Changes in the next release_
 
 ### Changed
 
+- The manifest of the driver template is `template/Cargo.toml.liquid`. A driver that uses the library as a git
+  dependency no longer gets the error ``invalid character `{` in package name`` from the template in each build;
+  cargo-generate drops the suffix.
 - `add_voice_assistant` checks the definition as `add_entity` does: an audio configuration with other than 1 or 2
   channels, an unknown sample rate or a profile name of the wrong length fails with `Error::InvalidEntity`. Before, it
   was accepted.

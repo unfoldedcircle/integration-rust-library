@@ -1,7 +1,9 @@
 [workspace]
 resolver = "3"
 members = ["crates/ucr-integration", "crates/ucr-integration-testing"]
-# The driver template is filled in by cargo-generate, not built here.
+# The driver template is filled in by cargo-generate, not built here. Its manifest is
+# `Cargo.toml.liquid`, so that cargo does not read the placeholders as a package of the
+# repository; cargo-generate drops the suffix.
 exclude = ["template"]
 
 [workspace.package]
