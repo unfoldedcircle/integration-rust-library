@@ -12,7 +12,8 @@ the [Integration API](https://github.com/unfoldedcircle/core-api/tree/main/integ
 [Tokio](https://tokio.rs) and handles the protocol, the sessions, standby and the setup, so that your driver is mostly
 the code that talks to your devices.
 
-⚠️ The library is under development and not ready for use yet.
+> [!WARNING]
+> The library is under development and not ready for use yet.
 
 ## Why this SDK
 
