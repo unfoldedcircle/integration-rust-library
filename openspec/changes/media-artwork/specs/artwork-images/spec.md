@@ -1,0 +1,181 @@
+# Spec Delta
+
+## Purpose
+
+Lets a driver load, scale and cache the artwork of its media players with a few calls, within limits
+that protect the memory and storage of the Remote.
+
+## ADDED Requirements
+
+### Requirement: Artwork is loaded from a URL or from bytes
+A driver SHALL be able to load artwork from an http or https URL, from such a request with its own
+headers, and from image bytes. Loading SHALL return artwork the driver can report, or an error that
+says why the image cannot be used. An error SHALL NOT change any attribute.
+
+#### Scenario: Bytes from the device
+- **WHEN** a driver loads the bytes of a JPEG image
+- **THEN** it gets artwork it can report for a media player
+
+#### Scenario: Not an image
+- **WHEN** a driver loads a URL that answers with an HTML page
+- **THEN** it gets an error that says the format is not supported
+
+### Requirement: Artwork fits the preferred size
+Loaded artwork SHALL be a JPEG or PNG image that fits the preferred size with its aspect ratio kept. A
+JPEG or PNG image that fits already SHALL be kept unchanged, and an image SHALL NOT be enlarged. An
+image in another supported format SHALL be converted, to PNG if it has transparency and to JPEG
+otherwise.
+
+#### Scenario: A large image
+- **WHEN** a driver loads a JPEG image of 3000 x 2000 pixels and the preferred size is 480 x 480
+- **THEN** the artwork is a JPEG image of 480 x 320 pixels
+
+#### Scenario: A small image
+- **WHEN** a driver loads a PNG image of 200 x 200 pixels
+- **THEN** the artwork has exactly the bytes of that image
+
+#### Scenario: WebP with transparency
+- **WHEN** a driver loads a WebP image with transparent pixels
+- **THEN** the artwork is a PNG image
+
+### Requirement: The preferred sizes come from the library
+A driver SHALL be able to ask for the preferred sizes of the normal, small, medium and large image. The
+normal and large size SHALL be 480 x 480, the medium size 100 x 100 and the small size 60 x 60 pixels.
+
+#### Scenario: A device that scales by itself
+- **WHEN** a driver asks for the preferred sizes to request an image from its device
+- **THEN** the size of the normal image is 480 x 480
+
+### Requirement: Loading is limited
+A download SHALL end with an error after 10 seconds, when the answer is over 8 MiB, or after 5
+redirects. An image with a side over 4096 pixels, or that needs over 64 MiB to decode, SHALL be refused
+with an error before it is decoded. Decoding and scaling SHALL NOT hold up the other tasks of the
+driver.
+
+#### Scenario: An endless answer
+- **WHEN** a server keeps sending data for an image
+- **THEN** loading ends with an error after 8 MiB, or after 10 seconds if that is earlier
+
+#### Scenario: An image with huge dimensions
+- **WHEN** a driver loads a small file that claims to be an image of 50000 x 50000 pixels
+- **THEN** loading ends with an error and no memory for its pixels is taken
+
+### Requirement: Certificates are checked unless the driver says otherwise
+A download over https SHALL fail when the certificate of the server is not valid, unless the driver
+accepts invalid certificates for that request. Accepting them for one request SHALL NOT affect others.
+
+#### Scenario: A device with a self-signed certificate
+- **WHEN** a driver accepts invalid certificates for a request to a device with a self-signed certificate
+- **THEN** the image is downloaded, and another request to that device without the setting fails
+
+### Requirement: Headers stay with their server
+Headers the driver sets for a download SHALL be sent to the host and port of the URL only. A redirect
+of such a request to another host or port, or from https to http, SHALL be followed without them.
+
+#### Scenario: A redirect to another host
+- **WHEN** a request with a token header is redirected to another host
+- **THEN** the other host receives the request without the token header
+
+### Requirement: Loaded artwork is cached
+The driver SHALL keep loaded artwork in its data directory. Loading the same source again SHALL use the
+kept image without a download, also after a restart. Sources are the same when they have the same key:
+the one the driver gave, or else the URL or the bytes. Several loads of the same source at a time SHALL
+download it once.
+
+#### Scenario: The same cover again
+- **WHEN** a driver loads a URL, restarts and loads the URL again
+- **THEN** the server receives one request
+
+#### Scenario: A URL whose image changes
+- **WHEN** a driver loads the same URL first with the key `track-1` and then with the key `track-2`
+- **THEN** the image is downloaded twice and the two artworks are different
+
+### Requirement: The cache has a maximum size
+The cached images SHALL take at most the configured size, 100 MB by default. When an image exceeds it,
+the images that were not used for the longest time SHALL be removed first, never the new one. With the
+size 0, or when the directory cannot be written, the driver SHALL keep at most 8 MiB of images in memory
+and nothing on disk; the latter SHALL be logged once as a warning.
+
+#### Scenario: The cache is full
+- **WHEN** a new image exceeds the maximum size
+- **THEN** the images unused for the longest time are removed until the cache fits, and the new image is kept
+
+#### Scenario: A read-only directory
+- **WHEN** the data directory cannot be written
+- **THEN** loading still returns artwork that a Remote can show
+
+### Requirement: A failed source is not requested again at once
+After a source failed to load, loading it again within 60 seconds SHALL return the same error without a
+request to the server.
+
+#### Scenario: A missing cover
+- **WHEN** a URL answers with 404 and the driver loads it again 10 seconds later
+- **THEN** it gets the same error and the server receives no second request
+
+### Requirement: A source can have fallbacks
+A driver SHALL be able to name further sources for an artwork. They SHALL be tried in order, and the
+first one that loads SHALL be used. When none loads, the error SHALL be the one of the last source.
+
+#### Scenario: The cover is missing
+- **WHEN** a driver loads a cover URL that answers with 404, with the bytes of a bundled icon as fallback
+- **THEN** it gets the artwork of the icon
+
+### Requirement: The artwork of a player follows the latest source
+A driver SHALL be able to show a source as the artwork of a media player without waiting for it. Once
+loaded, the artwork SHALL be reported for the player, unless another source was shown or the artwork
+was cleared meanwhile. Showing the source that is already shown or being loaded SHALL do nothing.
+
+#### Scenario: A quick track change
+- **WHEN** a driver shows a slow URL and then a fast one
+- **THEN** the player gets the image of the second URL only
+
+#### Scenario: Cleared while loading
+- **WHEN** a driver shows a URL and clears the artwork before it is loaded
+- **THEN** the image attributes of the player are `null` and stay so
+
+### Requirement: An outdated image does not stay
+When a shown source is not loaded within 1 second, or fails, the previous image of the player SHALL be
+cleared. The artwork SHALL still be reported if it loads later. A failure SHALL be logged as a warning.
+
+#### Scenario: The new cover is missing
+- **WHEN** a driver shows a URL that answers with 404 while the player has the image of the previous track
+- **THEN** the image attributes of the player become `null`
+
+### Requirement: Artwork can be loaded when a Remote asks for it
+A driver SHALL be able to get artwork for a source without loading it, and report it at once. The
+source SHALL be loaded when a Remote requests the image. The driver SHALL remember the 1000 most
+recently used sources.
+
+#### Scenario: A page of albums
+- **WHEN** a media browser returns 50 items with deferred artwork
+- **THEN** the Remote gets its answer without any download, and a thumbnail is downloaded when the Remote requests it
+
+### Requirement: Image functions can be used on their own
+A driver SHALL be able to download an image without scaling or caching it, to read its format and
+dimensions, to scale it to a size, and to get it as base64 text or as a data URI with the type of its
+actual format.
+
+#### Scenario: A driver that processes the image
+- **WHEN** a driver downloads a PNG image, scales it to 100 x 100 and takes it as a data URI
+- **THEN** the text starts with `data:image/png;base64,`
+
+### Requirement: A server-relative image path can be completed
+A driver SHALL be able to complete an image address with the base URL of its server. An absolute http
+or https URL SHALL be returned unchanged, a path SHALL get the scheme, host and port of the base, and
+anything else SHALL give nothing.
+
+#### Scenario: A path of the server
+- **WHEN** a driver completes `/api/image/1?size=l` with the base `http://192.0.2.5:8123/base`
+- **THEN** it gets `http://192.0.2.5:8123/api/image/1?size=l`
+
+#### Scenario: An absolute URL
+- **WHEN** a driver completes `https://images.example/1.jpg` with any base
+- **THEN** it gets `https://images.example/1.jpg`
+
+### Requirement: Secrets of artwork sources are not logged
+Log output and error texts SHALL contain no user information, query or header of a source URL or
+request, and no image data.
+
+#### Scenario: A token in the URL
+- **WHEN** loading `http://user:pw@host/cover.jpg?token=abc` fails
+- **THEN** the error and the log name `http://host/cover.jpg` only
