@@ -235,6 +235,10 @@ _Changes in the next release_
 
 ### Changed
 
+- The journal priorities of `logging::init` are one higher from info on: info is 5 (notice), debug and trace 6
+  (informational), with a prefix and with the feature `journald`. The journal of the Remote does not store priority 7,
+  so debug lines were missing from the log export. A workaround until the Remote stores the debug level of drivers
+  (#160).
 - **BREAKING:** `logging::parse_override` is replaced by `LogHandle::offers` and `LogHandle::override_from_field`,
   which know the driver items and check that a value was offered. An override kept as a level name is read as before.
 - The standard setup flow searches the network without showing an address field: the address, the backup, the
