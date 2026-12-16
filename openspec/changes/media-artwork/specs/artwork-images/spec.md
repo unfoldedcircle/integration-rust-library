@@ -91,23 +91,44 @@ download it once.
 - **THEN** the image is downloaded twice and the two artworks are different
 
 ### Requirement: The cache has a maximum size
-Cached images that no entity reports SHALL be removed when the cache is over the configured size,
-100 MB by default. Those not used for the longest time SHALL go first, and never the new one. With the
-size 0, or when the directory cannot be written, the driver SHALL keep at most 8 MiB of images in memory
-and nothing on disk; the latter SHALL be logged once as a warning.
+The images on disk SHALL take at most the configured size, 100 MB by default. The driver SHALL make room
+before it writes an image, removing those first that were not used for the longest time. One that is in
+use or cannot be removed SHALL be skipped and the next one tried. With the size 0, or when the directory
+cannot be written, the driver SHALL keep at most 8 MiB of images in memory and nothing on disk; the
+latter SHALL be logged once as a warning.
 
 #### Scenario: The cache is full
-- **WHEN** a new image exceeds the maximum size
-- **THEN** the images unused for the longest time are removed until the cache fits, and the new image is kept
+- **WHEN** a new image would exceed the maximum size
+- **THEN** the images unused for the longest time are removed until it fits, and then it is written
+
+#### Scenario: The oldest image cannot be removed
+- **WHEN** room is needed and the image unused for the longest time is in use
+- **THEN** it is kept and the next images are removed instead
+
+#### Scenario: A smaller limit after a restart
+- **WHEN** a driver with 80 MB of images is restarted with a limit of 20 MB and uses the cache
+- **THEN** the images unused for the longest time are removed until at most 20 MB are left
 
 #### Scenario: A read-only directory
 - **WHEN** the data directory cannot be written
 - **THEN** loading still returns artwork that a Remote can show
 
+### Requirement: An image that does not fit is not written
+When not enough room can be made, or the disk or a quota is full, the driver SHALL NOT write the image
+to disk. It SHALL keep it in memory instead, within the 8 MiB for images in memory, and log a warning.
+When it does not fit there either, loading SHALL end with an error.
+
+#### Scenario: Only images in use are left
+- **WHEN** the limit is reached and every cached image is in use
+- **THEN** a new image is not written to disk, and a Remote can still get it
+
+#### Scenario: A quota of the file system
+- **WHEN** the file system refuses to write an image because a quota is reached
+- **THEN** other images are removed and writing is tried once more, and after that the image is kept in memory
+
 ### Requirement: Artwork in use stays available
 While an entity reports artwork, the driver SHALL NOT remove its image to make room, on disk or in
-memory, and SHALL NOT forget its source, also when a limit is exceeded by that. This does not apply to
-the thumbnails of media items.
+memory, and SHALL NOT forget its source. This does not apply to the thumbnails of media items.
 
 #### Scenario: A long pause
 - **WHEN** a player reports artwork loaded from bytes and the cache is then filled with 5000 thumbnails

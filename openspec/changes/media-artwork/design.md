@@ -312,12 +312,26 @@ Without a usable directory, or with size 0, the same index holds the bytes, up t
 The store also remembers the 1000 most recently used sources with a URL. With them it loads deferred
 artwork, and artwork that was removed from the cache while a Remote still has its URL.
 
+**The limit is kept, also when nothing can be removed.** The Remote may get a hard limit later, such as a
+file system quota. An image is complete in memory before it is written, so its size is known and room is
+made first:
+
+1. Go through the index once, least recently used first. Skip what is in use, and what cannot be deleted,
+   and go on until the new image fits.
+2. It fits: write it. If the file system has no space or a quota is reached, make room for the image once
+   more by removing others of at least its size, and try once again.
+3. It does not fit, or the second try failed: it goes to the memory cache, with a warning. That has the
+   same rules and its 8 MiB. If it does not fit there either, `load` returns `ArtworkError::Storage`.
+
+This is best effort: one pass and one retry, no reservations, and the length of the files counts, not
+their blocks. The same path is used for the other sizes of an image. At the first use the pass also
+applies a limit that was lowered.
+
 **Artwork in use is never removed to make room.** Bytes cannot be loaded again, and the Remote UI does
 not ask again for an unchanged URL, so the image would stay away until the next item. The engine keeps
 the attributes of all entities, so it knows the references in use. When an entity is added, updated or
 removed, it reports the names that changed as an effect, and the store counts them under a short lock,
-without I/O. Files and remembered sources with a count are skipped when room is made. The limits can be
-exceeded by that, by at most the sizes of one artwork per media player. `clear` removes artwork in use
+without I/O. Files and remembered sources with a count are skipped when room is made. `clear` removes artwork in use
 as well: a driver removes the entities of a device first.
 
 ### 7. What is synchronous
@@ -365,9 +379,9 @@ A driver that sets `image_url` itself calls `clear` first, so that a late result
 | Downloads at a time | 4 | wait |
 | Source image | 4096 px per side, 64 MiB decoded | error |
 | Decoding at a time | 1 | wait |
-| Cache on disk | 100 MB, `UC_ARTWORK_CACHE_SIZE_MB` | least recently used removed, except artwork in use |
-| Cache in memory, if there is none on disk | 8 MiB | least recently used removed, except artwork in use |
-| Remembered sources | 1000 | least recently used forgotten, except artwork in use; its URL gives 404 if it is not cached |
+| Cache on disk | 100 MB, `UC_ARTWORK_CACHE_SIZE_MB` | least recently used removed, except artwork in use; if that is not enough, not written |
+| Cache in memory, for what is not on disk | 8 MiB | least recently used removed, except artwork in use; if that is not enough, `load` fails |
+| Remembered sources | 1000 | least recently used forgotten, except artwork in use (at most one per media player); its URL gives 404 if it is not cached |
 | Remembered failures | 256, 60 s each | oldest forgotten |
 | Request head | 8 KiB, 10 s | connection dropped |
 | Served requests at a time | 8, 30 s each | 503; dropped |
@@ -390,7 +404,10 @@ Worst case in memory: about 32 MiB of downloads and 64 MiB for decoding. Usual c
   driver; a half-written file has a temporary name.
 - [The Remote is in standby] → Nothing special: it gets the URL when it wakes up, and the source can be
   loaded again if the image was removed.
-- [The disk is full or read-only] → Cache in memory, one warning.
+- [The disk is full, a quota is reached, or it is read-only] → Room is made and writing tried once more;
+  then the image is kept in memory, with a warning.
+- [The images in use fill the cache] → New images are kept in memory, then loading fails. Artwork in use
+  stays. It takes hundreds of players, or a limit of a few MB.
 - [A damaged cache file] → The length is checked against the index and the first bytes against the
   format; a wrong file is removed and loaded again.
 
