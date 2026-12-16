@@ -4,6 +4,15 @@
 
 [graph]
 all-features = true
+# The platforms drivers are built for. Without the list, dependencies for other targets count
+# too, such as the root certificates `rustls-platform-verifier` takes on wasm32 only.
+targets = [
+    "aarch64-apple-darwin",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+]
 
 [advisories]
 yanked = "deny"

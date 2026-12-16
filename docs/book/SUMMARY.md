@@ -6,6 +6,7 @@
 - [Entities](entities.md)
 - [Devices and their connections](devices.md)
 - [Media players](media-players.md)
+  - [Artwork](artwork.md)
 - [Voice assistants](voice.md)
 - [The setup flow](setup/index.md)
   - [The pages of a setup](setup/pages.md)

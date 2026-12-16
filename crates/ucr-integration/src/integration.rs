@@ -70,6 +70,8 @@ pub struct Integration {
     /// What is needed to advertise the driver with mDNS, if it is to be advertised.
     #[cfg(feature = "mdns")]
     advertise: Option<Advertise>,
+    #[cfg(feature = "artwork")]
+    artwork: crate::artwork::ArtworkStore,
 }
 
 /// What is advertised with mDNS.
@@ -97,6 +99,8 @@ impl Integration {
             intro_fields: Vec::new(),
             setup_timeout: None,
             command_timeout: Duration::from_secs(10),
+            #[cfg(feature = "artwork")]
+            artwork: crate::artwork::ArtworkConfig::default(),
             config: Config {
                 token: None,
                 ping_interval: Duration::from_secs(20),
@@ -104,6 +108,8 @@ impl Integration {
                 max_message_size: 256 * 1024,
                 max_connections: 10,
                 tracing: MessageTracing::Off,
+                #[cfg(feature = "artwork")]
+                artwork: Arc::new(transport::Serving::detached()),
             },
         }
     }
@@ -111,11 +117,14 @@ impl Integration {
     /// A handle to act on the running driver. Handles are cheap to clone and can be used from
     /// any task, also before the driver runs.
     pub fn handle(&self) -> IntegrationHandle {
-        IntegrationHandle::new(
+        let handle = IntegrationHandle::new(
             self.commands.clone(),
             self.command_timeout,
             self.discovery.clone(),
-        )
+        );
+        #[cfg(feature = "artwork")]
+        let handle = handle.with_artwork(self.artwork.clone());
+        handle
     }
 
     /// The address the driver listens on. If it was configured with port 0, this is the port the
@@ -277,6 +286,8 @@ pub struct IntegrationBuilder {
     intro_fields: Vec<String>,
     setup_timeout: Option<Duration>,
     command_timeout: Duration,
+    #[cfg(feature = "artwork")]
+    artwork: crate::artwork::ArtworkConfig,
     config: Config,
 }
 
@@ -456,12 +467,34 @@ impl IntegrationBuilder {
         self
     }
 
+    /// Sets how artwork is cached and how Remotes get it. Without it the defaults of
+    /// [`ArtworkConfig`](crate::artwork::ArtworkConfig) apply. Needs the feature `artwork`.
+    ///
+    /// ```no_run
+    /// use ucr_integration::artwork::ArtworkConfig;
+    /// use ucr_integration::{DriverMetadata, Integration};
+    ///
+    /// # async fn example(metadata: DriverMetadata) -> Result<(), ucr_integration::Error> {
+    /// let integration = Integration::builder(metadata)
+    ///     .artwork(ArtworkConfig::new().cache_size_mb(20))
+    ///     .bind()
+    ///     .await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[cfg(feature = "artwork")]
+    #[must_use]
+    pub fn artwork(mut self, config: crate::artwork::ArtworkConfig) -> Self {
+        self.artwork = config;
+        self
+    }
+
     /// Starts to listen. Remotes are served once the returned [`Integration`] runs; handles
     /// work from now on, so entities can be added before the first Remote connects.
     ///
     /// What was not set in code is taken from the environment, which is how the Remote
-    /// configures a driver it runs. `UC_SETUP_TIMEOUT` is the exception: it overrides the
-    /// value of the code.
+    /// configures a driver it runs. `UC_SETUP_TIMEOUT` and the variables of artwork are the
+    /// exception: they override the value of the code.
     ///
     /// | Variable | Setting |
     /// |---|---|
@@ -471,6 +504,8 @@ impl IntegrationBuilder {
     /// | `UC_DISABLE_MDNS_PUBLISH` | `true`: no mDNS advertisement |
     /// | `UC_MDNS_LOCAL_HOSTNAME` | the host name of the mDNS advertisement |
     /// | `UC_SETUP_TIMEOUT` | how long a setup may take, in seconds; `0` for no limit; overrides [`setup_timeout`](IntegrationBuilder::setup_timeout) |
+    /// | `UC_ARTWORK_CACHE_SIZE_MB` | feature `artwork`: the most the artwork cache may take, in units of 1,000,000 bytes; `0` keeps 8 MiB in memory; overrides `ArtworkConfig::cache_size_mb` |
+    /// | `UC_ARTWORK_BASE_URL` | feature `artwork`: the start of the artwork URLs, such as `http://192.0.2.10:8080`; overrides `ArtworkConfig::base_url` |
     ///
     /// # Errors
     ///
@@ -531,6 +566,11 @@ impl IntegrationBuilder {
 
     async fn bind_in(mut self, environment: Environment) -> Result<Integration, Error> {
         self.check_settings()?;
+        #[cfg(feature = "artwork")]
+        let (artwork, artwork_base) = self.artwork.clone().resolve(
+            environment.artwork_cache_size_mb,
+            environment.artwork_base_url.clone(),
+        )?;
         let (addr, tracing, mdns) = self.resolve(&environment);
         self.config.tracing = tracing;
         let setup_timeout = self.resolve_setup_timeout(&environment);
@@ -592,6 +632,15 @@ impl IntegrationBuilder {
             core = core.with_setup_flow();
         }
         let stop = CancellationToken::new();
+        #[cfg(feature = "artwork")]
+        let artwork = {
+            if let Some(base) = &artwork_base {
+                tracing::info!(base, "artwork URLs start with the base that is set");
+            }
+            let store = crate::artwork::ArtworkStore::new(artwork, stop.clone());
+            self.config.artwork = Arc::new(transport::Serving::new(store.clone(), artwork_base));
+            store
+        };
         let discovery = match self.discovery {
             Some(provider) => Discovery::new(vec![provider]),
             None => Discovery::standard(),
@@ -603,6 +652,8 @@ impl IntegrationBuilder {
             self.setup.map(|flow| (flow, setup_timeout)),
             discovery.clone(),
             self.command_timeout,
+            #[cfg(feature = "artwork")]
+            artwork.clone(),
             stop.clone(),
         ));
         #[cfg(feature = "mdns")]
@@ -634,6 +685,8 @@ impl IntegrationBuilder {
             stop,
             #[cfg(feature = "mdns")]
             advertise,
+            #[cfg(feature = "artwork")]
+            artwork,
         })
     }
 }
@@ -704,6 +757,9 @@ pub struct IntegrationHandle {
     commands: mpsc::Sender<Command>,
     command_timeout: Duration,
     discovery: Discovery,
+    /// `None`: the handle of no running driver.
+    #[cfg(feature = "artwork")]
+    artwork: Option<crate::artwork::ArtworkStore>,
 }
 
 impl IntegrationHandle {
@@ -716,7 +772,26 @@ impl IntegrationHandle {
             commands,
             command_timeout,
             discovery,
+            #[cfg(feature = "artwork")]
+            artwork: None,
         }
+    }
+
+    /// The handle with the artwork store of the driver.
+    #[cfg(feature = "artwork")]
+    pub(crate) fn with_artwork(mut self, artwork: crate::artwork::ArtworkStore) -> Self {
+        self.artwork = Some(artwork);
+        self
+    }
+
+    /// The artwork store of the driver, which loads, scales and caches images for media
+    /// players and media items. See [`artwork`](crate::artwork). Needs the feature `artwork`.
+    #[cfg(feature = "artwork")]
+    pub fn artwork(&self) -> crate::artwork::ArtworkStore {
+        // A handle of no running driver, such as in a setup script, keeps images in memory.
+        self.artwork
+            .clone()
+            .unwrap_or_else(crate::artwork::ArtworkStore::detached)
     }
 
     /// The queue of the engine.
@@ -973,8 +1048,7 @@ mod tests {
             port: Some(9500),
             tracing: Some(MessageTracing::All),
             mdns_disabled: true,
-            mdns_hostname: None,
-            setup_timeout: None,
+            ..Environment::default()
         };
         let (address, tracing, mdns) = builder().resolve(&environment);
         assert_eq!(address, addr("127.0.0.1:9500"));

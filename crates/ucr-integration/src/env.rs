@@ -17,6 +17,12 @@ const DISABLE_MDNS: &str = "UC_DISABLE_MDNS_PUBLISH";
 const MDNS_HOSTNAME: &str = "UC_MDNS_LOCAL_HOSTNAME";
 /// How long a setup may take, in seconds. `0`: no limit.
 const SETUP_TIMEOUT: &str = "UC_SETUP_TIMEOUT";
+/// The most the artwork cache may take, in units of 1,000,000 bytes. `0`: in memory.
+#[cfg(feature = "artwork")]
+const ARTWORK_CACHE_SIZE: &str = "UC_ARTWORK_CACHE_SIZE_MB";
+/// The start of the artwork URLs.
+#[cfg(feature = "artwork")]
+const ARTWORK_BASE_URL: &str = "UC_ARTWORK_BASE_URL";
 
 /// What the environment says. `None`: it says nothing.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -30,6 +36,11 @@ pub(crate) struct Environment {
     pub(crate) mdns_hostname: Option<String>,
     /// Zero: no limit.
     pub(crate) setup_timeout: Option<Duration>,
+    #[cfg(feature = "artwork")]
+    pub(crate) artwork_cache_size_mb: Option<u32>,
+    /// Checked, without a slash at the end.
+    #[cfg(feature = "artwork")]
+    pub(crate) artwork_base_url: Option<String>,
 }
 
 impl Environment {
@@ -64,6 +75,22 @@ impl Environment {
                 Err(_) => Err(invalid(SETUP_TIMEOUT, value)),
             })
             .transpose()?;
+        #[cfg(feature = "artwork")]
+        let artwork_cache_size_mb = var(ARTWORK_CACHE_SIZE)
+            .map(|value| {
+                value
+                    .parse()
+                    .map_err(|_| invalid(ARTWORK_CACHE_SIZE, value))
+            })
+            .transpose()?;
+        #[cfg(feature = "artwork")]
+        let artwork_base_url = var(ARTWORK_BASE_URL)
+            .map(|value| {
+                crate::artwork::check_base(&value)
+                    // Without the user information and query it may have.
+                    .ok_or_else(|| invalid(ARTWORK_BASE_URL, crate::artwork::redacted(&value)))
+            })
+            .transpose()?;
         Ok(Self {
             address,
             port,
@@ -71,6 +98,10 @@ impl Environment {
             mdns_disabled,
             mdns_hostname: var(MDNS_HOSTNAME),
             setup_timeout,
+            #[cfg(feature = "artwork")]
+            artwork_cache_size_mb,
+            #[cfg(feature = "artwork")]
+            artwork_base_url,
         })
     }
 }
@@ -143,6 +174,49 @@ mod tests {
         assert!(!disabled("false") && !disabled("0") && !disabled("yes"));
         let env = read(&[(MDNS_HOSTNAME, "remote.local.")]).unwrap();
         assert_eq!(env.mdns_hostname.as_deref(), Some("remote.local."));
+    }
+
+    #[cfg(feature = "artwork")]
+    #[test]
+    fn artwork() {
+        let env = read(&[
+            (ARTWORK_CACHE_SIZE, "20"),
+            (ARTWORK_BASE_URL, "http://192.0.2.10:8080"),
+        ]);
+        let env = env.unwrap();
+        assert_eq!(env.artwork_cache_size_mb, Some(20));
+        assert_eq!(
+            env.artwork_base_url.as_deref(),
+            Some("http://192.0.2.10:8080")
+        );
+        let size = |value| {
+            read(&[(ARTWORK_CACHE_SIZE, value)])
+                .unwrap()
+                .artwork_cache_size_mb
+        };
+        assert_eq!(size("0"), Some(0));
+        assert_eq!(size(""), None);
+        let base = |value| read(&[(ARTWORK_BASE_URL, value)]).unwrap().artwork_base_url;
+        assert_eq!(base(""), None);
+        assert_eq!(
+            base("https://nas.example:8443/driver/").as_deref(),
+            Some("https://nas.example:8443/driver")
+        );
+
+        for (name, value) in [
+            (ARTWORK_CACHE_SIZE, "lots"),
+            (ARTWORK_CACHE_SIZE, "-1"),
+            (ARTWORK_CACHE_SIZE, "1.5"),
+            (ARTWORK_BASE_URL, "ftp://192.0.2.10"),
+            (ARTWORK_BASE_URL, "nas.example"),
+            (ARTWORK_BASE_URL, "http://host/?q=1"),
+        ] {
+            let error = read(&[(name, value)]).unwrap_err();
+            assert!(error.to_string().contains(name), "{error}");
+        }
+        // The error does not show user information.
+        let error = read(&[(ARTWORK_BASE_URL, "http://user:pw@host/")]).unwrap_err();
+        assert!(!error.to_string().contains("pw"), "{error}");
     }
 
     #[test]

@@ -95,9 +95,9 @@ its own, answer `Ok` at once, and let the next command stop it between two sends
 
 **Before:** the driver served images on its WebSocket port, with a plain HTTP request.
 
-**Now:** the library serves only WebSocket on its port. Give `MediaPlayerUpdate::image_url` a URL of the device, or a
-data URI with a base64 image for a small one. A driver that needs to serve images opens its own listener: the
-Integration API asks for ports above 10000 for a second server socket, and a listener on port 0 gets a free one.
+**Now:** give `MediaPlayerUpdate::image_url` a URL of the device if the Remote can reach it. Otherwise the feature
+`artwork` loads, scales and caches the image and serves it on the WebSocket port, with the address each Remote
+connected to; see [Artwork](artwork.md). A driver no longer needs a listener of its own for images.
 
 ## Strict input, with a reason
 

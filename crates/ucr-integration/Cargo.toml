@@ -21,20 +21,42 @@ journald = ["logging", "dep:tracing-journald"]
 mdns = ["dep:mdns-sd"]
 # Secure WebSocket (wss). The driver installs a rustls `CryptoProvider`.
 tls = ["dep:rustls", "dep:tokio-rustls"]
+# Artwork of media players: `artwork::ArtworkStore` loads, scales and caches images, and the
+# WebSocket port serves them.
+artwork = [
+    "dep:base64",
+    "dep:http-body-util",
+    "dep:httparse",
+    "dep:hyper",
+    "dep:hyper-util",
+    "dep:image",
+    "dep:sha2",
+    "dep:url",
+]
+# Artwork from http and https URLs. The driver installs a rustls `CryptoProvider`.
+artwork-download = ["artwork", "dep:reqwest", "dep:rustls"]
 # Helpers for the tests of a driver: `setup::SetupScript` runs a setup without a Remote. Enable it
 # in the dev-dependencies only.
 testing = []
 
 [dependencies]
+base64 = { workspace = true, optional = true }
 bytes = { workspace = true }
 formatjs_icu_messageformat = { workspace = true }
 futures-util = { workspace = true }
+http-body-util = { workspace = true, optional = true }
+httparse = { workspace = true, optional = true }
+hyper = { workspace = true, optional = true }
+hyper-util = { workspace = true, optional = true }
+image = { workspace = true, optional = true }
 mdns-sd = { workspace = true, optional = true }
 prost = { workspace = true }
+reqwest = { workspace = true, optional = true }
 rust-fsm = { workspace = true }
 rustls = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true, optional = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt", "signal", "sync", "time"] }
 tokio-rustls = { workspace = true, optional = true }
@@ -44,6 +66,7 @@ tracing = { workspace = true }
 tracing-journald = { workspace = true, optional = true }
 tracing-subscriber = { workspace = true, optional = true }
 uc_api = { workspace = true }
+url = { workspace = true, optional = true }
 
 [dev-dependencies]
 # The contract test checks messages against the schemas of the Integration API.
@@ -87,6 +110,10 @@ required-features = ["logging"]
 [[example]]
 name = "media_browse"
 required-features = ["logging"]
+
+[[example]]
+name = "artwork"
+required-features = ["artwork-download", "logging"]
 
 [[example]]
 name = "setup"

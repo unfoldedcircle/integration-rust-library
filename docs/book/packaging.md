@@ -144,9 +144,11 @@ An empty variable counts as not set. A value that cannot be used for the address
 | `UC_DATA_HOME` | `config::data_dir()` | `config_dir()` | environment only |
 | `UC_LOG_LEVEL` | the log level of `logging::init`: `trace`, `debug`, `info`, `warn` or `error` | `info` | code: `logging::init_with_level` wins |
 | `RUST_LOG` | the log level and levels per target | — | environment: it wins over the code and `UC_LOG_LEVEL` |
+| `UC_ARTWORK_CACHE_SIZE_MB` | feature `artwork`: the most the cached images may take, in MB; `0` keeps them in memory | 100 | **environment**: it wins over `ArtworkConfig::cache_size_mb` |
+| `UC_ARTWORK_BASE_URL` | feature `artwork`: the start of all artwork URLs, see [Artwork](artwork.md#the-address-in-the-url) | the address each Remote connected to | **environment**: it wins over `ArtworkConfig::base_url` |
 
-[Logging and debugging](logging.md) explains the log levels. `UC_SETUP_TIMEOUT` and `RUST_LOG` are the settings where
-the environment wins over the code. Set a longer limit for a setup in code
+[Logging and debugging](logging.md) explains the log levels. `UC_SETUP_TIMEOUT`, `RUST_LOG` and the two artwork
+variables are the settings where the environment wins over the code. Set a longer limit for a setup in code
 with `setup_timeout`; whoever runs the driver can still change it. Without either, a setup has no limit of its own: the
 UI of the Remote has its own and aborts the setup.
 

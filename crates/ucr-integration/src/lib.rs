@@ -5,6 +5,8 @@
 //! the Remote connects to the driver, sets it up, subscribes to its entities and sends them
 //! commands.
 
+#[cfg(feature = "artwork")]
+pub mod artwork;
 mod auth;
 pub mod config;
 mod device;

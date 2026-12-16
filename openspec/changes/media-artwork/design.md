@@ -217,10 +217,11 @@ MediaItem::new(album.id, album.title).artwork(&artwork.defer(album.cover_url));
 
 ### 1. An update carries a reference; the engine completes it per Remote
 
-`artwork(&a)` stores the reference `uc-artwork:<name>/<size>` in the attribute map. When a message for a
-session is built, the engine replaces a reference in the four image attributes and in `thumbnail` with
-`<base of the session>/artwork/<name>/<size>`. The base comes with `Input::Connected`. This is string
-formatting, so the engine stays without I/O (ADR 0002). The kept attributes hold the reference, so
+`artwork(&a)` stores the reference `uc-artwork:<name>/<size>` in the attribute map. When the engine sends
+a message to a session, it replaces a reference in the four image attributes and in `thumbnail` with
+`<base of the session>/artwork/<name>/<size>`. The base is kept with the link of the session, which the
+transport creates when it accepts the connection; the core never sees it. This is string formatting, so
+the engine stays without I/O (ADR 0002). The kept attributes hold the reference, so
 comparing them, and answering `entity_states` after a reconnect through another address, work without
 extra code.
 
@@ -257,9 +258,9 @@ slash at the end is dropped. `bind` reports an invalid one as `Error::InvalidEnv
 ### 3. Images are served on the WebSocket port
 
 The transport reads the request head with `httparse`, at most 8 KiB and within the existing handshake
-time. The bytes read are put in front of the stream again. A complete GET or HEAD request without
-`Upgrade: websocket` goes to `hyper`, everything else to the WebSocket handshake as today, malformed
-requests included. This works the same over TLS. With the feature off, the code path is the one of
+time. The bytes read are put in front of the stream again. A complete request without
+`Upgrade: websocket` goes to `hyper`, which answers GET and HEAD and any other method with 405; everything
+else goes to the WebSocket handshake as today, malformed requests included. This works the same over TLS. With the feature off, the code path is the one of
 today.
 
 `hyper` runs HTTP/1.1 without keep-alive. Once a request is recognised, its connection slot is given
@@ -309,8 +310,10 @@ the normal one at the first request.
 
 Without a usable directory, or with size 0, the same index holds the bytes, up to 8 MiB.
 
-The store also remembers the 1000 most recently used sources with a URL. With them it loads deferred
-artwork, and artwork that was removed from the cache while a Remote still has its URL.
+The store also remembers the 1000 most recently used sources, and those of artwork in use. With them it
+loads deferred artwork, and artwork that was removed from the cache while a Remote still has its URL. A
+deferred source keeps its bytes until it is loaded; a loaded one is remembered without the bytes of the
+driver, so it can be loaded again only from a URL.
 
 **The limit is kept, also when nothing can be removed.** The Remote may get a hard limit later, such as a
 file system quota. An image is complete in memory before it is written, so its size is known and room is
@@ -356,13 +359,17 @@ asking the device for the image again.
 
 One image is decoded at a time, on a blocking thread. The limits of the `image` crate are set before
 decoding. Scaling uses its Lanczos3 filter, JPEG output quality 85. The orientation of a photo is applied.
-A JPEG or PNG that fits is kept byte for byte, which is what a device that scales by itself sends.
+A JPEG or PNG that fits is kept byte for byte, which is what a device that scales by itself sends. A
+larger one keeps its format when it is scaled, as the spec asks; WebP and GIF become PNG if they are
+transparent, else JPEG.
 
 ### 9. Download with `reqwest`, in its own feature
 
 `rustls-no-provider` uses the provider the driver installed (ADR 0007) and the certificates of the
-operating system. A missing provider is checked first and reported as an error, because `reqwest` would
-panic. Two clients exist, created at first use: one that checks certificates and one that does not.
+operating system. A missing provider is checked first, with `rustls`, and reported as an error, because
+`reqwest` would panic. `reqwest` brings `webpki-root-certs` (CDLA-Permissive-2.0) for wasm32 only;
+`deny.toml` lists the targets the library is built for, so the check of licenses covers those, and its
+allow list stays as it is. Two clients exist, created at first use: one that checks certificates and one that does not.
 `reqwest` drops only well-known headers such as `Authorization` on a redirect to another host, so the
 library follows redirects itself and drops all headers of the driver there.
 

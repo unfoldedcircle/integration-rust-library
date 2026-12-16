@@ -17,6 +17,8 @@ use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
+#[cfg(feature = "artwork")]
+use uc_api::ws::WsMessage;
 
 use self::core::{ConnId, Core, Dispatch, Effect, Input, Instance};
 use crate::device::Use;
@@ -121,6 +123,9 @@ pub(crate) struct Link {
     pub(crate) outbound: mpsc::Sender<Batch>,
     /// Ends the connection task at once.
     pub(crate) cancel: CancellationToken,
+    /// The start of the artwork URLs this Remote gets.
+    #[cfg(feature = "artwork")]
+    pub(crate) artwork_base: std::sync::Arc<str>,
 }
 
 /// The connections the engine can send to.
@@ -138,6 +143,15 @@ impl Links {
         if self.open.contains_key(&conn) {
             self.batches.entry(conn).or_default().push(outbound);
         }
+    }
+
+    /// Replaces the artwork references in a message with URLs for the Remote of a connection.
+    #[cfg(feature = "artwork")]
+    fn complete(&self, conn: ConnId, mut message: WsMessage) -> WsMessage {
+        if let Some(link) = self.open.get(&conn) {
+            crate::artwork::complete(&mut message, &link.artwork_base);
+        }
+        message
     }
 
     /// Sends what the step queued, one batch per connection. A Remote that does not read what
@@ -211,8 +225,9 @@ impl Workers {
 /// Runs the engine until `shutdown` is cancelled.
 ///
 /// `sender` is the engine's own queue, for the timers and setup flows it starts. `flow` is the
-/// setup flow of the driver, if it has one, with the setup timeout, and `discovery` what it
-/// discovers devices with.
+/// setup flow of the driver, if it has one, with the setup timeout, `discovery` what it
+/// discovers devices with, and `artwork` the store that is told which artwork is in use.
+#[cfg_attr(feature = "artwork", allow(clippy::too_many_arguments))]
 pub(crate) async fn run(
     mut core: Core,
     mut commands: mpsc::Receiver<Command>,
@@ -220,6 +235,7 @@ pub(crate) async fn run(
     flow: Option<(ErasedFlow, Option<Duration>)>,
     discovery: Discovery,
     command_timeout: Duration,
+    #[cfg(feature = "artwork")] artwork: crate::artwork::ArtworkStore,
     shutdown: CancellationToken,
 ) {
     // The media browsers of the media players, by entity id, and how many requests they are
@@ -372,8 +388,12 @@ pub(crate) async fn run(
         while let Some(effect) = effects.pop_front() {
             match effect {
                 Effect::Send { conn, message } => {
+                    #[cfg(feature = "artwork")]
+                    let message = links.complete(conn, message);
                     links.send(conn, Outbound::Message(outgoing::to_text(&message)));
                 }
+                #[cfg(feature = "artwork")]
+                Effect::Artwork { used, unused } => artwork.track(&used, &unused),
                 Effect::Close { conn, code } => links.send(conn, Outbound::Close(code)),
                 Effect::StartAuthTimer { conn } => {
                     let sender = sender.clone();
@@ -390,6 +410,8 @@ pub(crate) async fn run(
                     if let (Some((flow, timeout)), Some(engine)) = (&flow, sender.upgrade()) {
                         let handle =
                             IntegrationHandle::new(engine, command_timeout, discovery.clone());
+                        #[cfg(feature = "artwork")]
+                        let handle = handle.with_artwork(artwork.clone());
                         setup = Some(setup::spawn(flow, id, request, handle, *timeout));
                     }
                 }
@@ -522,6 +544,8 @@ mod tests {
         let link = Link {
             outbound,
             cancel: cancel.clone(),
+            #[cfg(feature = "artwork")]
+            artwork_base: "http://127.0.0.1:9090".into(),
         };
         (link, receiver, cancel)
     }
@@ -585,6 +609,44 @@ mod tests {
         links.flush();
         assert!(ended_cancel.is_cancelled());
         assert!(links.open.is_empty());
+    }
+
+    #[cfg(feature = "artwork")]
+    #[test]
+    fn each_connection_gets_the_artwork_urls_of_its_base() {
+        let (mut one, mut one_rx, _) = link(1);
+        one.artwork_base = "http://127.0.0.1:9090".into();
+        let (mut two, mut two_rx, _) = link(1);
+        two.artwork_base = "https://nas.example:9999".into();
+        let mut links = Links::default();
+        links.open.insert(1, one);
+        links.open.insert(2, two);
+
+        let attributes = serde_json::json!({ "media_image_url": "uc-artwork:abc/normal" });
+        let state = crate::protocol::entity::EntityState {
+            entity_type: "media_player",
+            entity_id: "mp",
+            attributes: attributes.as_object().unwrap(),
+        };
+        for conn in [1, 2] {
+            let message = links.complete(conn, outgoing::entity_change(&state));
+            links.send(conn, Outbound::Message(outgoing::to_text(&message)));
+        }
+        links.flush();
+        let text = |batch: Batch| match &batch[0] {
+            Outbound::Message(text) => text.clone(),
+            Outbound::Close(_) => panic!("a message"),
+        };
+        let one = text(one_rx.try_recv().unwrap());
+        assert!(
+            one.contains("http://127.0.0.1:9090/artwork/abc/normal"),
+            "{one}"
+        );
+        let two = text(two_rx.try_recv().unwrap());
+        assert!(
+            two.contains("https://nas.example:9999/artwork/abc/normal"),
+            "{two}"
+        );
     }
 
     fn dispatch(entity_id: &str, req_id: u32) -> Dispatch {
