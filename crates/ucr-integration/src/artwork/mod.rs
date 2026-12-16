@@ -888,13 +888,13 @@ mod tests {
 
         // The disk is full at both tries.
         store.track(&[], &[name(&b).to_owned()]);
-        store.inner.cache.failing_writes.store(2, Ordering::Relaxed);
+        *store.inner.cache.failing_writes.lock().unwrap() = 2;
         let d = store
             .load(ArtworkSource::from(jpeg(40, 40)).with_key("d"))
             .await;
         assert!(embedded(&d.unwrap()).is_some());
         // At the first try only: room is made, and it is kept.
-        store.inner.cache.failing_writes.store(1, Ordering::Relaxed);
+        *store.inner.cache.failing_writes.lock().unwrap() = 1;
         let e = store
             .load(ArtworkSource::from(jpeg(40, 40)).with_key("e"))
             .await;

@@ -24,11 +24,13 @@ pub(crate) struct Cache {
     /// `None`: images are kept in memory.
     dir: Option<PathBuf>,
     index: Mutex<Index>,
+    /// Held from making room until the image is written: together, writes would exceed the limit.
+    writing: tokio::sync::Mutex<()>,
     /// The directory was read.
     ready: OnceCell<()>,
     /// Writes that fail as on a full disk, for tests.
     #[cfg(test)]
-    pub(crate) failing_writes: std::sync::atomic::AtomicUsize,
+    pub(crate) failing_writes: Mutex<usize>,
 }
 
 struct Index {
@@ -73,9 +75,10 @@ impl Cache {
                 limit: if memory { MEMORY_LIMIT } else { limit },
                 memory,
             }),
+            writing: tokio::sync::Mutex::default(),
             ready: OnceCell::new(),
             #[cfg(test)]
-            failing_writes: std::sync::atomic::AtomicUsize::new(0),
+            failing_writes: Mutex::default(),
         }
     }
 
@@ -84,8 +87,8 @@ impl Cache {
         self.index.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Reads the directory once. A directory that cannot be read or written makes the cache
-    /// one in memory, with a warning.
+    /// Reads the directory once, and applies the limit to what is there. A directory that
+    /// cannot be read or written makes the cache one in memory, with a warning.
     async fn ready(&self) {
         self.ready
             .get_or_init(|| async {
@@ -93,11 +96,15 @@ impl Cache {
                     return;
                 };
                 let scanned = tokio::task::spawn_blocking(move || scan(&dir)).await;
-                let mut index = self.index();
                 match scanned {
                     Ok(Ok(entries)) => {
-                        index.total = entries.values().map(|entry| entry.len).sum();
-                        index.entries = entries;
+                        {
+                            let mut index = self.index();
+                            index.total = entries.values().map(|entry| entry.len).sum();
+                            index.entries = entries;
+                        }
+                        // The limit may be lower than the last time.
+                        self.make_room("", Need::Limit(0), &HashSet::new()).await;
                     }
                     failed => {
                         let error = match failed {
@@ -109,6 +116,7 @@ impl Cache {
                             error,
                             "the artwork cache cannot use its directory: at most 8 MiB of artwork are kept in memory"
                         );
+                        let mut index = self.index();
                         index.memory = true;
                         index.limit = MEMORY_LIMIT;
                     }
@@ -162,6 +170,7 @@ impl Cache {
     /// whether the image is kept; if not, a warning is logged.
     pub(crate) async fn put(&self, stem: &str, image: &Image, protected: &HashSet<String>) -> bool {
         self.ready().await;
+        let _writing = self.writing.lock().await;
         let len = image.bytes().len() as u64;
         if !self.make_room(stem, Need::Limit(len), protected).await {
             warn!("there is no room for artwork in the cache: it is not kept");
@@ -290,12 +299,12 @@ impl Cache {
     /// Writes an image under a temporary name and renames it, then adds it to the index.
     async fn write(&self, stem: &str, image: &Image) -> io::Result<()> {
         #[cfg(test)]
-        if self
-            .failing_writes
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
-            .is_ok()
         {
-            return Err(io::ErrorKind::StorageFull.into());
+            let mut failing = self.failing_writes.lock().unwrap();
+            if *failing > 0 {
+                *failing -= 1;
+                return Err(io::ErrorKind::StorageFull.into());
+            }
         }
         let format = image.format();
         let memory = self.index().memory;
@@ -529,12 +538,12 @@ pub(crate) mod tests {
         assert!(cache.put("b-normal", &image(), &none()).await);
 
         // The first try fails: the oldest image is removed, and the second try works.
-        cache.failing_writes.store(1, Ordering::Relaxed);
+        *cache.failing_writes.lock().unwrap() = 1;
         assert!(cache.put("c-normal", &image(), &none()).await);
         assert_eq!(files(&dir.0), ["b-normal.jpg", "c-normal.jpg"]);
 
         // Both tries fail: the image is not kept.
-        cache.failing_writes.store(2, Ordering::Relaxed);
+        *cache.failing_writes.lock().unwrap() = 2;
         assert!(!cache.put("d-normal", &image(), &none()).await);
         assert_eq!(files(&dir.0), ["c-normal.jpg"]);
         assert!(!cache.contains("d-normal").await);
@@ -550,6 +559,30 @@ pub(crate) mod tests {
         let restarted = Cache::new(Some(dir.0.clone()), len() * 2);
         assert!(restarted.put("e-normal", &image(), &none()).await);
         assert_eq!(files(&dir.0), ["d-normal.jpg", "e-normal.jpg"]);
+    }
+
+    #[tokio::test]
+    async fn a_lowered_limit_applies_at_the_first_use() {
+        let dir = TestDir::new();
+        let cache = Cache::new(Some(dir.0.clone()), 1_000_000);
+        for stem in ["a-normal", "b-normal", "c-normal", "d-normal"] {
+            assert!(cache.put(stem, &image(), &none()).await);
+        }
+        let restarted = Cache::new(Some(dir.0.clone()), len() * 2);
+        assert!(restarted.contains("d-normal").await);
+        assert_eq!(files(&dir.0), ["c-normal.jpg", "d-normal.jpg"]);
+    }
+
+    #[tokio::test]
+    async fn images_written_at_the_same_time_stay_within_the_limit() {
+        let dir = TestDir::new();
+        let cache = Cache::new(Some(dir.0.clone()), len() * 5 / 2);
+        let image = image();
+        let none = none();
+        let stems = ["a-normal", "b-normal", "c-normal", "d-normal", "e-normal"];
+        let puts = stems.map(|stem| cache.put(stem, &image, &none));
+        futures_util::future::join_all(puts).await;
+        assert_eq!(files(&dir.0).len(), 2);
     }
 
     #[tokio::test]
