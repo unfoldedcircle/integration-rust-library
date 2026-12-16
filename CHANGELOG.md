@@ -18,7 +18,7 @@ _Changes in the next release_
   filter of one level, as before.
 - `LogHandle::with_driver_targets(targets)`: the override field, and with it the log level page of the standard setup
   flow, also offers debug and trace for these targets only. The choice is kept as `driver:debug` or `driver:trace`, so
-  it applies to the targets of a later version too. `driver_filter(level)` returns its filter. `LogHandle::offers` and
+  it applies to the targets of a later version too. The targets are shared by the clones of the handle. `driver_filter(level)` returns its filter. `LogHandle::offers` and
   `override_from_field` check and apply a value of the override field; the log level page of the standard flow shows
   itself again with an error for a value it didn't offer.
 - `DeviceSetup::merge(&self, stored, edited)`: the standard setup flow stores a device in place of a stored one after

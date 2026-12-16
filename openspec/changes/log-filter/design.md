@@ -69,6 +69,12 @@ Current State Analysis at commit `daa6369` (`main`), paths relative to `crates/u
   of the driver items is kept as `driver:debug` or `driver:trace` (review of #155): kept as the
   filter of the targets, it would no longer match its item, and miss a target, when a later
   version of the driver adds one. It is expanded with the driver's targets when they are named.
+  A text is a driver item only when `driver:` is followed by a level, so `driver::net=debug`
+  stays a filter of a crate `driver`. A filter without levels, such as `driver_filter` without
+  targets, is no override, so nothing is kept that can't be read again; a property test checks
+  that the kept text of every choice reads as the same choice. The targets are shared by the
+  clones of the handle, as the choice is, so a clone made before `with_driver_targets` knows
+  them (second review of #155).
 - **The driver names its own targets** with `LogHandle::with_driver_targets`. The library cannot
   know the driver's crate name (`module_path!` in the library names the library). Without them,
   the override field is as today. With them, it adds two items after the levels: "Debug for this
@@ -92,7 +98,7 @@ Current State Analysis at commit `daa6369` (`main`), paths relative to `crates/u
 ```rust
 /// Log levels in the syntax of `RUST_LOG`: a default level and `target=level` entries.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Filter { /* default: Option<Level>, targets: Vec<(String, Level)> */ }
+pub struct Filter { /* default: Option<LevelFilter>, targets: Vec<(String, LevelFilter)> */ }
 
 impl FromStr for Filter { type Err = UnknownFilter; }   // the error says what can't be read
 impl fmt::Display for Filter { /* `info,my_driver=debug` */ }

@@ -220,6 +220,11 @@ impl Filter {
         }
     }
 
+    /// Whether the filter has no levels: no default level and no targets.
+    fn is_empty(&self) -> bool {
+        self.default.is_none() && self.targets.is_empty()
+    }
+
     /// A filter of `level` for each of the targets, and no default level.
     fn for_targets(targets: &[String], level: Level) -> Self {
         let targets = targets
@@ -277,8 +282,9 @@ pub struct LogHandle {
     overridden: Arc<Mutex<Option<Choice>>>,
     /// Where the filter the user chose is kept.
     file: PathBuf,
-    /// The targets of the driver's own code, see [`with_driver_targets`](Self::with_driver_targets).
-    driver_targets: Vec<String>,
+    /// The targets of the driver's own code, see [`with_driver_targets`](Self::with_driver_targets),
+    /// shared by the clones.
+    driver_targets: Arc<Mutex<Vec<String>>>,
 }
 
 /// The value of [`LogHandle::override_field`] that sets the level back to the default.
@@ -310,8 +316,10 @@ impl FromStr for Choice {
     type Err = UnknownFilter;
 
     fn from_str(text: &str) -> Result<Self, UnknownFilter> {
-        match text.trim().strip_prefix(DRIVER_CHOICE) {
-            Some(level) => level.parse().map(Self::Driver).map_err(|_| UnknownFilter),
+        // Only `driver:` and a level: `driver::net=debug` is a filter of the crate `driver`.
+        let driver = text.trim().strip_prefix(DRIVER_CHOICE);
+        match driver.and_then(|level| level.parse().ok()) {
+            Some(level) => Ok(Self::Driver(level)),
             None => text.parse().map(Self::Filter),
         }
     }
@@ -345,7 +353,7 @@ impl LogHandle {
             default,
             overridden: Arc::default(),
             file: config_dir().join(LEVEL_FILE),
-            driver_targets: Vec::new(),
+            driver_targets: Arc::default(),
         }
     }
 
@@ -367,13 +375,14 @@ impl LogHandle {
     /// The choice of the user is kept as "the driver's targets", not as their names: a later
     /// version of the driver with other targets applies it to its own. Call this before the
     /// driver logs what the user wants to see: a kept choice for the driver applies from here.
+    /// The targets are shared with the clones of the handle, also those made before.
     #[must_use]
-    pub fn with_driver_targets<I, S>(mut self, targets: I) -> Self
+    pub fn with_driver_targets<I, S>(self, targets: I) -> Self
     where
         I: IntoIterator<Item = S>,
         S: Into<String>,
     {
-        self.driver_targets = targets.into_iter().map(Into::into).collect();
+        *self.targets() = targets.into_iter().map(Into::into).collect();
         if let Some(choice @ Choice::Driver(_)) = self.choice() {
             self.set_filter(&self.filter_of(&choice));
         }
@@ -384,7 +393,7 @@ impl LogHandle {
     /// [`override_field`](Self::override_field) set it. Without driver targets it sets
     /// nothing.
     pub fn driver_filter(&self, level: Level) -> Filter {
-        Filter::for_targets(&self.driver_targets, level)
+        Filter::for_targets(&self.targets(), level)
     }
 
     /// Sets the log level from now on, until the driver ends, as a filter of this level: the
@@ -448,6 +457,13 @@ impl LogHandle {
         self.choice().map(|choice| self.filter_of(&choice))
     }
 
+    /// The driver's targets.
+    fn targets(&self) -> std::sync::MutexGuard<'_, Vec<String>> {
+        self.driver_targets
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn choice(&self) -> Option<Choice> {
         self.overridden
             .lock()
@@ -479,12 +495,16 @@ impl LogHandle {
     /// `None` sets the default again. The filter applies as with
     /// [`set_filter`](Self::set_filter). The override is kept in the file `log_level.json` of
     /// the [configuration directory](crate::config::config_dir), and [`init`] starts with it.
+    /// A filter without levels, such as [`driver_filter`](Self::driver_filter) without driver
+    /// targets, sets the default again, as `None` does.
     ///
     /// # Errors
     ///
     /// [`ConfigError`] if the file cannot be written or removed. The filter is set all the
     /// same, until the driver ends.
     pub async fn override_filter(&self, filter: Option<Filter>) -> Result<(), ConfigError> {
+        // A filter without levels, such as `driver_filter` without targets, is no override.
+        let filter = filter.filter(|filter| !filter.is_empty());
         self.keep(filter.map(Choice::Filter)).await
     }
 
@@ -604,7 +624,7 @@ impl LogHandle {
     fn override_items(&self) -> Vec<(String, Text)> {
         let levels = LEVELS.map(|level| (level.name().to_owned(), Text::from(level.name())));
         let mut items: Vec<(String, Text)> = levels.into();
-        if !self.driver_targets.is_empty() {
+        if !self.targets().is_empty() {
             let texts = crate::i18n::Catalog::library();
             for (level, key) in [
                 (Level::Debug, "setup.log_level.driver_debug"),
@@ -967,7 +987,9 @@ mod tests {
             ("\"info,noisy=off\"", Some("info,noisy=off")),
             ("\"info,noisy=loud\"", None),
             ("\"driver:debug\"", Some("driver:debug")),
-            ("\"driver:loud\"", None),
+            ("\"driver:loud\"", Some("driver:loud=trace")),
+            // A filter of the crate `driver`, not a driver item.
+            ("\"driver::net=debug\"", Some("driver::net=debug")),
             ("\"\"", None),
             ("debug", None),
         ] {
@@ -977,6 +999,69 @@ mod tests {
             assert_eq!(stored.as_deref(), expected, "{content}");
         }
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_empty_filter_is_no_override_and_clones_share_the_targets() {
+        let dir = std::env::temp_dir().join(format!("ucr-log-empty-{}", std::process::id()));
+        let output = Output::default();
+        let (_, mut log) = subscriber(Level::Info, Targets::new(), true, false, output);
+        log.file = dir.join(LEVEL_FILE);
+
+        // Without driver targets the driver filter has no levels: nothing is kept.
+        let empty = log.driver_filter(Level::Debug);
+        log.override_filter(Some(empty)).await.unwrap();
+        assert_eq!(log.overridden_filter(), None);
+        assert!(!log.file.exists());
+
+        // A clone made before the targets are named knows them.
+        let clone = log.clone();
+        assert!(!clone.offers("driver:debug"));
+        let _log = log.with_driver_targets(["my_driver"]);
+        assert!(clone.offers("driver:debug"));
+        assert_eq!(
+            clone.driver_filter(Level::Debug).to_string(),
+            "my_driver=debug"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn choices() -> impl proptest::strategy::Strategy<Value = Choice> {
+        use proptest::prelude::*;
+        let level = proptest::sample::select(LEVELS.to_vec());
+        let filter_level =
+            proptest::sample::select(vec!["off", "error", "warn", "info", "debug", "trace"]);
+        let target = prop_oneof![
+            Just("driver".to_owned()),
+            Just("driver::net".to_owned()),
+            "[a-z][a-z_]{0,7}(::[a-z][a-z_]{0,7})?",
+        ];
+        let entries = proptest::collection::vec((target, filter_level.clone()), 0..4);
+        let filter = (proptest::option::of(filter_level), entries).prop_filter_map(
+            "a filter with levels",
+            |(default, targets)| {
+                let targets = targets
+                    .iter()
+                    .map(|(target, level)| format!("{target}={level}"));
+                let text: Vec<String> = default
+                    .map(str::to_owned)
+                    .into_iter()
+                    .chain(targets)
+                    .collect();
+                let filter: Filter = text.join(",").parse().ok()?;
+                (!filter.is_empty()).then_some(Choice::Filter(filter))
+            },
+        );
+        prop_oneof![level.prop_map(Choice::Driver), filter]
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn the_kept_text_of_a_choice_is_read_as_the_same_choice(choice in choices()) {
+            let kept = serde_json::to_string(&choice.text()).unwrap();
+            let text: String = serde_json::from_str(&kept).unwrap();
+            proptest::prop_assert_eq!(text.parse::<Choice>(), Ok(choice));
+        }
     }
 
     #[tokio::test]

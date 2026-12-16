@@ -167,7 +167,7 @@ let log = ucr_integration::logging::init()
 at debug or trace, everything else at the default level. Name `ucr_integration` as above: the library's lines, such as
 the messages with the Remote and the setup, are often the ones a bug report needs. The choice is kept as "the driver's
 targets" (`driver:debug`), not as their names, so a later version of the driver with other targets applies it to its
-own.
+own. The targets are shared by all clones of the handle, also those made before.
 
 `override_level`, `override_filter` and `override_from_field` are async. They keep the override in the file
 `log_level.json` in the configuration directory (`UC_CONFIG_HOME`, or else the current directory), as the text of the
@@ -177,7 +177,8 @@ written, they return an error, and the override applies all the same until the d
 
 `offers` checks a value of `override_field` and `override_from_field` applies it; a value the field doesn't offer is
 refused with `OverrideError::NotOffered`. `driver_filter(level)` returns the filter of the driver items, for a driver
-that moves a setting of its own to it.
+that moves a setting of its own to it. A filter without levels, such as `driver_filter` without driver targets, is no
+override: `override_filter` sets the default again.
 
 **In the standard setup.** Hand the `LogHandle` to the [standard flow](setup/standard-flow.md):
 
@@ -256,6 +257,6 @@ The rustdoc documents only a few records by level:
 
 | Level | What |
 |---|---|
-| `warn` | a `RUST_LOG` that can't be read; a kept override that isn't a level |
+| `warn` | a `RUST_LOG` that can't be read; a kept override that can't be read |
 | `debug` | traced messages; each step of the [standard flow](setup/standard-flow.md) it enters or shows again, with its name and page id |
 | `trace` | the `voice_data` frames of a voice session, with incoming tracing |

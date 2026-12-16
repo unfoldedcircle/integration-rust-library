@@ -20,8 +20,8 @@ driver that runs on the Remote. Requested in #152, raised in #34.
   this driver only", which set debug or trace for those targets and keep the default for the rest.
 - **The kept override stays in `log_level.json`,** as the text of the filter. A file of today
   holds a level name, which is a filter, so it is read unchanged.
-- **BREAKING (no release yet):** `logging::parse_override` returns `Option<Filter>` instead of
-  `Option<Level>`.
+- **BREAKING (no release yet):** `logging::parse_override` is removed; `LogHandle::offers` and
+  `override_from_field` check and apply a value of the override field.
 
 ## Capabilities
 

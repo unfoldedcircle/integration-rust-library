@@ -18,7 +18,7 @@ Builds on #153 (empty entries of `RUST_LOG`), merged.
 
 ## 3. Standard flow (`src/setup/devices/runner.rs`, after 1)
 
-- [x] 3.1 The log level page applies `override_filter` and accepts only the values it offered
+- [x] 3.1 The log level page applies `override_from_field` and accepts only the values it offered
 - [x] 3.2 `tests/device_setup.rs`: debug for the driver only from the page; a value that was not offered is refused
 
 ## 4. Guide and changelog
