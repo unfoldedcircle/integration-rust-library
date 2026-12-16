@@ -35,7 +35,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-81f531ae.js";
+            window.path_to_searchindex_js = "searchindex-24f491c2.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-2042b890.js"></script>
@@ -335,6 +335,9 @@ the driver keeps no list of its own:</p>
     Ok(MediaPlayerCommand::PlayPause)
 );
 <span class="boring">}</span></code></pre>
+<p>The way back is <code>name()</code>: the command id of the API, such as <code>play_pause</code>, for log lines and error texts, also of a
+command the driver doesn’t support. Every typed command has it, <code>SwitchCommand</code> and <code>RemoteCommand</code> as well; a simple
+command is its name.</p>
 <h2 id="the-play-position"><a class="header" href="#the-play-position">The play position</a></h2>
 <p>The position is a snapshot, valid at the time it was read. While the state is playing, the Remote counts on from it by
 itself, so don’t send it every second.</p>

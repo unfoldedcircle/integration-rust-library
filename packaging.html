@@ -35,7 +35,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-81f531ae.js";
+            window.path_to_searchindex_js = "searchindex-24f491c2.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-2042b890.js"></script>
@@ -449,19 +449,30 @@ a <code>rustls::ServerConfig</code> with <code>into()</code>, for example to rep
 </thead>
 <tbody>
 <tr><td><code>run_until_shutdown</code></td><td>Ctrl-C, or on Unix the signal SIGTERM, which is how the Remote stops a driver</td></tr>
-<tr><td><code>run_until(future)</code></td><td>the future completes</td></tr>
+<tr><td><code>run_until(future)</code></td><td>the future completes, such as a <code>ShutdownSignal</code></td></tr>
 <tr><td><code>run</code></td><td>the task is cancelled</td></tr>
 </tbody>
 </table>
 </div>
-<p>The template uses <code>run_until_shutdown</code>. When it ends, the driver:</p>
+<p><code>run_until_shutdown</code> catches the signals from its call on. A signal that comes before, while the driver loads its
+configuration or connects its devices, ends the process without a clean stop. The Remote can send SIGTERM then too.
+A <code>ShutdownSignal</code> catches them from its creation on: create it first in <code>main</code>, and run with <code>run_until(signal)</code>. A
+signal during the start then ends the driver as one after it does:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let signal = ShutdownSignal::new();
+let integration = Integration::builder(metadata).bind().await?;
+// Load the configuration, start the devices.
+integration.run_until(signal).await
+<span class="boring">}</span></code></pre>
+<p>The template does so. When the driver stops, it:</p>
 <ul>
 <li>accepts no new connection;</li>
 <li>closes the open connections with WebSocket close code 1001, and drops those not closed after 5 seconds;</li>
 <li>withdraws the mDNS advertisement.</li>
 </ul>
-<p>With <code>run_until_shutdown</code>, a second Ctrl-C or SIGTERM while the driver shuts down ends the process at once, also in the
-driver’s own code after the call: for a shutdown that hangs, such as one that waits for a device that doesn’t answer.</p>
+<p>With <code>run_until_shutdown</code> or a <code>ShutdownSignal</code>, a second Ctrl-C or SIGTERM while the driver shuts down ends the
+process at once, also in the driver’s own code after the call: for a shutdown that hangs, such as one that waits for a device that doesn’t answer.</p>
 <p>Each method returns <code>Error::Stopped</code> if the driver stopped by itself because of an internal failure. Return the result
 from <code>main</code>, so that the process ends with an error then.</p>
 <p>An <code>Integration</code> that is dropped without having run stops its engine as well.</p>
