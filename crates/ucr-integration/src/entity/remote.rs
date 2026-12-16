@@ -177,7 +177,8 @@ pub enum RemoteCommand {
         /// The names of the commands, in order.
         sequence: Vec<String>,
         /// How many times to send each command; 1 for once. A Remote that sends 0 means once,
-        /// too.
+        /// too. Each command is repeated before the next one: `[A, B]` with `repeat: 2` is
+        /// `A A B B`, not `A B A B`.
         repeat: u32,
         /// The pause between the commands. `None` if the Remote did not say: the driver picks a
         /// delay that suits the commands and the device.
@@ -185,6 +186,20 @@ pub enum RemoteCommand {
         /// How long to hold each command before it is released.
         hold: Duration,
     },
+}
+
+impl RemoteCommand {
+    /// The command id of the Integration API, as a Remote sends it, such as `send_cmd`: for log
+    /// lines and error texts, also of a command the driver does not support.
+    pub fn name(&self) -> &str {
+        match self {
+            Self::On => IntgRemoteCommand::On.as_ref(),
+            Self::Off => IntgRemoteCommand::Off.as_ref(),
+            Self::Toggle => IntgRemoteCommand::Toggle.as_ref(),
+            Self::Send { .. } => IntgRemoteCommand::SendCmd.as_ref(),
+            Self::SendSequence { .. } => IntgRemoteCommand::SendCmdSequence.as_ref(),
+        }
+    }
 }
 
 /// The largest repeat count, delay and hold time in milliseconds of the remote entity

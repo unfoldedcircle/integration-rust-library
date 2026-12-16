@@ -81,6 +81,16 @@ pub enum ButtonCommand {
     Push,
 }
 
+impl ButtonCommand {
+    /// The command id of the Integration API, as a Remote sends it, such as `push`: for log
+    /// lines and error texts, also of a command the driver does not support.
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Push => uc_api::ButtonCommand::Push.as_ref(),
+        }
+    }
+}
+
 impl sealed::Sealed for Button {}
 
 impl EntityKind for Button {

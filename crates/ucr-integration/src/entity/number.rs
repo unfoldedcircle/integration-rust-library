@@ -253,6 +253,19 @@ pub enum NumberCommand {
     },
 }
 
+impl NumberCommand {
+    /// The command id of the Integration API, as a Remote sends it, such as `set_value`: for log
+    /// lines and error texts, also of a command the driver does not support.
+    pub fn name(&self) -> &str {
+        use uc_api::NumberCommand as Wire;
+        match self {
+            Self::SetValue { .. } => Wire::SetValue.as_ref(),
+            Self::Increment { .. } => Wire::Increment.as_ref(),
+            Self::Decrement { .. } => Wire::Decrement.as_ref(),
+        }
+    }
+}
+
 impl sealed::Sealed for Number {}
 
 impl EntityKind for Number {

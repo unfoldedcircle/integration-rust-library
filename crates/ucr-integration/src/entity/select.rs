@@ -113,6 +113,21 @@ pub enum SelectCommand {
     },
 }
 
+impl SelectCommand {
+    /// The command id of the Integration API, as a Remote sends it, such as `select_next`: for log
+    /// lines and error texts, also of a command the driver does not support.
+    pub fn name(&self) -> &str {
+        use uc_api::SelectCommand as Wire;
+        match self {
+            Self::Option(_) => Wire::SelectOption.as_ref(),
+            Self::First => Wire::SelectFirst.as_ref(),
+            Self::Last => Wire::SelectLast.as_ref(),
+            Self::Next { .. } => Wire::SelectNext.as_ref(),
+            Self::Previous { .. } => Wire::SelectPrevious.as_ref(),
+        }
+    }
+}
+
 impl sealed::Sealed for Select {}
 
 impl EntityKind for Select {
