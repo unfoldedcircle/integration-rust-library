@@ -285,7 +285,9 @@ pub fn parse_override(value: &str) -> Result<Option<Level>, UnknownLevel> {
 ///
 /// The output goes to standard output. If systemd sends it to the journal, as on the Remote,
 /// every line starts with the priority of its level (`<3>` for an error, for example) and has
-/// no timestamp, since the journal records both. Otherwise a line has the time and the level,
+/// no timestamp, since the journal records both. Info lines have the priority 5 (notice), and
+/// debug and trace lines 6 (informational), since the journal of the Remote does not store
+/// priority 7 (debug). Otherwise a line has the time and the level,
 /// in colour if the output is a terminal.
 ///
 /// With the feature `journald`, records are sent to the journal over its socket instead of
@@ -439,13 +441,13 @@ mod journald {
         }
         // An error means that the socket of the journal cannot be reached.
         let layer = tracing_journald::layer().ok()?;
-        // The priorities of the lines with a prefix: info is not a notice.
+        // The priorities of the lines with a prefix, one level up from info on (#160).
         Some(layer.with_priority_mappings(PriorityMappings {
             error: Priority::Error,
             warn: Priority::Warning,
-            info: Priority::Informational,
-            debug: Priority::Debug,
-            trace: Priority::Debug,
+            info: Priority::Notice,
+            debug: Priority::Informational,
+            trace: Priority::Informational,
         }))
     }
 
@@ -499,12 +501,15 @@ where
         mut writer: Writer<'_>,
         event: &Event<'_>,
     ) -> fmt::Result {
-        // The priorities of syslog: 3 error, 4 warning, 6 informational, 7 debug.
+        // The priorities of syslog: 3 error, 4 warning, 5 notice, 6 informational.
+        // Workaround for #160: the journal of the Remote does not store priority 7, so info is
+        // a notice and debug and trace are informational. Revert to 6 and 7 once the runtime
+        // stores the debug level of drivers.
         let priority = match *event.metadata().level() {
             tracing::Level::ERROR => "<3>",
             tracing::Level::WARN => "<4>",
-            tracing::Level::INFO => "<6>",
-            tracing::Level::DEBUG | tracing::Level::TRACE => "<7>",
+            tracing::Level::INFO => "<5>",
+            tracing::Level::DEBUG | tracing::Level::TRACE => "<6>",
         };
         writer.write_str(priority)?;
         let mut record = String::new();
@@ -618,7 +623,7 @@ mod tests {
             trace!("a trace line");
         });
         let prefixes: Vec<_> = lines.iter().map(|line| &line[..3]).collect();
-        assert_eq!(prefixes, ["<3>", "<4>", "<6>", "<7>", "<7>"]);
+        assert_eq!(prefixes, ["<3>", "<4>", "<5>", "<6>", "<6>"]);
         assert!(lines[0].ends_with("an error"), "{}", lines[0]);
     }
 
@@ -631,7 +636,7 @@ mod tests {
         assert_eq!(lines.len(), 2, "{lines:?}");
         assert!(lines[0].starts_with("<3>"), "{}", lines[0]);
         assert!(lines[0].contains("first  second third"), "{}", lines[0]);
-        assert!(lines[1].starts_with("<6>"), "{}", lines[1]);
+        assert!(lines[1].starts_with("<5>"), "{}", lines[1]);
     }
 
     #[test]
@@ -644,7 +649,7 @@ mod tests {
         assert_eq!(lines.len(), 1);
         let line = &lines[0];
         // The priority, the span with its fields, the target, the message with its fields.
-        assert!(line.starts_with("<6>conn{id=7}: "), "{line}");
+        assert!(line.starts_with("<5>conn{id=7}: "), "{line}");
         assert!(line.ends_with("an info answer=42"), "{line}");
         assert!(!line.contains("INFO") && !line.contains('\u{1b}'), "{line}");
         assert!(!line.contains("20"), "a timestamp? {line}");

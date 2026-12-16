@@ -100,8 +100,13 @@ line, so a message with line breaks is written on one line, with spaces in place
 |---|---|---|
 | `error` | `<3>` | 3, error |
 | `warn` | `<4>` | 4, warning |
-| `info` | `<6>` | 6, informational |
-| `debug`, `trace` | `<7>` | 7, debug |
+| `info` | `<5>` | 5, notice |
+| `debug`, `trace` | `<6>` | 6, informational |
+
+Info and debug are one priority higher than syslog defines them: the journal of the Remote does not store priority 7,
+so debug lines would be missing from the log export. A reader still tells info from debug by the priority. This is a
+workaround until the Remote stores the debug level of drivers
+([#160](https://github.com/unfoldedcircle/integration-rust-sdk/issues/160)).
 
 **The feature `journald`.** With it, `logging::init` sends each record to the journal over its socket instead of
 writing a line. It does so only when the standard output or the standard error of the process is the stream that
