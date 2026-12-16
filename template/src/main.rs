@@ -4,11 +4,13 @@ use tracing::info;
 use ucr_integration::entity::{
     CommandError, EntityHandle, Switch, SwitchCommand, SwitchFeature, SwitchState,
 };
-use ucr_integration::{DriverMetadata, Error, Integration};
+use ucr_integration::{DriverMetadata, Error, Integration, ShutdownSignal};
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {
     let _log = ucr_integration::logging::init();
+    // Catches the stop signal of the Remote from here on, also while the driver starts.
+    let signal = ShutdownSignal::new();
 
     // The metadata the Remote shows, from the same `driver.json` that goes into the archive.
     let metadata = DriverMetadata::from_json(include_str!("../driver.json"))?
@@ -36,5 +38,5 @@ async fn main() -> Result<(), Error> {
         .await?;
 
     // Until the Remote stops the driver.
-    integration.run_until_shutdown().await
+    integration.run_until(signal).await
 }

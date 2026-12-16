@@ -80,9 +80,10 @@ async fn main() -> Result<(), Error> {
                     let delay = delay.unwrap_or(DEFAULT_DELAY);
                     let stop = CancellationToken::new();
                     *sending.lock().unwrap() = Some(stop.clone());
+                    // A sequence is repeated as a whole: `[A, B]` twice is `A B A B`.
                     tokio::spawn(async move {
-                        for command in &commands {
-                            for _ in 0..repeat.max(1) {
+                        for _ in 0..repeat.max(1) {
+                            for command in &commands {
                                 // A send runs to its end; the stop is taken before the next.
                                 if stop.is_cancelled() {
                                     return;

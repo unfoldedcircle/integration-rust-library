@@ -150,6 +150,10 @@ assert_eq!(
 );
 ```
 
+The way back is `name()`: the command id of the API, such as `play_pause`, for log lines and error texts, also of a
+command the driver doesn't support. Every typed command has it, `SwitchCommand` and `RemoteCommand` as well; a simple
+command is its name.
+
 ## Speaker groups
 
 A player with the feature `Grouping` can play in sync with other players, as multi-room audio systems offer. The
