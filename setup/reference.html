@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-bf465671.js";
+            window.path_to_searchindex_js = "../searchindex-cb312fcc.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-897801d8.js"></script>
@@ -225,6 +225,7 @@ the devices.</p>
 <tr><td><code>apply_settings(&amp;self, page, Device, &amp;InputValues)</code></td><td>optional, declared page</td><td>Returns the device with the values of the page. An error of the kind <code>InvalidInput</code>, also from <code>InputValues::parse</code>, shows the same page again with the message. Other errors end the setup. Default: the device unchanged.</td></tr>
 <tr><td><code>menu_actions(&amp;self)</code></td><td>optional</td><td>The driver’s own entries in the menu, after those of the library. An id of the library (<code>add</code>, <code>configure</code>, <code>remove</code>, <code>reset</code>, <code>backup_restore</code>) is left out, with an error in the log. Default: none.</td></tr>
 <tr><td><code>action(&amp;self, &amp;mut SetupUi, action, Option&lt;Device&gt;)</code></td><td>optional, conversation</td><td>Runs the own action with the id <code>action</code>. <code>device</code> is the device the user chose for an action made with <code>MenuAction::for_device</code>. Returns the device to store, or <code>None</code> to change nothing. Default: not supported.</td></tr>
+<tr><td><code>merge(&amp;self, &amp;Device, Device)</code></td><td>optional</td><td>The device to store in place of a stored one after the settings pages of a configured device or an own action, from the device as it is stored at that moment and the device of the setup. Keeps what the running driver stored meanwhile. Without I/O. Default: the device of the setup.</td></tr>
 </tbody>
 </table>
 </div>
@@ -238,8 +239,18 @@ refused. <strong>Without a device:</strong> it is added, or replaces the device 
 one device.</li>
 </ul>
 <p>A device returned with the id of a configured one reaches the running driver as <code>DeviceChange::Updated</code>, with the
-device as it was and as it is now. The device is stored as it is: what the running driver stored for it while the user
-answered is overwritten.</p>
+device as it was and as it is now.</p>
+<p>The setup works on a copy of a configured device. What the running driver stores for it meanwhile, such as an address
+it learned with <code>DeviceStore::update</code>, is lost unless <code>merge</code> keeps it. The flow calls <code>merge</code> when it stores a device
+in place of a stored one with the same id after the settings pages or an own action, in the same change of the store:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>fn merge(&amp;self, stored: &amp;Tv, edited: Tv) -&gt; Tv {
+    // The settings pages don't change the address; the driver may have learned a new one.
+    Tv { address: stored.address.clone(), ..edited }
+}
+<span class="boring">}</span></code></pre>
+<p>A paired, restored or new device is stored as the setup made it.</p>
 <p>A panic in a method is caught as one in a <code>SetupFlow</code>: the setup ends with an error the user sees. This needs
 unwinding; built with <code>panic = "abort"</code>, the driver ends instead.</p>
 <h2 id="settingscontext"><a class="header" href="#settingscontext"><code>SettingsContext</code></a></h2>
