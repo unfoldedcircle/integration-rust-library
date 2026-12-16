@@ -16,7 +16,7 @@ set, whether or not the artwork functions are used.
 - **THEN** the Remote receives `http://192.0.2.5/cover.jpg?t=1` and the library does not download it
 
 ### Requirement: Artwork is sent as a URL the Remote can reach
-Artwork SHALL be sent to a Remote as a URL on the listener the Remote is connected to: `http`, or
+Artwork in the cache SHALL be sent to a Remote as a URL on the listener the Remote is connected to: `http`, or
 `https` for a secure listener, with the host and port from the `Host` header of its connection request.
 Without a usable header it SHALL be the local address of the connection. Each Remote SHALL get its own
 URL.
@@ -87,7 +87,8 @@ attribute SHALL be sent as `null` and a warning logged.
 ### Requirement: All sizes are sent only as URLs
 When the driver turns on all sizes, reporting artwork SHALL also set the small, medium and large image,
 each the URL of an image scaled to its preferred size. By default only `media_image_url` SHALL be set.
-When the driver chose base64, only `media_image_url` SHALL be set.
+With base64, only `media_image_url` SHALL be set and the other sizes SHALL be
+`null`.
 
 #### Scenario: All sizes
 - **WHEN** a driver with all sizes turned on reports artwork

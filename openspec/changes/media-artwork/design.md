@@ -278,7 +278,7 @@ Alternatives:
 ### 4. A URL is the default, base64 a choice
 
 A Remote that has a WebSocket connection can reach the port, so the library has no case today in which it
-must choose base64 by itself. `Embedded` is for a proxy that passes only WebSocket. It is decided once at
+must choose base64 by itself, except for an image that does not fit in the cache (decision 6). `Embedded` is for a proxy that passes only WebSocket. It is decided once at
 start. The data URI is made while loading, so reporting stays synchronous: at 80 % JPEG quality, at most
 128 KiB. It is never repeated for the other sizes, and not used for thumbnails over 32768 characters
 (existing rule).
@@ -320,8 +320,14 @@ made first:
    and go on until the new image fits.
 2. It fits: write it. If the file system has no space or a quota is reached, make room for the image once
    more by removing others of at least its size, and try once again.
-3. It does not fit, or the second try failed: it goes to the memory cache, with a warning. That has the
-   same rules and its 8 MiB. If it does not fit there either, `load` returns `ArtworkError::Storage`.
+3. It does not fit, or the second try failed: log a warning and keep it nowhere. `load` returns artwork
+   with the data URI of `Embedded`, so the entity update carries the image itself, with the rules of
+   decision 4: at most 128 KiB, and only in `media_image_url`. The other sizes are sent as `null`, so that
+   none of the previous artwork stays. Deferred artwork is answered from the loaded bytes.
+
+The memory cache, used without a directory or with size 0, has the same rules for its 8 MiB.
+An image in a message costs more than a URL, but only in this rare case, and it takes no storage: the
+engine keeps it as the attribute of the entity until the next artwork.
 
 This is best effort: one pass and one retry, no reservations, and the length of the files counts, not
 their blocks. The same path is used for the other sizes of an image. At the first use the pass also
@@ -379,8 +385,8 @@ A driver that sets `image_url` itself calls `clear` first, so that a late result
 | Downloads at a time | 4 | wait |
 | Source image | 4096 px per side, 64 MiB decoded | error |
 | Decoding at a time | 1 | wait |
-| Cache on disk | 100 MB, `UC_ARTWORK_CACHE_SIZE_MB` | least recently used removed, except artwork in use; if that is not enough, not written |
-| Cache in memory, for what is not on disk | 8 MiB | least recently used removed, except artwork in use; if that is not enough, `load` fails |
+| Cache on disk | 100 MB, `UC_ARTWORK_CACHE_SIZE_MB` | least recently used removed, except artwork in use; if that is not enough, not written and sent as base64 |
+| Cache in memory, if there is none on disk | 8 MiB | least recently used removed, except artwork in use; if that is not enough, sent as base64 |
 | Remembered sources | 1000 | least recently used forgotten, except artwork in use (at most one per media player); its URL gives 404 if it is not cached |
 | Remembered failures | 256, 60 s each | oldest forgotten |
 | Request head | 8 KiB, 10 s | connection dropped |
@@ -405,8 +411,8 @@ Worst case in memory: about 32 MiB of downloads and 64 MiB for decoding. Usual c
 - [The Remote is in standby] → Nothing special: it gets the URL when it wakes up, and the source can be
   loaded again if the image was removed.
 - [The disk is full, a quota is reached, or it is read-only] → Room is made and writing tried once more;
-  then the image is kept in memory, with a warning.
-- [The images in use fill the cache] → New images are kept in memory, then loading fails. Artwork in use
+  then the image is sent as base64, with a warning.
+- [The images in use fill the cache] → New images are sent as base64, with a warning. Artwork in use
   stays. It takes hundreds of players, or a limit of a few MB.
 - [A damaged cache file] → The length is checked against the index and the first bytes against the
   format; a wrong file is removed and loaded again.

@@ -24,7 +24,7 @@ understands when it sends a message, separately for each Remote.
 
 **The default is a URL on the WebSocket port**, with the host from the connection request of that
 Remote, unless the driver or its environment sets another base. The port serves nothing over HTTP but images the driver loaded. Base64 is used only when the
-driver chooses it, and never for several sizes of an image.
+driver chooses it or an image does not fit in the cache, and never for several sizes of an image.
 
 **It is opt-in.** The library does not download, change or replace a URL or an image that a driver sets
 itself.

@@ -114,17 +114,21 @@ latter SHALL be logged once as a warning.
 - **THEN** loading still returns artwork that a Remote can show
 
 ### Requirement: An image that does not fit is not written
-When not enough room can be made, or the disk or a quota is full, the driver SHALL NOT write the image
-to disk. It SHALL keep it in memory instead, within the 8 MiB for images in memory, and log a warning.
-When it does not fit there either, loading SHALL end with an error.
+When not enough room can be made, or the disk or a quota is full, the driver SHALL NOT keep the image in
+the cache, and SHALL log a warning. Loading SHALL still return artwork, which is sent as a base64 data
+URI. Deferred artwork SHALL be answered with the loaded image without keeping it.
 
 #### Scenario: Only images in use are left
 - **WHEN** the limit is reached and every cached image is in use
-- **THEN** a new image is not written to disk, and a Remote can still get it
+- **THEN** a new image is not written, a warning is logged, and the player's `media_image_url` is a base64 data URI
 
 #### Scenario: A quota of the file system
 - **WHEN** the file system refuses to write an image because a quota is reached
-- **THEN** other images are removed and writing is tried once more, and after that the image is kept in memory
+- **THEN** other images are removed and writing is tried once more, and after that the image is sent as a base64 data URI
+
+#### Scenario: A thumbnail that does not fit
+- **WHEN** a Remote requests deferred artwork and there is no room for the image
+- **THEN** it receives the image, and the next request loads it again
 
 ### Requirement: Artwork in use stays available
 While an entity reports artwork, the driver SHALL NOT remove its image to make room, on disk or in

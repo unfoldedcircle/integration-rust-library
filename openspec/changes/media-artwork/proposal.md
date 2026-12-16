@@ -29,7 +29,7 @@ changes or replaces a URL or a data URI that a driver sets with them.
 - **Cache** in the data directory, 100 MB by default, limited by the new environment variable
   `UC_ARTWORK_CACHE_SIZE_MB`.
   The limit is kept: an image that an entity reports is never removed to make room, and a new image that
-  does not fit is not written.
+  does not fit is not written but sent as base64, with a warning.
 - **One store per device**: `artwork.scoped(device_id)` keeps the images and keys of devices apart, and its
   `clear` removes the images of a removed device.
 - **Building blocks** for drivers that process images themselves: `fetch` (download only, optionally
