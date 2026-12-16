@@ -339,14 +339,40 @@ impl<D: DeviceConfig> DeviceStore<D> {
         .await
     }
 
-    /// Adds the devices, or replaces the devices with their ids, in one write.
-    pub(crate) async fn add_all(&self, devices: Vec<D>) -> Result<(), ConfigError> {
+    /// Adds the devices, or replaces the devices with their ids, in one write. A device in
+    /// place of a stored one is merged with it first, as it is stored at that moment.
+    pub(crate) async fn add_all(
+        &self,
+        devices: Vec<D>,
+        mut merge: impl FnMut(&D, D) -> D + Send,
+    ) -> Result<(), ConfigError> {
         self.change(|list| {
             for device in devices {
                 match list.iter_mut().find(|known| known.id() == device.id()) {
-                    Some(known) => *known = device,
+                    Some(known) => *known = merge(known, device),
                     None => list.push(device),
                 }
+            }
+        })
+        .await
+    }
+
+    /// Replaces all devices with `devices`, as [`replace`](Self::replace) does, in one write.
+    /// A device with the id of a stored one is merged with it first, as it is stored at that
+    /// moment.
+    pub(crate) async fn replace_merged(
+        &self,
+        devices: Vec<D>,
+        mut merge: impl FnMut(&D, D) -> D + Send,
+    ) -> Result<(), ConfigError> {
+        self.change(|list| {
+            let stored = std::mem::take(list);
+            for device in devices {
+                let device = match stored.iter().find(|known| known.id() == device.id()) {
+                    Some(known) => merge(known, device),
+                    None => device,
+                };
+                push_unique(list, device);
             }
         })
         .await
@@ -793,11 +819,37 @@ mod tests {
         devices.add_or_update(tv("a", "10.0.0.1")).await.unwrap();
         let writes = devices.writes();
 
-        // A new device is added at the end, one with a known id takes its place.
+        // A new device is added at the end, one with a known id takes its place, merged.
         let added = vec![tv("b", "10.0.0.2"), tv("a", "10.0.0.9")];
-        devices.add_all(added).await.unwrap();
+        let merge = |stored: &Tv, edited: Tv| {
+            assert_eq!(stored, &tv("a", "10.0.0.1"));
+            edited
+        };
+        devices.add_all(added, merge).await.unwrap();
         assert_eq!(devices.writes(), writes + 1);
         let expected = [tv("a", "10.0.0.9"), tv("b", "10.0.0.2")];
+        assert_eq!(devices.all(), expected);
+        assert_eq!(open(&dir).await.all(), expected);
+    }
+
+    #[tokio::test]
+    async fn a_device_in_place_of_a_stored_one_is_merged_in_a_replace() {
+        let dir = TestDir::new();
+        let devices = open(&dir).await;
+        devices.add_or_update(tv("a", "10.0.0.1")).await.unwrap();
+        devices.add_or_update(tv("b", "10.0.0.2")).await.unwrap();
+
+        // `a` is merged with the stored one, `c` is new, `b` goes.
+        let merge = |stored: &Tv, edited: Tv| {
+            assert_eq!(stored, &tv("a", "10.0.0.1"));
+            Tv {
+                address: stored.address.clone(),
+                ..edited
+            }
+        };
+        let paired = vec![tv("c", "10.0.0.3"), tv("a", "10.0.0.9")];
+        devices.replace_merged(paired, merge).await.unwrap();
+        let expected = [tv("c", "10.0.0.3"), tv("a", "10.0.0.1")];
         assert_eq!(devices.all(), expected);
         assert_eq!(open(&dir).await.all(), expected);
     }
