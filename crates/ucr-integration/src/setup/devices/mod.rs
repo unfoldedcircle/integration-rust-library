@@ -214,8 +214,9 @@ pub trait DeviceSetup: Send + Sync + 'static {
     ///
     /// The device returned takes the place of the configured one, also with another id. An id
     /// of another configured device, or when the user adds a device of any configured device
-    /// or of another device of the same setup, is refused as already configured. The device is stored as
-    /// it is: what the running driver stored for it while the user answered is overwritten.
+    /// or of another device of the same setup, is refused as already configured. What the
+    /// running driver stored for it while the user answered is kept only as far as
+    /// [`merge`](Self::merge) keeps it.
     ///
     /// The call is dropped when the setup is aborted.
     fn apply_settings(
@@ -242,7 +243,9 @@ pub trait DeviceSetup: Send + Sync + 'static {
     /// A device returned is stored. For an action with a device, in its place; an id of
     /// another configured device is refused as already configured. For an action without a
     /// device, it is added or replaces the device with its id; with
-    /// [`DeviceSetupFlow::single_device`] it replaces the one device. `None` changes nothing. The call is dropped when the setup is aborted.
+    /// [`DeviceSetupFlow::single_device`] it replaces the one device. A device in the place of a
+    /// stored one is stored through [`merge`](Self::merge). `None` changes nothing. The call is
+    /// dropped when the setup is aborted.
     fn action(
         &self,
         ui: &mut SetupUi,
@@ -251,6 +254,20 @@ pub trait DeviceSetup: Send + Sync + 'static {
     ) -> impl Future<Output = Result<Option<Self::Device>, SetupError>> + Send {
         let _ = (ui, action, device);
         async { Err(SetupError::not_supported()) }
+    }
+
+    /// The device to store in place of a stored one, after the settings pages of a configured
+    /// device or an own [`action`](Self::action): from `stored`, the device as it is stored at
+    /// that moment, and `edited`, the device the setup changed. The setup works on a copy, so
+    /// what the running driver stored meanwhile is in `stored` only, such as an address it
+    /// learned with [`DeviceStore::update`](crate::config::DeviceStore::update). Keep it where
+    /// the setup did not change it, and keep the id of `edited`.
+    ///
+    /// Not called for a device that is paired, restored, or added without a stored device of
+    /// its id. Without I/O: it runs while the store is changed. Default: `edited`.
+    fn merge(&self, stored: &Self::Device, edited: Self::Device) -> Self::Device {
+        let _ = stored;
+        edited
     }
 }
 

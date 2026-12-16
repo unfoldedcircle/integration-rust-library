@@ -77,6 +77,8 @@ fn tv(id: &str) -> Tv {
 /// options, the search and the pairing are noted. A volume step of 7 changes the id of a device to 7, one of 8 to 1, and one
 /// of 9 waits until the test releases it.
 ///
+/// The settings pages don't change the address: the one stored meanwhile is kept.
+///
 /// The own actions, of those the test offers: `repair` pairs the chosen TV again, `info`
 /// changes nothing, `new` returns TV 6, `steal` returns the selected TV as TV 1, `again` asks
 /// again without having asked, and `slow` waits until the test releases it.
@@ -301,6 +303,13 @@ impl DeviceSetup for TvSetup {
                 }))
             }
             _ => Err(SetupError::not_supported()),
+        }
+    }
+
+    fn merge(&self, stored: &Tv, edited: Tv) -> Tv {
+        Tv {
+            address: stored.address.clone(),
+            ..edited
         }
     }
 }
@@ -892,6 +901,31 @@ async fn configure_offers_the_devices_with_settings() {
             old: tv("1"),
             new: changed
         }
+    );
+}
+
+#[tokio::test]
+async fn what_the_driver_stores_during_the_settings_is_kept() {
+    let mut setup = setup_with(&[tv("1")]).await;
+    let mut remote = setup.remote().await;
+    start(&mut remote, true).await;
+    assert_eq!(page(&mut remote).await.0, "Configuration mode");
+    answer(&mut remote, json!({ "action": "configure" })).await;
+    assert_eq!(page(&mut remote).await.0, "Connection");
+    // The running driver learns a new address while the user answers.
+    let moved = |tv: &mut Tv| tv.address = "10.0.0.99".into();
+    assert!(setup.devices.update("1", moved).await.unwrap());
+    setup.change().await;
+    answer(&mut remote, json!({ "volume_step": "3", "port": "8080" })).await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+
+    let mut expected = tv("1");
+    moved(&mut expected);
+    let old = expected.clone();
+    expected.volume_step = 3;
+    assert_eq!(
+        setup.change().await,
+        DeviceChange::Updated { old, new: expected }
     );
 }
 

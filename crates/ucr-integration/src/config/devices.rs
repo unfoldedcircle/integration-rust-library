@@ -311,9 +311,25 @@ impl<D: DeviceConfig> DeviceStore<D> {
     }
 
     /// Puts `device` in the place of the device with the id `id`, or adds it if there is
-    /// none. Another device with the id of `device` is removed.
-    pub(crate) async fn replace_one(&self, id: &str, device: D) -> Result<(), ConfigError> {
+    /// none; with `only`, it becomes the one device. Another device with the id of `device`
+    /// is removed. A device stored with the id `id` is merged with `device` first, as it is
+    /// stored at that moment.
+    pub(crate) async fn put(
+        &self,
+        id: &str,
+        device: D,
+        only: bool,
+        merge: impl FnOnce(&D, D) -> D + Send,
+    ) -> Result<(), ConfigError> {
         self.change(|devices| {
+            let device = match devices.iter().find(|known| known.id() == id) {
+                Some(stored) => merge(stored, device),
+                None => device,
+            };
+            if only {
+                *devices = vec![device];
+                return;
+            }
             devices.retain(|known| known.id() == id || known.id() != device.id());
             match devices.iter_mut().find(|known| known.id() == id) {
                 Some(known) => *known = device,
@@ -703,7 +719,10 @@ mod tests {
             devices.add_or_update(tv(id, "10.0.0.1")).await.unwrap();
         }
 
-        devices.replace_one("b", tv("d", "10.0.0.4")).await.unwrap();
+        devices
+            .put("b", tv("d", "10.0.0.4"), false, keep)
+            .await
+            .unwrap();
         let expected = [
             tv("a", "10.0.0.1"),
             tv("d", "10.0.0.4"),
@@ -713,10 +732,58 @@ mod tests {
         assert_eq!(open(&dir).await.all(), expected);
 
         // A device with the new id goes; an id that is not there adds the device.
-        devices.replace_one("d", tv("a", "10.0.0.9")).await.unwrap();
+        devices
+            .put("d", tv("a", "10.0.0.9"), false, keep)
+            .await
+            .unwrap();
         assert_eq!(devices.all(), [tv("a", "10.0.0.9"), tv("c", "10.0.0.1")]);
-        devices.replace_one("x", tv("e", "10.0.0.5")).await.unwrap();
+        devices
+            .put("x", tv("e", "10.0.0.5"), false, keep)
+            .await
+            .unwrap();
         assert_eq!(devices.all().len(), 3);
+        // The one device.
+        devices
+            .put("y", tv("f", "10.0.0.6"), true, keep)
+            .await
+            .unwrap();
+        assert_eq!(devices.all(), [tv("f", "10.0.0.6")]);
+    }
+
+    /// The device to put, unchanged.
+    fn keep(_: &Tv, device: Tv) -> Tv {
+        device
+    }
+
+    #[tokio::test]
+    async fn a_device_is_merged_with_it_as_it_is_stored() {
+        let dir = TestDir::new();
+        let devices = open(&dir).await;
+        devices.add_or_update(tv("a", "10.0.0.1")).await.unwrap();
+        // The driver learned a new address meanwhile.
+        devices
+            .update("a", |device| device.address = "10.0.0.2".into())
+            .await
+            .unwrap();
+
+        let merge = |stored: &Tv, edited: Tv| {
+            assert_eq!(stored, &tv("a", "10.0.0.2"));
+            Tv {
+                address: stored.address.clone(),
+                ..edited
+            }
+        };
+        devices
+            .put("a", tv("a", "10.0.0.1"), false, merge)
+            .await
+            .unwrap();
+        assert_eq!(devices.all(), [tv("a", "10.0.0.2")]);
+        // Nothing to merge with.
+        let merge = |_: &Tv, _: Tv| -> Tv { panic!("no device to merge with") };
+        devices
+            .put("b", tv("b", "10.0.0.3"), false, merge)
+            .await
+            .unwrap();
     }
 
     #[tokio::test]

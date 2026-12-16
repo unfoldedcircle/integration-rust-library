@@ -755,6 +755,8 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
                 None => return Err(self.bug("no configured device to store")),
             },
         };
+        // What the running driver stored meanwhile is in the stored device only.
+        let merge = |stored: &S::Device, edited| flow.setup.merge(stored, edited);
         let stored = match change {
             Change::Replace(devices) => flow.devices.replace(devices).await,
             Change::Add(devices) => flow.devices.add_all(devices).await,
@@ -770,13 +772,15 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
                     );
                     return Err(SetupError::already_configured());
                 }
-                flow.devices.replace_one(&id, device).await
+                flow.devices.put(&id, device, false, merge).await
             }
-            // The one device of the driver is replaced.
-            Change::Put { id: None, device } if flow.single_device => {
-                flow.devices.replace(vec![device]).await
+            // Added, or in place of the device with its id; with `single_device` the one
+            // device of the driver.
+            Change::Put { id: None, device } => {
+                let id = device.id().to_owned();
+                let only = flow.single_device;
+                flow.devices.put(&id, device, only, merge).await
             }
-            Change::Put { id: None, device } => flow.devices.add_or_update(device).await,
             Change::Remove(id) => flow.devices.remove(&id).await.map(|_| ()),
         };
         stored.map_err(|error| {
