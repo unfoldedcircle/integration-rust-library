@@ -3,21 +3,33 @@
     "devices": {
       "address": {
         "label": "Adresse",
-        "note": "Lad adressen være tom for at søge efter enheder i netværket.",
-        "search": "Søg",
-        "title": "Opsætningstilstand"
+        "missing": "Indtast enhedens adresse.",
+        "note": "Indtast enhedens IP-adresse eller værtsnavn.",
+        "title": "Enhedens adresse"
+      },
+      "advanced": {
+        "address": "Indtast adressen",
+        "label": "Avanceret opsætning",
+        "mode": "Opsætning",
+        "restore": "Gendan en sikkerhedskopi",
+        "search": "Søg i netværket",
+        "title": "Avanceret opsætning"
       },
       "backup": {
         "config": "Konfigurerede enheder",
-        "label": "Sikkerhedskopi",
-        "note": "Kopiér teksten nedenfor for at gemme en sikkerhedskopi af de konfigurerede enheder. For at gendanne en sikkerhedskopi skal du erstatte teksten med den og fortsætte: den erstatter alle konfigurerede enheder.",
-        "title": "Sikkerhedskopiering og gendannelse"
+        "note": "Kopiér teksten nedenfor for at gemme en sikkerhedskopi af de konfigurerede enheder.",
+        "title": "Sikkerhedskopiering"
       },
       "choice": {
         "label": "Enhed",
         "title": "Vælg din enhed"
       },
+      "configured": {
+        "note": "De fundne enheder er allerede sat op. Tænd den enhed, du vil tilføje, og vælg Næste for at søge igen.",
+        "title": "Ingen ny enhed fundet"
+      },
       "error": {
+        "all_configured": "De fundne enheder er allerede konfigureret.",
         "configured_as": "Denne enhed er allerede konfigureret som {name}.",
         "empty_id": "En enhed i sikkerhedskopien har intet id.",
         "id_twice": "En enhed findes mere end én gang i sikkerhedskopien.",
@@ -27,16 +39,7 @@
         "not_in_list": "Dette valg er ikke på listen.",
         "not_stored": "Konfigurationen kunne ikke gemmes.",
         "not_valid": "Værdierne er ikke gyldige.",
-        "one_device": "Denne driver har én enhed: sikkerhedskopien har mere end én.",
-        "only_enhanced": "Uden de udvidede indstillinger er der intet at konfigurere."
-      },
-      "expert": {
-        "options": "Konfigurer udvidede indstillinger"
-      },
-      "first": {
-        "label": "Opsætning",
-        "new": "Opsæt en ny enhed",
-        "restore": "Gendan en sikkerhedskopi"
+        "one_device": "Denne driver har én enhed: sikkerhedskopien har mere end én."
       },
       "log_level": {
         "default": "Standard ({level})",
@@ -46,15 +49,21 @@
       "menu": {
         "action": "Handling",
         "add": "Tilføj en ny enhed",
-        "backup_restore": "Sikkerhedskopiér eller gendan konfigurationen",
+        "backup": "Sikkerhedskopiér konfigurationen",
         "configure": "Konfigurer en enhed",
         "devices": "Konfigurerede enheder",
         "log_level": "Skift logniveau",
         "remove": "Fjern en enhed",
         "reset": "Nulstil konfigurationen, og opsæt igen",
+        "restore": "Gendan en sikkerhedskopi",
         "title": "Konfigurationstilstand"
       },
+      "not_found": {
+        "note": "Tænd enheden, og sørg for, at den er på samme netværk som Remote. Vælg Næste for at søge igen.",
+        "title": "Der blev ikke fundet nogen enhed"
+      },
       "restore": {
+        "config": "Sikkerhedskopi",
         "note": "Indsæt teksten fra en sikkerhedskopi af denne drivers enheder, og fortsæt. Den bliver de konfigurerede enheder.",
         "title": "Gendan en sikkerhedskopi"
       }
@@ -64,9 +73,9 @@
       "missing_value": "Værdien af {field} mangler.",
       "unexpected": "Opsætningen mislykkedes uventet."
     },
-    "start": {
-      "text": "Vælg Næste for at starte opsætningen.",
-      "title": "Opsætning"
+    "log_level": {
+      "driver_debug": "Debug kun for denne driver",
+      "driver_trace": "Trace kun for denne driver"
     }
   }
 }

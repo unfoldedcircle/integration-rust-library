@@ -3,21 +3,33 @@
     "devices": {
       "address": {
         "label": "Adres",
-        "note": "Laat het adres leeg om naar apparaten in het netwerk te zoeken.",
-        "search": "Zoeken",
-        "title": "Installatiemodus"
+        "missing": "Voer het adres van het apparaat in.",
+        "note": "Voer het IP-adres of de hostnaam van het apparaat in.",
+        "title": "Adres van het apparaat"
+      },
+      "advanced": {
+        "address": "Het adres invoeren",
+        "label": "Geavanceerde installatie",
+        "mode": "Instellen",
+        "restore": "Een back-up terugzetten",
+        "search": "Het netwerk doorzoeken",
+        "title": "Geavanceerde installatie"
       },
       "backup": {
         "config": "Geconfigureerde apparaten",
-        "label": "Back-up",
-        "note": "Kopieer de tekst hieronder om een back-up van de geconfigureerde apparaten te bewaren. Om een back-up terug te zetten, vervang je de tekst door de back-up en ga je verder: deze vervangt alle geconfigureerde apparaten.",
-        "title": "Back-up en herstel"
+        "note": "Kopieer de tekst hieronder om een back-up van de geconfigureerde apparaten te bewaren.",
+        "title": "Back-up"
       },
       "choice": {
         "label": "Apparaat",
         "title": "Selecteer je apparaat"
       },
+      "configured": {
+        "note": "De gevonden apparaten zijn al ingesteld. Zet het apparaat aan dat je wilt toevoegen en kies Volgende om opnieuw te zoeken.",
+        "title": "Geen nieuw apparaat gevonden"
+      },
       "error": {
+        "all_configured": "De gevonden apparaten zijn al geconfigureerd.",
         "configured_as": "Dit apparaat is al geconfigureerd als {name}.",
         "empty_id": "Een apparaat in de back-up heeft geen ID.",
         "id_twice": "Een apparaat staat meer dan één keer in de back-up.",
@@ -27,16 +39,7 @@
         "not_in_list": "Deze keuze staat niet in de lijst.",
         "not_stored": "De configuratie kon niet worden opgeslagen.",
         "not_valid": "De waarden zijn ongeldig.",
-        "one_device": "Deze driver heeft één apparaat: de back-up bevat er meer dan één.",
-        "only_enhanced": "Zonder de geavanceerde opties valt er niets te configureren."
-      },
-      "expert": {
-        "options": "Geavanceerde opties configureren"
-      },
-      "first": {
-        "label": "Instellen",
-        "new": "Een nieuw apparaat instellen",
-        "restore": "Een back-up terugzetten"
+        "one_device": "Deze driver heeft één apparaat: de back-up bevat er meer dan één."
       },
       "log_level": {
         "default": "Standaard ({level})",
@@ -46,15 +49,21 @@
       "menu": {
         "action": "Actie",
         "add": "Een nieuw apparaat toevoegen",
-        "backup_restore": "Een back-up van de configuratie maken of terugzetten",
+        "backup": "Een back-up van de configuratie maken",
         "configure": "Een apparaat configureren",
         "devices": "Geconfigureerde apparaten",
         "log_level": "Logniveau wijzigen",
         "remove": "Een apparaat verwijderen",
         "reset": "De configuratie opnieuw instellen en opnieuw beginnen",
+        "restore": "Een back-up terugzetten",
         "title": "Configuratiemodus"
       },
+      "not_found": {
+        "note": "Zet het apparaat aan en controleer of het in hetzelfde netwerk zit als de Remote. Kies Volgende om opnieuw te zoeken.",
+        "title": "Geen apparaat gevonden"
+      },
       "restore": {
+        "config": "Back-up",
         "note": "Plak de tekst van een back-up van de apparaten van deze driver en ga verder. Die wordt de geconfigureerde apparaten.",
         "title": "Een back-up terugzetten"
       }
@@ -64,9 +73,9 @@
       "missing_value": "De waarde van {field} ontbreekt.",
       "unexpected": "De installatie is onverwacht mislukt."
     },
-    "start": {
-      "text": "Kies Volgende om de installatie te starten.",
-      "title": "Installatie"
+    "log_level": {
+      "driver_debug": "Debug alleen voor dit stuurprogramma",
+      "driver_trace": "Trace alleen voor dit stuurprogramma"
     }
   }
 }

@@ -3,21 +3,33 @@
     "devices": {
       "address": {
         "label": "Adresse",
-        "note": "Laissez l'adresse vide pour rechercher les appareils sur le réseau.",
-        "search": "Recherche",
-        "title": "Mode d'installation"
+        "missing": "Saisissez l'adresse de l'appareil.",
+        "note": "Saisissez l'adresse IP ou le nom d'hôte de l'appareil.",
+        "title": "Adresse de l'appareil"
+      },
+      "advanced": {
+        "address": "Saisir l'adresse",
+        "label": "Configuration avancée",
+        "mode": "Configuration",
+        "restore": "Restaurer une sauvegarde",
+        "search": "Rechercher sur le réseau",
+        "title": "Configuration avancée"
       },
       "backup": {
         "config": "Appareils configurés",
-        "label": "Sauvegarde",
-        "note": "Copiez le texte ci-dessous pour conserver une sauvegarde des appareils configurés. Pour restaurer une sauvegarde, remplacez le texte par celle-ci et continuez : elle remplace tous les appareils configurés.",
-        "title": "Sauvegarde et restauration"
+        "note": "Copiez le texte ci-dessous pour conserver une sauvegarde des appareils configurés.",
+        "title": "Sauvegarde"
       },
       "choice": {
         "label": "Appareil",
         "title": "Sélectionnez votre appareil"
       },
+      "configured": {
+        "note": "Les appareils trouvés sont déjà configurés. Allumez l'appareil à ajouter et sélectionnez Suivant pour rechercher à nouveau.",
+        "title": "Aucun nouvel appareil trouvé"
+      },
       "error": {
+        "all_configured": "Les appareils trouvés sont déjà configurés.",
         "configured_as": "Cet appareil est déjà configuré sous le nom {name}.",
         "empty_id": "Un appareil de la sauvegarde n'a pas d'identifiant.",
         "id_twice": "Un appareil figure plus d'une fois dans la sauvegarde.",
@@ -27,16 +39,7 @@
         "not_in_list": "Ce choix ne figure pas dans la liste.",
         "not_stored": "La configuration n'a pas pu être enregistrée.",
         "not_valid": "Les valeurs ne sont pas valides.",
-        "one_device": "Ce pilote a un seul appareil : la sauvegarde en contient plusieurs.",
-        "only_enhanced": "Sans les options avancées, il n'y a rien à configurer."
-      },
-      "expert": {
-        "options": "Configurer les options avancées"
-      },
-      "first": {
-        "label": "Configuration",
-        "new": "Configurer un nouvel appareil",
-        "restore": "Restaurer une sauvegarde"
+        "one_device": "Ce pilote a un seul appareil : la sauvegarde en contient plusieurs."
       },
       "log_level": {
         "default": "Par défaut ({level})",
@@ -46,15 +49,21 @@
       "menu": {
         "action": "Action",
         "add": "Ajouter un nouvel appareil",
-        "backup_restore": "Sauvegarder ou restaurer la configuration",
+        "backup": "Sauvegarder la configuration",
         "configure": "Configurer un appareil",
         "devices": "Appareils configurés",
         "log_level": "Changer le niveau de journalisation",
         "remove": "Supprimer un appareil",
         "reset": "Réinitialiser la configuration et recommencer",
+        "restore": "Restaurer une sauvegarde",
         "title": "Mode de configuration"
       },
+      "not_found": {
+        "note": "Allumez l'appareil et vérifiez qu'il est sur le même réseau que la Remote. Sélectionnez Suivant pour rechercher à nouveau.",
+        "title": "Aucun appareil trouvé"
+      },
       "restore": {
+        "config": "Sauvegarde",
         "note": "Collez le texte d'une sauvegarde des appareils de ce pilote et continuez : il devient les appareils configurés.",
         "title": "Restaurer une sauvegarde"
       }
@@ -64,9 +73,9 @@
       "missing_value": "La valeur de {field} est manquante.",
       "unexpected": "La configuration a échoué de manière inattendue."
     },
-    "start": {
-      "text": "Sélectionnez Suivant pour démarrer la configuration.",
-      "title": "Configuration"
+    "log_level": {
+      "driver_debug": "Debug pour ce pilote uniquement",
+      "driver_trace": "Trace pour ce pilote uniquement"
     }
   }
 }

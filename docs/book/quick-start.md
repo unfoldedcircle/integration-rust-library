@@ -38,8 +38,9 @@ ucr_integration::logging::init();
 ```
 
 The metadata is what the Remote shows of the driver: its id, name and version, an icon and a description. The example
-listens on a port of its own, and has a first page for the setup. The Remote keeps that page until the version of the
-driver changes, so it only says what the driver does:
+listens on a port of its own, and has an intro page for the setup. The Remote keeps that page until the version of the
+driver changes, so it only says what the driver does. A driver that is installed on the Remote has the page in
+`driver.json` as well, see [The intro page](setup/pages.md#the-intro-page):
 
 ```rust
 let metadata = DriverMetadata::new("minimal", "Minimal example", env!("CARGO_PKG_VERSION"))?
