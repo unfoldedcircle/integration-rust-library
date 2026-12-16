@@ -9,7 +9,7 @@ use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
 use image::imageops::FilterType;
 use image::metadata::Orientation;
-use image::{DynamicImage, ImageDecoder, ImageReader, Limits};
+use image::{DynamicImage, ImageDecoder, ImageReader, Limits, Rgb, RgbImage};
 use tokio::sync::Semaphore;
 
 /// The longest side of an image that is decoded.
@@ -18,7 +18,7 @@ const MAX_SIDE: u32 = 4096;
 const MAX_DECODED: u64 = 64 * 1024 * 1024;
 /// The quality of a JPEG image the library makes.
 const JPEG_QUALITY: u8 = 85;
-/// The quality of a JPEG image sent as base64.
+/// The quality of a JPEG image made because the image is too long for base64.
 const EMBEDDED_QUALITY: u8 = 80;
 /// The longest data URI of an image sent as base64.
 pub(crate) const MAX_EMBEDDED: usize = 128 * 1024;
@@ -44,6 +44,9 @@ pub enum ArtworkError {
     /// Loading took longer than 10 seconds.
     #[error("loading the image took too long")]
     Timeout,
+    /// Other downloads took all the time this one had: nothing was requested.
+    #[error("too many downloads are running")]
+    Busy,
     /// The image is over 8 MiB, has a side over 4096 pixels, or needs over 64 MiB to decode.
     #[error("the image is too large")]
     TooLarge,
@@ -252,22 +255,28 @@ impl Image {
         format!("data:{};base64,{}", self.format.mime(), self.to_base64())
     }
 
-    /// The image as a data URI of a JPEG image, as artwork sent as base64 is, or `None` if it
-    /// is longer than 128 KiB.
+    /// The image as a data URI, as artwork sent as base64 is. If it is longer than 128 KiB, it
+    /// is made a smaller JPEG image; `None` if that is too long as well.
     pub(crate) async fn to_embedded(&self) -> Result<Option<String>, ArtworkError> {
+        let fits = |uri: &String| uri.len() <= MAX_EMBEDDED;
+        if let Some(uri) = Some(self.to_data_uri()).filter(fits) {
+            return Ok(Some(uri));
+        }
         let image = self.clone();
         let jpeg = blocking(move || {
             let decoded = image.decode()?;
             encode(&decoded, ImageFormat::Jpeg, EMBEDDED_QUALITY)
         })
         .await?;
-        let uri = jpeg.to_data_uri();
-        Ok((uri.len() <= MAX_EMBEDDED).then_some(uri))
+        Ok(Some(jpeg.to_data_uri()).filter(fits))
     }
 
     fn fit_now(&self, size: ImageSize) -> Result<Self, ArtworkError> {
         let kept = matches!(self.format, ImageFormat::Jpeg | ImageFormat::Png);
         if kept && size.contains(self.size) && self.orientation()? == Orientation::NoTransforms {
+            // Damaged data is found now, so that a fallback is used. Of a JPEG that was cut off,
+            // the decoder shows what is there, as a Remote does.
+            self.decode()?;
             return Ok(self.clone());
         }
         let mut decoded = self.decode()?;
@@ -320,13 +329,27 @@ fn transparent(image: &DynamicImage) -> bool {
     }
 }
 
+/// The pixels on the black background of the Remote, without transparency.
+fn opaque(image: &DynamicImage) -> RgbImage {
+    if !image.has_alpha() {
+        return image.to_rgb8();
+    }
+    let pixels = image.to_rgba8();
+    RgbImage::from_fn(pixels.width(), pixels.height(), |x, y| {
+        let [r, g, b, alpha] = pixels.get_pixel(x, y).0;
+        // At most 255.
+        let blend = |value: u8| (u16::from(value) * u16::from(alpha) / 255) as u8;
+        Rgb([blend(r), blend(g), blend(b)])
+    })
+}
+
 /// Encodes an image as JPEG, without transparency, or as PNG.
 fn encode(image: &DynamicImage, format: ImageFormat, quality: u8) -> Result<Image, ArtworkError> {
     let mut bytes = Vec::new();
     match format {
         ImageFormat::Png => DynamicImage::ImageRgba8(image.to_rgba8())
             .write_with_encoder(PngEncoder::new(&mut bytes))?,
-        _ => DynamicImage::ImageRgb8(image.to_rgb8())
+        _ => DynamicImage::ImageRgb8(opaque(image))
             .write_with_encoder(JpegEncoder::new_with_quality(&mut bytes, quality))?,
     }
     Ok(Image {
@@ -363,7 +386,7 @@ pub(crate) async fn hold_decoding() -> tokio::sync::SemaphorePermit<'static> {
 pub(crate) mod tests {
     use image::codecs::gif::GifEncoder;
     use image::codecs::webp::WebPEncoder;
-    use image::{ImageEncoder, Rgb, RgbImage, Rgba, RgbaImage};
+    use image::{ImageEncoder, Rgba, RgbaImage};
 
     use super::*;
 
@@ -471,6 +494,42 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn damaged_data_that_fits_is_an_error() {
+        let full = png(64, 64);
+        // The header is complete.
+        let image = Image::from_bytes(full.slice(..full.len() - full.len() / 3)).unwrap();
+        let fitted = image.fit(ImageSize::new(480, 480)).await;
+        assert!(matches!(fitted, Err(ArtworkError::Decode(_))), "{fitted:?}");
+    }
+
+    #[tokio::test]
+    async fn a_long_image_is_made_smaller_for_base64() {
+        // White noise with a transparent half, whose hidden color is white.
+        let mut seed = 1_u32;
+        let pixels = RgbaImage::from_fn(300, 300, |x, _| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            let gray = 200 + (seed >> 16) as u8 % 50;
+            if x < 150 {
+                Rgba([255, 255, 255, 0])
+            } else {
+                Rgba([gray, gray ^ 7, (seed >> 24) as u8, 255])
+            }
+        });
+        let mut bytes = Vec::new();
+        DynamicImage::ImageRgba8(pixels)
+            .write_with_encoder(PngEncoder::new(&mut bytes))
+            .unwrap();
+        let image = Image::from_bytes(bytes).unwrap();
+        assert!(image.to_data_uri().len() > MAX_EMBEDDED);
+        let uri = image.to_embedded().await.unwrap().unwrap();
+        let data = uri.strip_prefix("data:image/jpeg;base64,").unwrap();
+        let jpeg = Image::from_bytes(STANDARD.decode(data).unwrap()).unwrap();
+        // The transparent half is black.
+        let corner = jpeg.decode().unwrap().to_rgb8().get_pixel(10, 10).0;
+        assert!(corner.iter().all(|value| *value < 10), "{corner:?}");
+    }
+
+    #[tokio::test]
     async fn fit_keeps_the_aspect_ratio_and_never_enlarges() {
         let image = Image::from_bytes(jpeg(3000, 2000)).unwrap();
         let fitted = image.fit(ImageSize::new(480, 480)).await.unwrap();
@@ -544,11 +603,8 @@ pub(crate) mod tests {
             format!("data:image/png;base64,{base64}")
         );
 
-        // Base64 for a message is a JPEG image.
+        // An image that is short enough is sent as it is.
         let embedded = image.to_embedded().await.unwrap().unwrap();
-        assert!(
-            embedded.starts_with("data:image/jpeg;base64,"),
-            "{embedded}"
-        );
+        assert_eq!(embedded, image.to_data_uri());
     }
 }

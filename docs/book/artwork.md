@@ -82,7 +82,8 @@ let item = MediaItem::new(id, title).artwork(&artwork.defer(cover_url));
 The image of the current track loads while the next track may already start. `for_player` returns a
 `PlayerArtwork` that reports only the latest source: `show(source)` returns at once, and a slow image of the previous
 track never replaces the one of the current track. If the new image does not load within a second, or fails, the
-previous one is cleared.
+previous one is cleared. `show` can be called with every event of the device: it loads a source once, brings the image
+back after a `clear_media`, and tries a source that failed again after a minute.
 
 ```rust
 let covers = integration.artwork().for_player(&player);
@@ -106,8 +107,8 @@ setup page. `absolute_url(base, path)` completes a path such as `/api/image/1` w
 ## The address in the URL
 
 Each Remote gets URLs with the address it connected to: the `Host` header of its request, else the local address of
-the connection. This works on the Remote, on another host, in a container with a mapped port and with a `.local`
-name, without any setting.
+the connection. This needs no setting on the Remote, on another host and in a container with a mapped port. If the
+Remote connects with a `.local` name and shows no artwork, set the base to an address.
 
 Set `ArtworkConfig::base_url` or the environment variable `UC_ARTWORK_BASE_URL` when a proxy sits in between, such as
 `https://nas.example:8443/driver`. Every URL then starts with it. The variable wins over the code; `bind` refuses a
@@ -115,7 +116,7 @@ base that is not an http or https URL with a host, or that has user information,
 
 ## Base64
 
-`ArtworkConfig::delivery(ArtworkDelivery::Embedded)` sends a JPEG data URI in the message instead of a URL, for a
+`ArtworkConfig::delivery(ArtworkDelivery::Embedded)` sends a data URI in the message instead of a URL, for a
 proxy that passes only WebSocket. Only the normal size is sent; an image over 128 KiB and deferred artwork are not sent
 at all. With the default, an image that does not fit in the cache is sent as base64 as well, with a warning.
 
@@ -139,7 +140,7 @@ log.
 ## Downloads and the crypto provider
 
 `artwork-download` uses `reqwest` with rustls and no crypto provider of its own, as the feature `tls` does. Install
-one before the first download of an https URL, once at the start of `main`:
+one before the first download, once at the start of `main`, also if all URLs are http:
 
 ```rust
 rustls::crypto::aws_lc_rs::default_provider()
@@ -147,6 +148,7 @@ rustls::crypto::aws_lc_rs::default_provider()
     .expect("no other provider is installed");
 ```
 
-Without it, an https download fails with `ArtworkError::Download`. `ImageRequest` adds headers, such as a token,
+Without it, every download fails with `ArtworkError::Download`. The certificates of the system are needed for https
+only. `ImageRequest` adds headers, such as a token,
 and `accept_invalid_certs(true)` accepts a self-signed certificate of a device. Redirects are followed up to five
 times; headers are dropped when a redirect leads to another host.

@@ -122,7 +122,7 @@ impl Size {
         }
     }
 
-    fn parse(text: &str) -> Option<Self> {
+    pub(crate) fn parse(text: &str) -> Option<Self> {
         [Self::Normal, Self::Small, Self::Medium, Self::Large]
             .into_iter()
             .find(|size| size.as_str() == text)

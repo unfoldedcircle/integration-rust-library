@@ -83,6 +83,15 @@ impl ArtworkSource {
         self
     }
 
+    /// How many bytes of images it holds in memory.
+    pub(crate) fn held(&self) -> usize {
+        let held = self.items.iter().map(|item| match &item.origin {
+            Origin::Bytes(bytes) => bytes.len(),
+            _ => 0,
+        });
+        held.sum()
+    }
+
     /// The source without the bytes the driver gave, which the cache holds once loaded.
     pub(crate) fn without_bytes(&self) -> Self {
         let items = self.items.iter().map(|item| Item {
@@ -107,6 +116,16 @@ impl std::fmt::Debug for ArtworkSource {
 }
 
 impl Item {
+    /// What a download depends on besides its URL: the headers and whether the certificate is
+    /// checked. Only to compare: a failure does not apply to a request that differs.
+    pub(crate) fn variant(&self) -> u64 {
+        match &self.origin {
+            #[cfg(feature = "artwork-download")]
+            Origin::Request(request) => request.variant(),
+            _ => 0,
+        }
+    }
+
     /// What the source is, for a log: a URL without its secrets, or the length of bytes.
     pub(crate) fn describe(&self) -> String {
         match &self.origin {
@@ -243,7 +262,9 @@ pub fn absolute_url(base: &str, url: &str) -> Option<String> {
         return None;
     }
     let base = Url::parse(base).ok().filter(web)?;
-    base.join(url).ok().map(String::from)
+    // A backslash or a tab can make a path name another server as well.
+    let joined = base.join(url).ok()?;
+    (joined.origin() == base.origin()).then(|| joined.into())
 }
 
 #[cfg(test)]
@@ -312,6 +333,19 @@ mod tests {
         assert!(matches!(kept.items[1].origin, Origin::Static(_)));
         assert_eq!(kept.items[0].key, source.items[0].key);
         assert_eq!(format!("{kept:?}"), r#"["bytes", "1 bytes"]"#);
+    }
+
+    #[test]
+    fn a_path_never_names_another_server() {
+        let base = "http://192.0.2.5:8123/base";
+        for path in [
+            "//evil.example/x.jpg",
+            "/\\evil.example/x.jpg",
+            "/\t/evil.example/x.jpg",
+            "/\n\\evil.example/x.jpg",
+        ] {
+            assert_eq!(absolute_url(base, path), None, "{path:?}");
+        }
     }
 
     #[test]

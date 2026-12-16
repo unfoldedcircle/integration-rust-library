@@ -1,11 +1,13 @@
 //! Downloads of images over http and https.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
 use reqwest::header::LOCATION;
 use reqwest::redirect::Policy;
 use tokio::sync::{OnceCell, Semaphore};
+use tokio::time::{Instant, timeout_at};
 use url::Url;
 
 use super::image::ArtworkError;
@@ -13,7 +15,7 @@ use super::source::redacted;
 
 /// The most bytes of a download.
 const MAX_DOWNLOAD: usize = 8 * 1024 * 1024;
-/// How long a download may take, its redirects included.
+/// How long a download may take, its redirects and the wait for others included.
 pub(crate) const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(10);
 /// The most redirects of a download.
 const MAX_REDIRECTS: usize = 5;
@@ -68,6 +70,13 @@ impl ImageRequest {
     pub(crate) fn url(&self) -> &str {
         &self.url
     }
+
+    /// Differs for another set of headers or another choice about certificates.
+    pub(crate) fn variant(&self) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        (&self.headers, self.accept_invalid_certs).hash(&mut hasher);
+        hasher.finish()
+    }
 }
 
 impl std::fmt::Debug for ImageRequest {
@@ -103,18 +112,18 @@ impl Downloader {
         if !web(&url) {
             return Err(ArtworkError::InvalidUrl);
         }
-        let client = self.client(request.accept_invalid_certs, &url).await?;
-        let _slot = self
-            .slots
-            .acquire()
-            .await
-            .map_err(|_| ArtworkError::Download(redacted(url.as_str())))?;
-        let download = follow(client, url, &request.headers);
-        tokio::time::timeout(DOWNLOAD_TIMEOUT, download)
+        let deadline = Instant::now() + DOWNLOAD_TIMEOUT;
+        let Ok(Ok(_slot)) = timeout_at(deadline, self.slots.acquire()).await else {
+            return Err(ArtworkError::Busy);
+        };
+        timeout_at(deadline, self.follow(url, request))
             .await
             .map_err(|_| ArtworkError::Timeout)?
     }
 
+    /// The client for a URL. An http URL gets the one that does not check certificates: there
+    /// are none to check, and the other cannot be created on a system without root
+    /// certificates.
     async fn client(&self, unchecked: bool, url: &Url) -> Result<&reqwest::Client, ArtworkError> {
         // Without a provider, reqwest would panic.
         if rustls::crypto::CryptoProvider::get_default().is_none() {
@@ -124,6 +133,7 @@ impl Downloader {
                 redacted(url.as_str())
             )));
         }
+        let unchecked = unchecked || url.scheme() == "http";
         let cell = if unchecked {
             &self.unchecked
         } else {
@@ -138,66 +148,63 @@ impl Downloader {
         })
         .await
     }
-}
 
-/// Downloads `url`, following redirects. The headers are dropped at a redirect to another
-/// origin.
-async fn follow(
-    client: &reqwest::Client,
-    mut url: Url,
-    headers: &[(String, String)],
-) -> Result<Bytes, ArtworkError> {
-    let origin = url.origin();
-    let mut redirects = 0;
-    loop {
-        let mut request = client.get(url.clone());
-        if url.origin() == origin {
-            for (name, value) in headers {
-                request = request.header(name, value);
+    /// Downloads `url`, following redirects. The headers are dropped at a redirect to another
+    /// origin.
+    async fn follow(&self, mut url: Url, from: &ImageRequest) -> Result<Bytes, ArtworkError> {
+        let origin = url.origin();
+        let mut redirects = 0;
+        loop {
+            let client = self.client(from.accept_invalid_certs, &url).await?;
+            let mut request = client.get(url.clone());
+            if url.origin() == origin {
+                for (name, value) in &from.headers {
+                    request = request.header(name, value);
+                }
             }
-        }
-        let mut response = request
-            .send()
-            .await
-            .map_err(|error| download_error(&url, &error))?;
-        let status = response.status();
-        if status.is_redirection() {
-            let location = response.headers().get(LOCATION);
-            let next = location
-                .and_then(|location| location.to_str().ok())
-                .and_then(|location| url.join(location).ok());
-            if redirects == MAX_REDIRECTS {
-                let error = format!("{}: too many redirects", redacted(url.as_str()));
-                return Err(ArtworkError::Download(error));
+            let mut response = request
+                .send()
+                .await
+                .map_err(|error| download_error(&url, &error))?;
+            let status = response.status();
+            if status.is_redirection() {
+                let location = response.headers().get(LOCATION);
+                let next = location
+                    .and_then(|location| location.to_str().ok())
+                    .and_then(|location| url.join(location).ok());
+                if redirects == MAX_REDIRECTS {
+                    let error = format!("{}: too many redirects", redacted(url.as_str()));
+                    return Err(ArtworkError::Download(error));
+                }
+                match next {
+                    Some(next) if web(&next) => url = next,
+                    _ => return Err(ArtworkError::InvalidUrl),
+                }
+                redirects += 1;
+                continue;
             }
-            match next {
-                Some(next) if web(&next) => url = next,
-                _ => return Err(ArtworkError::InvalidUrl),
+            if !status.is_success() {
+                return Err(ArtworkError::Status(status.as_u16()));
             }
-            redirects += 1;
-            continue;
-        }
-        if !status.is_success() {
-            return Err(ArtworkError::Status(status.as_u16()));
-        }
-        if response
-            .content_length()
-            .is_some_and(|length| length > MAX_DOWNLOAD as u64)
-        {
-            return Err(ArtworkError::TooLarge);
-        }
-        let mut body = BytesMut::new();
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|error| download_error(&url, &error))?
-        {
-            if body.len() + chunk.len() > MAX_DOWNLOAD {
+            if response
+                .content_length()
+                .is_some_and(|length| length > MAX_DOWNLOAD as u64)
+            {
                 return Err(ArtworkError::TooLarge);
             }
-            body.extend_from_slice(&chunk);
+            let mut body = BytesMut::new();
+            while let Some(chunk) = response
+                .chunk()
+                .await
+                .map_err(|error| download_error(&url, &error))?
+            {
+                if body.len() + chunk.len() > MAX_DOWNLOAD {
+                    return Err(ArtworkError::TooLarge);
+                }
+                body.extend_from_slice(&chunk);
+            }
+            return Ok(body.freeze());
         }
-        return Ok(body.freeze());
     }
 }
 
@@ -465,5 +472,32 @@ pub(crate) mod tests {
             format!("{request:?}"),
             r#"ImageRequest { url: "http://host/c.jpg", .. }"#
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_wait_for_other_downloads_counts() {
+        let server = Server::start(|_| Reply::Silent).await;
+        provider();
+        let downloader = Downloader::new();
+        let request = ImageRequest::new(format!("{}/cover.jpg", server.url));
+        let _others = downloader.slots.acquire_many(MAX_DOWNLOADS as u32).await;
+        let started = tokio::time::Instant::now();
+        assert_eq!(downloader.get(&request).await, Err(ArtworkError::Busy));
+        assert!(started.elapsed() < DOWNLOAD_TIMEOUT + Duration::from_secs(1));
+        assert!(server.paths().is_empty());
+    }
+
+    #[tokio::test]
+    async fn http_needs_no_root_certificates() {
+        let server = Server::start(|_| Reply::Image(jpeg(10, 10))).await;
+        provider();
+        let downloader = Downloader::new();
+        let request = ImageRequest::new(format!("{}/cover.jpg", server.url));
+        downloader.get(&request).await.unwrap();
+        // The client that loads them was not created, and https still checks certificates.
+        assert!(downloader.checked.get().is_none());
+        let url = Url::parse("https://192.0.2.1/cover.jpg").unwrap();
+        let _ = downloader.client(false, &url).await;
+        assert!(downloader.checked.get().is_some());
     }
 }

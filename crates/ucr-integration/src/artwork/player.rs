@@ -2,10 +2,13 @@
 
 use std::time::Duration;
 
+use futures_util::FutureExt;
+use futures_util::future::BoxFuture;
 use tokio::sync::watch;
+use tokio::time::{Instant, sleep_until};
 use tracing::warn;
 
-use super::{ArtworkSource, ArtworkStore};
+use super::{Artwork, ArtworkError, ArtworkSource, ArtworkStore};
 use crate::entity::{EntityHandle, MediaPlayer, MediaPlayerUpdate};
 
 /// How long the previous image stays while a new one loads.
@@ -17,8 +20,8 @@ const OUTDATED: Duration = Duration::from_secs(1);
 /// [`show`](Self::show) returns at once and reports the artwork for the player once it is
 /// loaded, unless another source was shown or the artwork was cleared meanwhile: a slow image of
 /// the previous track never replaces the one of the current track. If the new image is not
-/// loaded within a second, or fails, the previous one is cleared; a failure is logged as a
-/// warning. Dropping it ends the work for the player.
+/// loaded within a second, or fails, the previous one is cleared, also while the user skips
+/// through several tracks; a failure is logged as a warning. Dropping it ends the work for the player.
 ///
 /// A driver that sets [`image_url`](MediaPlayerUpdate::image_url) itself calls
 /// [`clear`](Self::clear) first, so that a late image does not replace it.
@@ -54,18 +57,15 @@ impl PlayerArtwork {
         Self { wanted }
     }
 
-    /// Shows the artwork of a source for the player, once it is loaded. Showing the source
-    /// that is already shown or being loaded does nothing. No I/O.
+    /// Shows the artwork of a source for the player, once it is loaded. It can be called with
+    /// every event of the device: a source that is shown or being loaded is not loaded again,
+    /// and the Remote gets nothing new unless the image was cleared meanwhile, for example with
+    /// [`clear_media`](MediaPlayerUpdate::clear_media). A source that failed is tried again
+    /// after a minute. No I/O.
     pub fn show(&self, source: impl Into<ArtworkSource>) {
         let source = source.into();
         let name = self.store_name(&source);
-        self.wanted.send_if_modified(|wanted| {
-            if matches!(wanted, Wanted::Show { name: shown, .. } if *shown == name) {
-                return false;
-            }
-            *wanted = Wanted::Show { name, source };
-            true
-        });
+        self.wanted.send_replace(Wanted::Show { name, source });
     }
 
     /// Clears the image attributes of the player and ends a load that runs for it. No I/O.
@@ -92,6 +92,14 @@ impl std::fmt::Debug for PlayerArtwork {
     }
 }
 
+/// A load that runs for a player.
+struct Loading<'a> {
+    name: String,
+    /// The source, for the log.
+    source: Option<String>,
+    result: BoxFuture<'a, Result<Artwork, ArtworkError>>,
+}
+
 /// Reports the artwork that is wanted for the player, until the [`PlayerArtwork`] is dropped
 /// or the driver stops.
 async fn follow(
@@ -100,55 +108,90 @@ async fn follow(
     mut wanted: watch::Receiver<Wanted>,
 ) {
     let clear = || player.update(MediaPlayerUpdate::new().clear_images());
-    // A change arrived while the one before was handled.
-    let mut changed = false;
+    let report = |artwork: &Artwork| player.update(MediaPlayerUpdate::new().artwork(artwork));
+    // The artwork that was reported last, with the name of its source.
+    let mut shown: Option<(String, Artwork)> = None;
+    let mut load: Option<Loading<'_>> = None;
+    // When the previous image is cleared: a second after the first source that replaces it.
+    let mut outdated: Option<Instant> = None;
+    // The source that failed last, to log it once.
+    let mut failed: Option<String> = None;
     loop {
-        if !changed && wanted.changed().await.is_err() {
-            return;
-        }
-        changed = false;
-        let current = wanted.borrow_and_update().clone();
-        let source = match current {
-            Wanted::Nothing => continue,
-            Wanted::Clear => {
-                if clear().await.is_err() {
+        let updated = tokio::select! {
+            changed = wanted.changed() => {
+                if changed.is_err() {
                     return;
                 }
-                continue;
+                let current = wanted.borrow_and_update().clone();
+                match current {
+                    Wanted::Nothing => Ok(()),
+                    Wanted::Clear => {
+                        (shown, load, outdated) = (None, None, None);
+                        clear().await
+                    }
+                    Wanted::Show { name, .. } if load.as_ref().is_some_and(|l| l.name == name) => {
+                        Ok(())
+                    }
+                    Wanted::Show { name, source } => {
+                        load = None;
+                        let same = shown.as_ref().filter(|(n, _)| *n == name);
+                        if let Some((_, artwork)) = same
+                            && store.inner.holds(artwork).await
+                        {
+                            // The driver may have cleared the image. If not, the engine sends
+                            // nothing.
+                            outdated = None;
+                            report(artwork).await
+                        } else {
+                            outdated.get_or_insert(Instant::now() + OUTDATED);
+                            load = Some(Loading {
+                                name,
+                                source: source.items.first().map(|item| item.describe()),
+                                result: store.load(source).boxed(),
+                            });
+                            Ok(())
+                        }
+                    }
+                }
             }
-            Wanted::Show { source, .. } => source,
-        };
-        let describe = source.items.first().map(|item| item.describe());
-        let load = store.load(source);
-        tokio::pin!(load);
-        let outdated = tokio::time::sleep(OUTDATED);
-        tokio::pin!(outdated);
-        let mut cleared = false;
-        let reported = loop {
-            tokio::select! {
-                loaded = &mut load => match loaded {
-                    Ok(artwork) => break player.update(MediaPlayerUpdate::new().artwork(&artwork)).await,
+            loaded = async {
+                match &mut load {
+                    Some(load) => (&mut load.result).await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                outdated = None;
+                let Some(Loading { name, source, .. }) = load.take() else {
+                    continue;
+                };
+                match loaded {
+                    Ok(artwork) => {
+                        failed = None;
+                        let reported = report(&artwork).await;
+                        shown = Some((name, artwork));
+                        reported
+                    }
                     Err(error) => {
-                        warn!(source = describe, %error, "the artwork of a media player cannot be loaded");
-                        break if cleared { Ok(()) } else { clear().await };
+                        // A driver may show the same source with each event of its device.
+                        if failed.as_ref() != Some(&name) {
+                            warn!(source, %error, "the artwork of a media player cannot be loaded");
+                        }
+                        (shown, failed) = (None, Some(name));
+                        clear().await
                     }
-                },
-                () = &mut outdated, if !cleared => {
-                    cleared = true;
-                    if clear().await.is_err() {
-                        return;
-                    }
-                }
-                next = wanted.changed() => {
-                    if next.is_err() {
-                        return;
-                    }
-                    changed = true;
-                    break Ok(());
                 }
             }
+            () = async {
+                match outdated {
+                    Some(at) => sleep_until(at).await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                (shown, outdated) = (None, None);
+                clear().await
+            }
         };
-        if reported.is_err() {
+        if updated.is_err() {
             return;
         }
     }
@@ -210,8 +253,10 @@ mod tests {
         let (_store, cached, covers, mut updates) = setup().await;
         covers.show(jpeg(10, 10));
         assert_eq!(next(&mut updates).await, shown(&cached));
-        // The same source again does nothing.
+        // The same source again: the same value, of which a Remote gets nothing. It comes back
+        // if the driver cleared the media.
         covers.show(jpeg(10, 10));
+        assert_eq!(next(&mut updates).await, shown(&cached));
         assert!(quiet(&mut updates).await);
 
         // A slow image, then one in the cache: only the second is shown.
@@ -247,6 +292,69 @@ mod tests {
         covers.show(b"not an image".to_vec());
         assert_eq!(next(&mut updates).await, cleared());
         assert!(started.elapsed() < OUTDATED);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_outdated_image_is_cleared_while_the_user_skips() {
+        let (_store, cached, covers, mut updates) = setup().await;
+        covers.show(jpeg(10, 10));
+        assert_eq!(next(&mut updates).await, shown(&cached));
+
+        // Each new source comes before the one before was loading for a second.
+        let _decoding = hold_decoding().await;
+        let started = Instant::now();
+        for n in 0..4 {
+            covers.show(jpeg(20 + n, 20));
+            sleep(Duration::from_millis(400)).await;
+        }
+        assert_eq!(updates.next(), Some(cleared()));
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_same_source_while_it_loads_does_not_start_again() {
+        let (store, _cached, covers, mut updates) = setup().await;
+        let decoding = hold_decoding().await;
+        covers.show(jpeg(20, 20));
+        sleep(Duration::from_millis(600)).await;
+        covers.show(jpeg(20, 20));
+        sleep(Duration::from_millis(600)).await;
+        // The second runs from the first call.
+        assert_eq!(updates.next(), Some(cleared()));
+        drop(decoding);
+        let loaded = next(&mut updates).await;
+        assert_eq!(loaded, shown(&store.load(jpeg(20, 20)).await.unwrap()));
+    }
+
+    #[cfg(feature = "artwork-download")]
+    #[tokio::test]
+    async fn a_source_that_failed_is_tried_again() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        use crate::artwork::download::tests::{Reply, Server, provider};
+
+        provider();
+        let online = std::sync::Arc::new(AtomicBool::new(false));
+        let server = Server::start({
+            let online = online.clone();
+            move |_| match online.load(Ordering::SeqCst) {
+                true => Reply::Image(jpeg(30, 30)),
+                false => Reply::Status(500),
+            }
+        })
+        .await;
+        let (_store, _cached, covers, mut updates) = setup().await;
+        let url = format!("{}/logo.jpg", server.url);
+        covers.show(url.as_str());
+        assert_eq!(next(&mut updates).await, cleared());
+
+        online.store(true, Ordering::SeqCst);
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(61)).await;
+        tokio::time::resume();
+        covers.show(url.as_str());
+        let update = next(&mut updates).await;
+        assert!(update["media_image_url"].is_string(), "{update:?}");
     }
 
     #[tokio::test(start_paused = true)]

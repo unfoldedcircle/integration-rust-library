@@ -45,6 +45,18 @@ What the Remote UI does, and what follows from it:
 | It logs the URL of a failed download | a source with a token is better loaded by the driver |
 | It does not read the small, medium and large image | all sizes stay off by default |
 
+The formats, read from the source of both Remote UIs and their builds on 2026-12-16, not tested:
+
+| | JPEG, PNG | GIF | WebP |
+| --- | --- | --- | --- |
+| Integration API | documented | not documented | not documented |
+| Qt UI on the Remote | yes | yes, part of Qt | very likely: the build includes the Qt module for it |
+| Qt UI, desktop builds | yes | yes | no: the build leaves the module out |
+| Flutter UI | yes | yes | yes |
+
+So the library keeps converting WebP and GIF. It costs little, works with every UI, and an animation
+would only show its first image or cost energy.
+
 The Integration API documents 420 x 420 as the size of the large image and 480 x 480 for thumbnails. The
 library uses 480 x 480 for both, as the maintainers asked.
 
@@ -264,7 +276,8 @@ else goes to the WebSocket handshake as today, malformed requests included. This
 today.
 
 `hyper` runs HTTP/1.1 without keep-alive. Once a request is recognised, its connection slot is given
-back and one of 8 download slots is taken.
+back and one of 16 slots for artwork is taken. Only 8 of those requests may load their image: so one in
+the cache is served while thumbnails of a slow server load.
 
 Alternatives:
 
@@ -280,8 +293,9 @@ Alternatives:
 
 A Remote that has a WebSocket connection can reach the port, so the library has no case today in which it
 must choose base64 by itself, except for an image that does not fit in the cache (decision 6). `Embedded` is for a proxy that passes only WebSocket. It is decided once at
-start. The data URI is made while loading, so reporting stays synchronous: at 80 % JPEG quality, at most
-128 KiB. It is never repeated for the other sizes, and not used for thumbnails over 32768 characters
+start. The data URI is made while loading, so reporting stays synchronous. The
+JPEG or PNG image of the cache is sent as it is. Over 128 KiB it is made a JPEG image with 80 % quality,
+with transparent pixels on black, the background of the UI. It is never repeated for the other sizes, and not used for thumbnails over 32768 characters
 (existing rule).
 
 ### 5. The key names the artwork
@@ -379,7 +393,8 @@ A separate feature, because drivers that get bytes need neither an HTTP client n
 
 `for_player` starts a task that reads the latest source from a `watch` channel. A new source or `clear`
 drops the running load. Other users of the same source are not affected: a load shared by several
-callers runs in its own task. After 1 second without a result the old image is cleared: long enough for
+callers runs in its own task. After 1 second without a result the old image is cleared, counted from the first source that replaces it,
+so that skipping through tracks does not extend it: long enough for
 a cached or local image to replace it without flicker, short enough that a wrong cover does not stay.
 
 A driver that sets `image_url` itself calls `clear` first, so that a late result does not replace it.
@@ -389,16 +404,16 @@ A driver that sets `image_url` itself calls `clear` first, so that a late result
 | What | Bound | When exceeded |
 | --- | --- | --- |
 | Download | 8 MiB, 10 s, 5 redirects | error |
-| Downloads at a time | 4 | wait |
+| Downloads at a time | 4 | wait, within the 10 s; then an error that is not remembered |
 | Source image | 4096 px per side, 64 MiB decoded | error |
 | Decoding at a time | 1 | wait |
 | Cache on disk | 100 MB, `UC_ARTWORK_CACHE_SIZE_MB` | least recently used removed, except artwork in use; if that is not enough, not written and sent as base64 |
 | Cache in memory, if there is none on disk | 8 MiB | least recently used removed, except artwork in use; if that is not enough, sent as base64 |
-| Remembered sources | 1000 | least recently used forgotten, except artwork in use (at most one per media player); its URL gives 404 if it is not cached |
+| Remembered sources | 1000, with at most 16 MiB of image bytes | least recently used forgotten, except artwork in use (at most one per media player); its URL gives 404 if it is not cached |
 | Remembered failures | 256, 60 s each | oldest forgotten |
 | Request head | 8 KiB, 10 s | connection dropped |
-| Served requests at a time | 8, 30 s each | 503; dropped |
-| Base64 image | 128 KiB | attribute `null`, warning |
+| Served requests at a time | 16, of which 8 load their image, 30 s each | 503; dropped |
+| Base64 image | 128 KiB | made a JPEG image; if that is over it too, attribute `null`, warning |
 
 Worst case in memory: about 32 MiB of downloads and 64 MiB for decoding. Usual covers need a few MiB.
 
@@ -426,6 +441,10 @@ Worst case in memory: about 32 MiB of downloads and 64 MiB for decoding. Usual c
 
 **Trade-offs**
 
+- [A JPEG image that was cut off is accepted] → The decoder shows the part that is there, and so do the
+  UIs. A stricter check could refuse images that work. Damaged PNG data is refused.
+- [One server that does not answer takes all 4 download slots] → Others wait at most 10 seconds and are
+  not remembered as failed. A limit per server can follow if this is seen in practice.
 - [Images are readable without the token of the driver] → A Remote downloads them without it. Names are
   hashes and nothing is listed.
   - A driver that runs on the Remote listens on 127.0.0.1, so only the device itself can reach them.

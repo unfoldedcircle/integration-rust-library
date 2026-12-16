@@ -45,6 +45,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, Shared};
+use tokio::sync::Semaphore;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
@@ -68,6 +69,10 @@ use crate::entity::{EntityHandle, MediaPlayer};
 const DEFAULT_CACHE_MB: u32 = 100;
 /// How many sources are remembered, besides those of artwork in use.
 const MAX_SOURCES: usize = 1000;
+/// How many bytes of deferred images are kept in memory until they are loaded.
+const MAX_HELD: usize = 16 * 1024 * 1024;
+/// How many requests of Remotes load their image at a time.
+const MAX_LOADING: usize = 8;
 /// How many failed sources are remembered.
 const MAX_FAILURES: usize = 256;
 /// How long a failed source is not loaded again.
@@ -81,8 +86,7 @@ pub enum ArtworkDelivery {
     /// not fit in the cache is sent as base64.
     #[default]
     Automatic,
-    /// A base64 data URI of a JPEG image in the message, for a proxy that passes only
-    /// WebSocket. Only the normal size is sent; an image over 128 KiB, and deferred artwork,
+    /// A base64 data URI of the image in the message, for a proxy that passes only WebSocket. Only the normal size is sent; an image over 128 KiB, and deferred artwork,
     /// is not sent at all.
     Embedded,
 }
@@ -220,6 +224,10 @@ struct Inner {
     cache: Cache,
     state: Mutex<State>,
     loads: Mutex<HashMap<String, Load>>,
+    /// Counts the calls of `clear`.
+    cleared: AtomicU64,
+    /// The requests of Remotes that may still load their image.
+    loading: Semaphore,
     /// Ends the loads when the driver stops.
     stop: CancellationToken,
     /// Whether the warning about deferred artwork and base64 was logged.
@@ -234,10 +242,17 @@ struct State {
     in_use: HashMap<String, usize>,
     /// The sources of artwork, by name.
     sources: HashMap<String, Remembered>,
-    /// Sources that failed, by the name of the source, and when.
-    failures: HashMap<String, (ArtworkError, Instant)>,
+    /// Sources that failed, by the name of the source.
+    failures: HashMap<String, Failure>,
     /// Counts the uses of sources.
     tick: u64,
+}
+
+struct Failure {
+    error: ArtworkError,
+    at: Instant,
+    /// The variant of the source that failed.
+    variant: u64,
 }
 
 struct Remembered {
@@ -269,6 +284,8 @@ pub(crate) enum Served {
     },
     NotFound,
     Failed,
+    /// Too many requests are loading their image.
+    Busy,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -292,6 +309,8 @@ impl ArtworkStore {
             cache: Cache::new(settings.dir, settings.limit),
             state: Mutex::default(),
             loads: Mutex::default(),
+            cleared: AtomicU64::new(0),
+            loading: Semaphore::new(MAX_LOADING),
             stop,
             warned_deferred: AtomicBool::new(false),
             #[cfg(feature = "artwork-download")]
@@ -339,7 +358,7 @@ impl ArtworkStore {
     ///
     /// The 1000 most recently used sources are remembered, and those of artwork in use; a
     /// Remote that requests artwork whose source was forgotten gets nothing. Bytes are kept in
-    /// memory until they are loaded. Deferred artwork has no base64 form: with
+    /// memory until they are loaded, at most 16 MiB of all images. Deferred artwork has no base64 form: with
     /// [`ArtworkDelivery::Embedded`] it is not sent.
     pub fn defer(&self, source: impl Into<ArtworkSource>) -> Artwork {
         let source = source.into();
@@ -414,6 +433,7 @@ impl ArtworkStore {
     pub async fn clear(&self) -> Result<(), ArtworkError> {
         let prefix = self.scope.as_deref().map(|scope| format!("{scope}-"));
         let within = |name: &str| prefix.as_deref().is_none_or(|p| name.starts_with(p));
+        self.inner.cleared.fetch_add(1, Ordering::SeqCst);
         lock(&self.inner.loads).retain(|name, load| {
             if within(name) {
                 load.cancel.cancel();
@@ -452,6 +472,7 @@ impl ArtworkStore {
             return self.resolve(name).await;
         }
         let stem = stem(name, size);
+        let cleared = self.inner.cleared.load(Ordering::SeqCst);
         if let Some(image) = self.inner.cache.get(&stem).await {
             return Served::Image {
                 image,
@@ -462,8 +483,16 @@ impl ArtworkStore {
             Served::Image { image, cacheable } => match image.fit(size.dimensions()).await {
                 Ok(image) => {
                     if cacheable {
-                        let protected = self.inner.protected();
-                        self.inner.cache.put(&stem, &image, &protected).await;
+                        // On a task of its own: a request that ends leaves no half-kept image.
+                        let (inner, image) = (self.inner.clone(), image.clone());
+                        let put = tokio::spawn(async move {
+                            let protected = inner.protected();
+                            inner.cache.put(&stem, &image, &protected).await;
+                            if inner.cleared.load(Ordering::SeqCst) != cleared {
+                                let _ = inner.cache.remove(Some(&stem)).await;
+                            }
+                        });
+                        let _ = put.await;
                     }
                     Served::Image { image, cacheable }
                 }
@@ -476,6 +505,7 @@ impl ArtworkStore {
     /// The normal image of the artwork `name`: from the cache, or loaded from its source.
     async fn resolve(&self, name: &str) -> Served {
         if let Some(image) = self.inner.cache.get(&stem(name, Size::Normal)).await {
+            self.release(name);
             return Served::Image {
                 image,
                 cacheable: true,
@@ -497,13 +527,25 @@ impl ArtworkStore {
             inner: self.inner.clone(),
             scope,
         };
+        // The first of several sources, which has a name of its own.
+        if let [first, _, ..] = source.items.as_slice() {
+            let first = source::name(store.scope.as_deref(), [first.key.as_str()]);
+            if let Some(image) = self.inner.cache.get(&stem(&first, Size::Normal)).await {
+                self.release(name);
+                return Served::Image {
+                    image,
+                    cacheable: true,
+                };
+            }
+        }
+        let Ok(_loading) = self.inner.loading.try_acquire() else {
+            return Served::Busy;
+        };
         let dropped = |origin: &Origin| matches!(origin, Origin::Dropped);
         match store.load_items(&source).await {
             Ok((loaded, index)) => {
-                // The cache keeps the bytes of a deferred source now.
-                let bytes = |origin: &Origin| matches!(origin, Origin::Bytes(_));
-                if loaded.kept && source.items.iter().any(|item| bytes(&item.origin)) {
-                    store.remember(name, source.without_bytes());
+                if loaded.kept {
+                    self.release(name);
                 }
                 Served::Image {
                     image: loaded.image,
@@ -520,13 +562,22 @@ impl ArtworkStore {
         }
     }
 
+    /// Drops the bytes of a deferred source: the cache keeps its image now.
+    fn release(&self, name: &str) {
+        if let Some(remembered) = lock(&self.inner.state).sources.get_mut(name)
+            && remembered.source.held() > 0
+        {
+            remembered.source = remembered.source.without_bytes();
+        }
+    }
+
     fn name_of(&self, source: &ArtworkSource) -> String {
         let keys = source.items.iter().map(|item| item.key.as_str());
         source::name(self.scope.as_deref(), keys)
     }
 
-    /// Remembers the source of the artwork `name`. The least recently used one is forgotten if
-    /// there are too many, unless its artwork is in use.
+    /// Remembers the source of the artwork `name`. The least recently used ones are forgotten
+    /// if there are too many or they hold too many bytes, unless their artwork is in use.
     fn remember(&self, name: &str, source: ArtworkSource) {
         let mut state = lock(&self.inner.state);
         state.tick += 1;
@@ -536,16 +587,20 @@ impl ArtworkStore {
             used: state.tick,
         };
         state.sources.insert(name.to_owned(), remembered);
-        if state.sources.len() > MAX_SOURCES {
+        let mut held: usize = state.sources.values().map(|r| r.source.held()).sum();
+        while state.sources.len() > MAX_SOURCES || held > MAX_HELD {
+            let too_many = state.sources.len() > MAX_SOURCES;
             let oldest = state
                 .sources
                 .iter()
-                .filter(|(name, _)| !state.in_use.contains_key(*name))
+                .filter(|(other, _)| *other != name && !state.in_use.contains_key(*other))
+                .filter(|(_, remembered)| too_many || remembered.source.held() > 0)
                 .min_by_key(|(_, remembered)| remembered.used)
                 .map(|(name, _)| name.clone());
-            if let Some(oldest) = oldest {
-                state.sources.remove(&oldest);
-            }
+            let Some(forgotten) = oldest.and_then(|oldest| state.sources.remove(&oldest)) else {
+                break;
+            };
+            held -= forgotten.source.held();
         }
     }
 
@@ -567,7 +622,7 @@ impl ArtworkStore {
         if let Some(image) = self.inner.cache.get(&stem(&name, Size::Normal)).await {
             return Ok(Loaded { image, kept: true });
         }
-        if let Some(error) = self.inner.failure(&name) {
+        if let Some(error) = self.inner.failure(&name, item.variant()) {
             return Err(error);
         }
         let load = {
@@ -576,7 +631,7 @@ impl ArtworkStore {
                 Some(load) => load.result.clone(),
                 None if matches!(item.origin, Origin::Dropped) => return Err(not_cached()),
                 None => {
-                    let load = Inner::start(&self.inner, name.clone(), item.origin.clone());
+                    let load = Inner::start(&self.inner, name.clone(), item);
                     let result = load.result.clone();
                     loads.insert(name, load);
                     result
@@ -601,16 +656,22 @@ impl ArtworkStore {
 
 impl Inner {
     /// Starts to load a source on a task of its own.
-    fn start(inner: &Arc<Self>, name: String, origin: Origin) -> Load {
+    fn start(inner: &Arc<Self>, name: String, item: &source::Item) -> Load {
+        let (origin, variant) = (item.origin.clone(), item.variant());
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let cancel = inner.stop.child_token();
         let task = {
             let (inner, cancel) = (inner.clone(), cancel.clone());
             tokio::spawn(async move {
-                let result = tokio::select! {
+                let image = tokio::select! {
                     () = cancel.cancelled() => Err(cleared()),
-                    result = inner.fetch_and_keep(&name, origin, &cancel) => result,
+                    image = inner.fetch_and_fit(origin) => image,
+                };
+                // Not ended by a `clear`: a file that is being written could not be removed.
+                let result = match image {
+                    Ok(image) => inner.keep(&name, image, &cancel).await,
+                    Err(error) => Err(error),
                 };
                 {
                     let mut loads = lock(&inner.loads);
@@ -621,8 +682,10 @@ impl Inner {
                 }
                 if let Err(error) = &result
                     && !cancel.is_cancelled()
+                    // Nothing is known about the source.
+                    && *error != ArtworkError::Busy
                 {
-                    inner.fail(&name, error.clone());
+                    inner.fail(&name, error.clone(), variant);
                 }
                 result
             })
@@ -637,12 +700,7 @@ impl Inner {
         }
     }
 
-    async fn fetch_and_keep(
-        &self,
-        name: &str,
-        origin: Origin,
-        cancel: &CancellationToken,
-    ) -> Result<Loaded, ArtworkError> {
+    async fn fetch_and_fit(&self, origin: Origin) -> Result<Image, ArtworkError> {
         let bytes = match origin {
             #[cfg(feature = "artwork-download")]
             Origin::Request(request) => self.downloader.get(&request).await?,
@@ -650,8 +708,18 @@ impl Inner {
             Origin::Bytes(bytes) => bytes,
             Origin::Dropped => return Err(not_cached()),
         };
-        let image = Image::from_bytes(bytes)?;
-        let image = image.fit(Size::Normal.dimensions()).await?;
+        Image::from_bytes(bytes)?
+            .fit(Size::Normal.dimensions())
+            .await
+    }
+
+    /// Writes a loaded image to the cache, unless its load was cancelled.
+    async fn keep(
+        &self,
+        name: &str,
+        image: Image,
+        cancel: &CancellationToken,
+    ) -> Result<Loaded, ArtworkError> {
         if cancel.is_cancelled() {
             return Err(cleared());
         }
@@ -665,27 +733,37 @@ impl Inner {
         Ok(Loaded { image, kept })
     }
 
-    /// The error of a source that failed less than a minute ago.
-    fn failure(&self, name: &str) -> Option<ArtworkError> {
+    /// The error of a source that failed less than a minute ago, unless it was requested in
+    /// another way then, such as with another token.
+    fn failure(&self, name: &str, variant: u64) -> Option<ArtworkError> {
         let mut state = lock(&self.state);
-        let (error, at) = state.failures.get(name)?;
-        if at.elapsed() < FAILURE_TIME {
-            return Some(error.clone());
+        let failure = state.failures.get(name)?;
+        if failure.at.elapsed() < FAILURE_TIME && failure.variant == variant {
+            return Some(failure.error.clone());
         }
         state.failures.remove(name);
         None
     }
 
-    fn fail(&self, name: &str, error: ArtworkError) {
+    fn fail(&self, name: &str, error: ArtworkError, variant: u64) {
         let mut state = lock(&self.state);
         if state.failures.len() >= MAX_FAILURES {
-            let oldest = state.failures.iter().min_by_key(|(_, (_, at))| *at);
+            let oldest = state.failures.iter().min_by_key(|(_, failure)| failure.at);
             if let Some(oldest) = oldest.map(|(name, _)| name.clone()) {
                 state.failures.remove(&oldest);
             }
         }
-        let failure = (error, Instant::now());
+        let at = Instant::now();
+        let failure = Failure { error, at, variant };
         state.failures.insert(name.to_owned(), failure);
+    }
+
+    /// Whether the image of artwork is at hand: in the cache, or in the artwork itself.
+    async fn holds(&self, artwork: &Artwork) -> bool {
+        match &artwork.0 {
+            Form::Reference { name, .. } => self.cache.contains(&stem(name, Size::Normal)).await,
+            Form::Embedded(_) => true,
+        }
     }
 
     /// The names of the images that must not be removed to make room: those of artwork in
@@ -755,7 +833,7 @@ mod tests {
         match store.serve(name(artwork), size).await {
             Served::Image { image, cacheable } => Some((image, cacheable)),
             Served::NotFound => None,
-            Served::Failed => panic!("failed"),
+            Served::Failed | Served::Busy => panic!("failed"),
         }
     }
 
@@ -845,11 +923,12 @@ mod tests {
         let dir = TestDir::new();
         let settings = settings(Some(&dir), ArtworkDelivery::Embedded, 100_000_000);
         let store = ArtworkStore::new(settings, CancellationToken::new());
+        // A PNG image stays one, with its transparency.
         let artwork = store.load(png(30, 30)).await.unwrap();
         assert!(
             embedded(&artwork)
                 .unwrap()
-                .starts_with("data:image/jpeg;base64,")
+                .starts_with("data:image/png;base64,")
         );
         let cached = store
             .load(ArtworkSource::from(jpeg(10, 10)).with_key("k"))
@@ -942,6 +1021,71 @@ mod tests {
         }
         assert!(served(&store, &first, Size::Normal).await.is_none());
         assert!(served(&store, &kept, Size::Normal).await.is_some());
+    }
+
+    #[tokio::test]
+    async fn deferred_bytes_are_not_kept_for_long() {
+        let store = ArtworkStore::detached();
+        let held = || -> usize {
+            let state = lock(&store.inner.state);
+            state.sources.values().map(|r| r.source.held()).sum()
+        };
+        // Deferred again when the image is in the cache: dropped at the next request.
+        store.load(jpeg(50, 50)).await.unwrap();
+        let artwork = store.defer(jpeg(50, 50));
+        assert_eq!(held(), jpeg(50, 50).len());
+        assert!(served(&store, &artwork, Size::Normal).await.is_some());
+        assert_eq!(held(), 0);
+
+        // Never requested: at most 16 MiB, the latest ones.
+        let mib = Bytes::from(vec![0; 1024 * 1024]);
+        for n in 0..20 {
+            store.defer(ArtworkSource::from(mib.clone()).with_key(n.to_string()));
+        }
+        assert_eq!(held(), MAX_HELD);
+        let key = |n: u32| source::name(None, [format!("key:{n}").as_str()]);
+        let state = lock(&store.inner.state);
+        assert!(!state.sources.contains_key(&key(3)) && state.sources.contains_key(&key(4)));
+    }
+
+    #[tokio::test]
+    async fn images_in_the_cache_are_served_while_others_load() {
+        let store = ArtworkStore::detached();
+        let cached = store.load(jpeg(10, 10)).await.unwrap();
+        let fallback = store.defer(ArtworkSource::from(jpeg(10, 10)).or(png(1, 1)));
+        let deferred = store.defer(jpeg(20, 20));
+        let _loading = store.inner.loading.acquire_many(MAX_LOADING as u32).await;
+        assert!(served(&store, &cached, Size::Normal).await.is_some());
+        assert!(served(&store, &fallback, Size::Normal).await.is_some());
+        let busy = store.serve(name(&deferred), Size::Normal).await;
+        assert!(matches!(busy, Served::Busy));
+    }
+
+    #[tokio::test]
+    async fn clear_removes_images_that_are_being_written() {
+        // At any moment of the load.
+        for steps in 0..60 {
+            let dir = TestDir::new();
+            let store = store(&dir);
+            let device = store.scoped("device-1");
+            let load = tokio::spawn({
+                let device = device.clone();
+                async move { device.load(jpeg(40, 40)).await }
+            });
+            // A load that starts after the `clear` keeps its image.
+            while lock(&store.inner.loads).is_empty() && !load.is_finished() {
+                tokio::task::yield_now().await;
+            }
+            for _ in 0..steps {
+                tokio::time::sleep(Duration::from_micros(50)).await;
+            }
+            device.clear().await.unwrap();
+            let _ = load.await.unwrap();
+            // What a blocking thread may still do.
+            tokio::time::sleep(Duration::from_millis(2)).await;
+            let left = std::fs::read_dir(&dir.0).unwrap().count();
+            assert_eq!(left, 0, "after {steps} steps");
+        }
     }
 
     #[tokio::test]
@@ -1080,6 +1224,21 @@ mod tests {
                 Err(ArtworkError::Status(404))
             );
             assert_eq!(server.paths().len(), 2);
+        }
+
+        #[tokio::test]
+        async fn a_failure_does_not_apply_to_a_request_with_another_token() {
+            provider();
+            let server = Server::start(|_| Reply::Status(401)).await;
+            let request = |token: &str| {
+                ImageRequest::new(format!("{}/cover.jpg", server.url)).header("X-Token", token)
+            };
+            let store = ArtworkStore::detached();
+            for (token, requests) in [("old", 1), ("old", 1), ("new", 2)] {
+                let error = store.load(request(token)).await;
+                assert_eq!(error, Err(ArtworkError::Status(401)));
+                assert_eq!(server.paths().len(), requests, "{token}");
+            }
         }
 
         #[tokio::test]

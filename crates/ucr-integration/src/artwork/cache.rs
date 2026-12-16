@@ -15,6 +15,7 @@ use bytes::Bytes;
 use tokio::sync::OnceCell;
 use tracing::{debug, warn};
 
+use super::delivery::Size;
 use super::image::{Image, ImageFormat};
 
 /// How many bytes of images are kept in memory without a usable directory.
@@ -152,12 +153,22 @@ impl Cache {
             let _ = touch.and_then(|file| file.set_modified(SystemTime::now()));
             Ok::<_, io::Error>(bytes)
         });
-        if let Ok(Ok(bytes)) = read.await
-            && bytes.len() as u64 == len
-            && let Ok(image) = Image::from_bytes(bytes)
-            && image.format() == format
-        {
-            return Some(image);
+        match read.await {
+            Ok(Ok(bytes)) => {
+                if bytes.len() as u64 == len
+                    && let Ok(image) = Image::from_bytes(bytes)
+                    && image.format() == format
+                {
+                    return Some(image);
+                }
+            }
+            Ok(Err(error)) if error.kind() == io::ErrorKind::NotFound => {}
+            // Such as too many open files: the image is there, and may be read the next time.
+            Ok(Err(error)) => {
+                warn!(%error, "cannot read artwork from the cache");
+                return None;
+            }
+            Err(_) => return None,
         }
         debug!(stem, "an artwork file is damaged or gone: it is removed");
         self.remove_entries(vec![stem.to_owned()]).await;
@@ -195,6 +206,8 @@ impl Cache {
     /// removed.
     pub(crate) async fn remove(&self, prefix: Option<&str>) -> Result<(), io::Error> {
         self.ready().await;
+        // After an image that is being written, which is then removed as well.
+        let _writing = self.writing.lock().await;
         let stems: Vec<String> = {
             let index = self.index();
             let stems = index.entries.keys();
@@ -361,6 +374,18 @@ fn extension(format: ImageFormat) -> Option<&'static str> {
     }
 }
 
+/// Whether the library names an image like this: 32 hex digits for the key, after those of
+/// the scope if there is one, and a size.
+fn is_ours(stem: &str) -> bool {
+    let Some((name, size)) = stem.rsplit_once('-') else {
+        return false;
+    };
+    let hex = |part: &str| {
+        part.len() == 32 && part.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    };
+    Size::parse(size).is_some() && name.splitn(2, '-').all(hex)
+}
+
 /// Whether writing failed because the disk or a quota is full.
 fn no_space(error: &io::Error) -> bool {
     matches!(
@@ -369,8 +394,8 @@ fn no_space(error: &io::Error) -> bool {
     )
 }
 
-/// Reads the images of the directory, and removes empty and temporary files. Fails if the
-/// directory cannot be created, read or written.
+/// Reads the images of the directory, and removes empty and temporary ones. Files the library
+/// did not name are left alone. Fails if the directory cannot be created, read or written.
 fn scan(dir: &Path) -> io::Result<HashMap<String, Entry>> {
     fs::create_dir_all(dir)?;
     let probe = dir.join(".probe.tmp");
@@ -383,8 +408,15 @@ fn scan(dir: &Path) -> io::Result<HashMap<String, Entry>> {
         let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
             continue;
         };
-        if name.ends_with(".tmp") {
-            let _ = fs::remove_file(&path);
+        // `.<stem>.<number>.tmp`
+        if let Some(temporary) = name.strip_prefix('.')
+            && let Some(temporary) = temporary.strip_suffix(".tmp")
+        {
+            if let Some((stem, _)) = temporary.split_once('.')
+                && is_ours(stem)
+            {
+                let _ = fs::remove_file(&path);
+            }
             continue;
         }
         let Some((stem, format)) = name.rsplit_once('.').and_then(|(stem, extension)| {
@@ -393,10 +425,7 @@ fn scan(dir: &Path) -> io::Result<HashMap<String, Entry>> {
                 "png" => ImageFormat::Png,
                 _ => return None,
             };
-            let valid = stem
-                .bytes()
-                .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase() || b == b'-');
-            valid.then(|| (stem.to_owned(), format))
+            is_ours(stem).then(|| (stem.to_owned(), format))
         }) else {
             continue;
         };
@@ -467,6 +496,11 @@ pub(crate) mod tests {
         HashSet::new()
     }
 
+    /// A stem as the library makes it, from one hex digit.
+    fn stem(digit: char) -> String {
+        format!("{}-normal", digit.to_string().repeat(32))
+    }
+
     fn files(dir: &Path) -> Vec<String> {
         let mut names: Vec<String> = fs::read_dir(dir)
             .unwrap()
@@ -480,14 +514,14 @@ pub(crate) mod tests {
     async fn images_are_found_again_after_a_restart() {
         let dir = TestDir::new();
         let cache = Cache::new(Some(dir.0.clone()), 1_000_000);
-        assert!(cache.put("a-normal", &image(), &none()).await);
-        assert_eq!(cache.get("a-normal").await, Some(image()));
-        assert_eq!(files(&dir.0), ["a-normal.jpg"]);
+        assert!(cache.put(&stem('a'), &image(), &none()).await);
+        assert_eq!(cache.get(&stem('a')).await, Some(image()));
+        assert_eq!(files(&dir.0), [stem('a') + ".jpg"]);
 
         let restarted = Cache::new(Some(dir.0.clone()), 1_000_000);
-        assert!(restarted.contains("a-normal").await);
-        assert_eq!(restarted.get("a-normal").await, Some(image()));
-        assert_eq!(restarted.get("b-normal").await, None);
+        assert!(restarted.contains(&stem('a')).await);
+        assert_eq!(restarted.get(&stem('a')).await, Some(image()));
+        assert_eq!(restarted.get(&stem('b')).await, None);
     }
 
     #[tokio::test]
@@ -553,24 +587,24 @@ pub(crate) mod tests {
     async fn a_lowered_limit_applies_at_the_first_write() {
         let dir = TestDir::new();
         let cache = Cache::new(Some(dir.0.clone()), 1_000_000);
-        for stem in ["a-normal", "b-normal", "c-normal", "d-normal"] {
-            assert!(cache.put(stem, &image(), &none()).await);
+        for stem in ['a', 'b', 'c', 'd'].map(stem) {
+            assert!(cache.put(&stem, &image(), &none()).await);
         }
         let restarted = Cache::new(Some(dir.0.clone()), len() * 2);
-        assert!(restarted.put("e-normal", &image(), &none()).await);
-        assert_eq!(files(&dir.0), ["d-normal.jpg", "e-normal.jpg"]);
+        assert!(restarted.put(&stem('e'), &image(), &none()).await);
+        assert_eq!(files(&dir.0), [stem('d') + ".jpg", stem('e') + ".jpg"]);
     }
 
     #[tokio::test]
     async fn a_lowered_limit_applies_at_the_first_use() {
         let dir = TestDir::new();
         let cache = Cache::new(Some(dir.0.clone()), 1_000_000);
-        for stem in ["a-normal", "b-normal", "c-normal", "d-normal"] {
-            assert!(cache.put(stem, &image(), &none()).await);
+        for stem in ['a', 'b', 'c', 'd'].map(stem) {
+            assert!(cache.put(&stem, &image(), &none()).await);
         }
         let restarted = Cache::new(Some(dir.0.clone()), len() * 2);
-        assert!(restarted.contains("d-normal").await);
-        assert_eq!(files(&dir.0), ["c-normal.jpg", "d-normal.jpg"]);
+        assert!(restarted.contains(&stem('d')).await);
+        assert_eq!(files(&dir.0), [stem('c') + ".jpg", stem('d') + ".jpg"]);
     }
 
     #[tokio::test]
@@ -627,34 +661,64 @@ pub(crate) mod tests {
     async fn leftovers_and_damaged_files_are_removed() {
         let dir = TestDir::new();
         fs::create_dir_all(&dir.0).unwrap();
-        fs::write(dir.0.join(".a-normal.3.tmp"), b"half").unwrap();
-        fs::write(dir.0.join("b-normal.jpg"), b"").unwrap();
-        fs::write(dir.0.join("c-normal.jpg"), b"not an image").unwrap();
-        fs::write(dir.0.join("other.txt"), b"left alone").unwrap();
+        let file = |digit| stem(digit) + ".jpg";
+        fs::write(dir.0.join(format!(".{}.3.tmp", stem('a'))), b"half").unwrap();
+        fs::write(dir.0.join(file('b')), b"").unwrap();
+        fs::write(dir.0.join(file('c')), b"not an image").unwrap();
+        // Files of the driver are left alone, whatever happens.
+        let others = [".a.3.tmp", "default-cover.png", "other.txt"];
+        for name in others {
+            fs::write(dir.0.join(name), b"").unwrap();
+        }
+        let others = others.map(str::to_owned).to_vec();
         let cache = Cache::new(Some(dir.0.clone()), 1_000_000);
-        assert!(!cache.contains("b-normal").await);
-        assert_eq!(files(&dir.0), ["c-normal.jpg", "other.txt"]);
-        assert_eq!(cache.get("c-normal").await, None);
-        assert_eq!(files(&dir.0), ["other.txt"]);
+        assert!(!cache.contains(&stem('b')).await);
+        assert_eq!(files(&dir.0).len(), others.len() + 1);
+        assert_eq!(cache.get(&stem('c')).await, None);
+        assert_eq!(files(&dir.0), others);
 
         // A file that changed its length.
-        assert!(cache.put("d-normal", &image(), &none()).await);
-        fs::write(dir.0.join("d-normal.jpg"), &image().bytes()[..100]).unwrap();
-        assert_eq!(cache.get("d-normal").await, None);
-        assert_eq!(files(&dir.0), ["other.txt"]);
+        assert!(cache.put(&stem('d'), &image(), &none()).await);
+        fs::write(dir.0.join(file('d')), &image().bytes()[..100]).unwrap();
+        assert_eq!(cache.get(&stem('d')).await, None);
+        cache.remove(None).await.unwrap();
+        assert_eq!(files(&dir.0), others);
     }
 
     #[tokio::test]
     async fn the_images_of_a_scope_are_removed_after_a_restart() {
         let dir = TestDir::new();
         let cache = Cache::new(Some(dir.0.clone()), 1_000_000);
-        for stem in ["s1-a-normal", "s1-a-small", "s2-a-normal", "b-normal"] {
-            assert!(cache.put(stem, &image(), &none()).await);
+        let scoped =
+            |scope: char, digit| format!("{}-{}", scope.to_string().repeat(32), stem(digit));
+        let small = scoped('1', 'a').replace("normal", "small");
+        for stem in [scoped('1', 'a'), small, scoped('2', 'a'), stem('b')] {
+            assert!(cache.put(&stem, &image(), &none()).await);
         }
         let restarted = Cache::new(Some(dir.0.clone()), 1_000_000);
-        restarted.remove(Some("s1-")).await.unwrap();
-        assert_eq!(files(&dir.0), ["b-normal.jpg", "s2-a-normal.jpg"]);
+        let scope = format!("{}-", "1".repeat(32));
+        restarted.remove(Some(&scope)).await.unwrap();
+        let left = [scoped('2', 'a') + ".jpg", stem('b') + ".jpg"];
+        assert_eq!(files(&dir.0), left);
         restarted.remove(None).await.unwrap();
         assert!(files(&dir.0).is_empty());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_image_that_cannot_be_read_for_a_moment_is_kept() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TestDir::new();
+        let cache = Cache::new(Some(dir.0.clone()), 1_000_000);
+        assert!(cache.put("a-normal", &image(), &none()).await);
+        let path = dir.0.join("a-normal.jpg");
+        let mode = |mode| fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+        mode(0o000);
+        // As root every file can be read.
+        if fs::read(&path).is_err() {
+            assert_eq!(cache.get("a-normal").await, None);
+        }
+        mode(0o644);
+        assert_eq!(cache.get("a-normal").await, Some(image()));
     }
 }

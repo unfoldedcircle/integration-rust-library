@@ -29,8 +29,9 @@ use crate::artwork::{self, ArtworkStore, Served};
 const MAX_HEAD: usize = 8 * 1024;
 /// The most headers of a request that is looked at.
 const MAX_HEADERS: usize = 64;
-/// How many requests for artwork are served at a time.
-const MAX_SERVED: usize = 8;
+/// How many requests for artwork are served at a time. Twice as many as may load their image,
+/// so that images in the cache are served while others load.
+const MAX_SERVED: usize = 16;
 /// How long serving a request may take.
 const SERVE_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a Remote may keep an image.
@@ -248,6 +249,7 @@ async fn answer<B>(store: &ArtworkStore, request: Request<B>) -> Response<Full<B
             response
         }
         Served::NotFound => status(StatusCode::NOT_FOUND),
+        Served::Busy => status(StatusCode::SERVICE_UNAVAILABLE),
         Served::Failed => {
             let mut response = status(StatusCode::BAD_GATEWAY);
             let no_store = HeaderValue::from_static("no-store");
