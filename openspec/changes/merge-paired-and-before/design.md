@@ -21,7 +21,11 @@ changes from the setup's.
 ## Decisions
 
 - **`before` is the device as the setup took its copy.** The run keeps the list of devices it
-  read on the device page, or, without one, the list when the first pairing starts. `merge`
+  read on the device page, or, without one, the list when the first pairing or an own action
+  starts (the action from the review of #157: without it, an action without a device that
+  returns a stored device got `None`, and a `merge` that keeps the stored value dropped the
+  action's change). After a pairing, `edited` is what `pair` returned, so only the values that
+  `pair` and the settings pages set are worth comparing; the rustdoc says so. `merge`
   gets the entry with the stored device's id, or `None` if that device was stored only later.
   What differs between `before` and `stored` is the driver's; between `before` and `edited`,
   the setup's. Alternative: document a rule without `before`; rejected, the driver can't know.

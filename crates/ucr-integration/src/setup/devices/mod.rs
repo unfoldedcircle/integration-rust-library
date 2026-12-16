@@ -260,13 +260,18 @@ pub trait DeviceSetup: Send + Sync + 'static {
     /// of a configured device, an own [`action`](Self::action), or the pairing of a device
     /// that is configured already, as in a reset.
     ///
-    /// - `before`: the device as it was stored when the setup took its copy, when the user
-    ///   chose the device or the pairing started; `None` if it was stored only later.
+    /// - `before`: the device as it was stored when the setup took its copy: when the user
+    ///   chose the device on the device page, or else when the first pairing or the own action
+    ///   started. With several devices paired in one setup, it is older than the pairing of
+    ///   the later ones. `None` if the device was stored only after that.
     /// - `stored`: the device as it is stored now. What differs from `before` is what the
     ///   running driver stored meanwhile, such as an address it learned with
     ///   [`DeviceStore::update`](crate::config::DeviceStore::update).
     /// - `edited`: the device of the setup. What differs from `before` is what the user or
-    ///   the pairing changed.
+    ///   the pairing changed. After a pairing, `edited` is the device that
+    ///   [`pair`](Self::pair) returned, not a copy of `before`: compare only the values that
+    ///   `pair` and the settings pages set. A `pair` that reads the store itself has a later
+    ///   copy than `before`.
     ///
     /// Keep the driver's changes where the setup did not change the same value, and keep the
     /// id of `edited`. Not called for a restored device, or one without a stored device of its

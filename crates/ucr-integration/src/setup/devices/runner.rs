@@ -656,6 +656,10 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
             return Err(self.bug("no action to run"));
         };
         let id = device.as_ref().map(|device| device.id().to_owned());
+        // Without a device page, the devices before the action, for `merge`.
+        if self.before.is_none() {
+            self.before = Some(flow.devices.all());
+        }
         let first_page = self.ui.ctx.values().clone();
         self.ui.start(first_page, self.expert);
         let abort = self.ui.ctx.abort_signal();

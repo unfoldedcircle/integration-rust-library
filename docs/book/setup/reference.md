@@ -62,10 +62,12 @@ it learned with `DeviceStore::update`, is lost unless `merge` keeps it. The flow
 in place of a stored one with the same id, in the same change of the store: after the settings pages, an own action,
 or the pairing of a device that is configured already, as in a reset. It gets three devices:
 
-- `before`: the device as it was stored when the setup took its copy, when the user chose it on the device page or the
-  first pairing started; `None` if the device was stored only later;
+- `before`: the device as it was stored when the setup took its copy: when the user chose it on the device page, or
+  else when the first pairing or the own action started. With several devices paired in one setup, it is older than the
+  pairing of the later ones. `None` if the device was stored only after that;
 - `stored`: the device as it is stored now. What differs from `before` is the driver's;
-- `edited`: the device of the setup. What differs from `before` is the user's or the pairing's.
+- `edited`: the device of the setup. What differs from `before` is the user's or the pairing's. After a pairing it is
+  the device `pair` returned, not a copy of `before`: compare only the values that `pair` and the settings pages set.
 
 ```rust
 fn merge(&self, before: Option<&Tv>, stored: &Tv, edited: Tv) -> Tv {

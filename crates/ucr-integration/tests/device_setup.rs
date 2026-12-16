@@ -250,6 +250,7 @@ impl DeviceSetup for TvSetup {
         tv.port = u16::try_from(port).map_err(|_| SetupError::invalid_input("Not a port"))?;
         tv.volume_step = input.parse("volume_step")?;
         match tv.volume_step {
+            6 => tv.address = "10.0.0.66".into(),
             7 => tv.id = "7".into(),
             8 => tv.id = "1".into(),
             9 => {
@@ -286,6 +287,10 @@ impl DeviceSetup for TvSetup {
                 Ok(None)
             }
             ("new", None) => Ok(Some(self::tv("6"))),
+            ("move", None) => Ok(Some(Tv {
+                address: "10.0.0.77".into(),
+                ..self::tv("1")
+            })),
             ("steal", Some(tv)) => Ok(Some(Tv {
                 id: "1".into(),
                 ..tv
@@ -937,6 +942,53 @@ async fn what_the_driver_stores_during_the_settings_is_kept() {
     );
     // `merge` got the device as the setup took it.
     assert!(setup.tvs.calls().contains(&"merge 10.0.0.1".to_owned()));
+}
+
+#[tokio::test]
+async fn a_value_the_setup_and_the_driver_both_change_is_the_setup_s() {
+    let mut setup = setup_with(&[tv("1")]).await;
+    let mut remote = setup.remote().await;
+    start(&mut remote, true).await;
+    assert_eq!(page(&mut remote).await.0, "Configuration mode");
+    answer(&mut remote, json!({ "action": "configure" })).await;
+    assert_eq!(page(&mut remote).await.0, "Connection");
+    // The driver learns an address; the settings page sets another one (volume step 6).
+    let moved = |tv: &mut Tv| tv.address = "10.0.0.99".into();
+    assert!(setup.devices.update("1", moved).await.unwrap());
+    setup.change().await;
+    answer(&mut remote, json!({ "volume_step": "6", "port": "8080" })).await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+
+    let mut old = tv("1");
+    moved(&mut old);
+    let new = Tv {
+        address: "10.0.0.66".into(),
+        volume_step: 6,
+        ..tv("1")
+    };
+    assert_eq!(setup.change().await, DeviceChange::Updated { old, new });
+}
+
+#[tokio::test]
+async fn an_own_action_without_a_device_merges_with_the_device_before() {
+    let actions = vec![MenuAction::new("move", "Move TV 1")];
+    let mut setup = setup_with_flow(&[tv("1")], TvSetup::with_actions(actions), |f| f).await;
+    let mut remote = setup.remote().await;
+    start(&mut remote, true).await;
+    assert_eq!(page(&mut remote).await.0, "Configuration mode");
+    answer(&mut remote, json!({ "action": "move" })).await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+
+    // The action changed the address: `before` is the stored device, so the action wins.
+    let new = Tv {
+        address: "10.0.0.77".into(),
+        ..tv("1")
+    };
+    assert_eq!(
+        setup.change().await,
+        DeviceChange::Updated { old: tv("1"), new }
+    );
+    assert_eq!(setup.tvs.calls(), ["move none", "merge 10.0.0.1"]);
 }
 
 #[tokio::test]
