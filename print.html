@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-cb312fcc.js";
+            window.path_to_searchindex_js = "searchindex-e6e5833f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-897801d8.js"></script>
@@ -1816,7 +1816,8 @@ when it is offered, <code>add</code> otherwise, and <code>reset</code> for <code
 </div>
 <p>An action for a device asks for the device on the <strong>device page</strong> (<code>device</code>): a dropdown of the configured devices
 (<code>device</code>), titled with the label of the action. For <code>configure</code> it lists only the devices with a settings form. With
-one device to choose from, and always with <code>single_device</code>, the page is skipped. The other actions need no device and
+one device to choose from, and always with <code>single_device</code>, the page is skipped, except for <code>remove</code>: the user confirms
+a removal on the page, also of the only device. The other actions need no device and
 show no device page. The Integration API cannot show a field depending on another one, so the menu cannot ask for a
 device only for some actions.</p>
 <p>With <code>with_log_level</code>, the menu has the action <code>log_level</code> as its last entry. It shows a page where the user overrides
