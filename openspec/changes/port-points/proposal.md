@@ -13,9 +13,9 @@
 
 ## What Changes
 
-- The rustdoc of `RemoteCommand::SendSequence` states the order: each command is repeated before
-  the next, `A A B B`, as the remote entity documentation says ("how many times each command
-  shall be repeated") and as the existing drivers send it.
+- The rustdoc of `RemoteCommand::SendSequence` states the order: the whole sequence is repeated,
+  `A B A B`, as the maintainers of the Integration API decided. The example `long_command`, which
+  repeated each command, repeats the sequence.
 - `name()` on every typed command enum returns its command id of the Integration API; a simple
   command returns its name.
 - `ShutdownSignal`: catches Ctrl-C and SIGTERM from its creation on, and is a future for

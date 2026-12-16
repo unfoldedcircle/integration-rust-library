@@ -176,9 +176,9 @@ pub enum RemoteCommand {
     SendSequence {
         /// The names of the commands, in order.
         sequence: Vec<String>,
-        /// How many times to send each command; 1 for once. A Remote that sends 0 means once,
-        /// too. Each command is repeated before the next one: `[A, B]` with `repeat: 2` is
-        /// `A A B B`, not `A B A B`.
+        /// How many times to send the whole sequence; 1 for once. A Remote that sends 0 means
+        /// once, too. The sequence is repeated, not each command: `[A, B]` with `repeat: 2` is
+        /// `A B A B`, not `A A B B`.
         repeat: u32,
         /// The pause between the commands. `None` if the Remote did not say: the driver picks a
         /// delay that suits the commands and the device.

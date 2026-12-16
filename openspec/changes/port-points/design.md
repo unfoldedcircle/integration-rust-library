@@ -19,9 +19,14 @@ table of its own, and stops cleanly on a signal during its start.
 
 ## Decisions
 
-- **The order is `A A B B`.** The remote entity documentation says "how many times each command
-  shall be repeated", and the Python drivers of the Remote repeat each command before the next.
-  Only the rustdoc changes: the library passes `repeat` on and does not send.
+- **The order is `A B A B`: the sequence is repeated, not each command.** Decided by the
+  maintainers of the Integration API. The remote entity documentation, "how many times each
+  command shall be repeated", reads as `A A B B` and is corrected in the API repository. The
+  Node.js library documents "repeat count of the sequence", and the Home Assistant integrations
+  that the Home Assistant driver forwards `repeat` to repeat the whole list. Some Python drivers
+  repeat each command and are told so. The core forwards `repeat` and defines no order. The
+  library passes `repeat` on and does not send, so only the rustdoc and the example
+  `long_command`, which repeated each command, change.
 - **`name()` maps to the `uc_api` names** with `as_ref()`, in an exhaustive match, so a new
   variant needs a name to compile and the names are the ones `parse_command` reads. A
   `MediaPlayerCommand::Digit` above 9, which no Remote sends, is named `digit_9`. A test reads

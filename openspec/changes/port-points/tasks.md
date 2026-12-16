@@ -2,7 +2,7 @@
 
 ## 1. Commands
 
-- [x] 1.1 `src/entity/remote.rs`: the order of a repeated sequence in the rustdoc of `SendSequence`
+- [x] 1.1 `src/entity/remote.rs`: the order of a repeated sequence in the rustdoc of `SendSequence`; the example `long_command` repeats the sequence
 - [x] 1.2 `src/entity/*.rs`: `name()` on the ten typed command enums; a test that each command id reads back as itself
 
 ## 2. Stop signal

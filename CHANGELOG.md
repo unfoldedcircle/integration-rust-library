@@ -34,8 +34,9 @@ _Changes in the next release_
 - `ShutdownSignal`: catches Ctrl-C and SIGTERM from its creation on, for `Integration::run_until`. A driver with a long
   start creates it first in `main`, so a stop signal during the start ends it cleanly as well; the template does so.
   `run_until_shutdown` catches the signals only from its call on.
-- The rustdoc of `RemoteCommand::SendSequence` says that each command is repeated before the next one: `[A, B]` with
-  `repeat: 2` is `A A B B`.
+- The rustdoc of `RemoteCommand::SendSequence` says that `repeat` repeats the whole sequence, not each command:
+  `[A, B]` with `repeat: 2` is `A B A B`. The example `long_command` repeated each command and now repeats the
+  sequence.
 - For the tests of a command handler, with the feature `testing`: `EntityHandle::for_test(id)` returns a handle of no
   running driver and the `ReportedUpdates` of it. `CommandError::status` is public, and `Entity::definition()` returns
   the definition as a Remote receives it.
