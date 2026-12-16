@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-f2794c81.js";
+            window.path_to_searchindex_js = "../searchindex-bf465671.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-897801d8.js"></script>
@@ -182,7 +182,22 @@
 <p><strong>A first setup</strong>, after the first page. The first page of the library has the choice <code>setup_mode</code> between setting up a
 new device (<code>new</code>, selected) and restoring a backup (<code>restore</code>). A restore shows the backup page empty; the pasted list
 becomes the devices, without the steps below. A driver with a first page of its own adds <code>DeviceSetupFlow::restore_field</code>
-to it to offer the restore.</p>
+to it to offer the restore (<code>with_setup_form</code>). A first page in <code>setup_data_schema</code> of <code>driver.json</code> needs the same
+dropdown, written out; without it, a first setup never restores:</p>
+<pre><code class="language-json">{
+  "id": "setup_mode",
+  "label": { "en": "Setup" },
+  "field": {
+    "dropdown": {
+      "value": "new",
+      "items": [
+        { "id": "new", "label": { "en": "Set up a new device" } },
+        { "id": "restore", "label": { "en": "Restore a backup" } }
+      ]
+    }
+  }
+}
+</code></pre>
 <ol>
 <li><strong>Search</strong> (<code>search</code>): an address that may stay empty, and the fields the driver adds with <code>search_field</code>. Without
 a search page (<code>without_search_page</code>), the setup starts at the next step.</li>

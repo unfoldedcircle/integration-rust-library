@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-f2794c81.js";
+            window.path_to_searchindex_js = "searchindex-bf465671.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-897801d8.js"></script>
@@ -1765,7 +1765,22 @@ storage, in every language of the library, and the driver cannot get them wrong.
 <p><strong>A first setup</strong>, after the first page. The first page of the library has the choice <code>setup_mode</code> between setting up a
 new device (<code>new</code>, selected) and restoring a backup (<code>restore</code>). A restore shows the backup page empty; the pasted list
 becomes the devices, without the steps below. A driver with a first page of its own adds <code>DeviceSetupFlow::restore_field</code>
-to it to offer the restore.</p>
+to it to offer the restore (<code>with_setup_form</code>). A first page in <code>setup_data_schema</code> of <code>driver.json</code> needs the same
+dropdown, written out; without it, a first setup never restores:</p>
+<pre><code class="language-json">{
+  "id": "setup_mode",
+  "label": { "en": "Setup" },
+  "field": {
+    "dropdown": {
+      "value": "new",
+      "items": [
+        { "id": "new", "label": { "en": "Set up a new device" } },
+        { "id": "restore", "label": { "en": "Restore a backup" } }
+      ]
+    }
+  }
+}
+</code></pre>
 <ol>
 <li><strong>Search</strong> (<code>search</code>): an address that may stay empty, and the fields the driver adds with <code>search_field</code>. Without
 a search page (<code>without_search_page</code>), the setup starts at the next step.</li>
@@ -2227,7 +2242,9 @@ backup page.</p>
 pasted back replaces all devices. A text that is not a list of devices, a device without an id, or an id twice is
 refused on the same page, and nothing changes. The backup contains what the devices store, credentials included. A
 first setup can restore a backup as well: with <code>restore</code> as the value of <code>setup_mode</code> on the first page
-(<code>restore_field()</code>), it shows the backup page empty, and the pasted list becomes the devices.</p>
+(<code>restore_field()</code>, or the same dropdown in <code>setup_data_schema</code> of <code>driver.json</code>, see
+<a href="#what-the-user-sees">The standard flow</a>), it shows the backup page empty, and the pasted list becomes
+the devices.</p>
 <h2 id="devicesetup"><a class="header" href="#devicesetup"><code>DeviceSetup</code></a></h2>
 <p>The part of the setup that differs from driver to driver.</p>
 <div class="table-wrapper">
@@ -2307,7 +2324,7 @@ to <code>pair</code>.</p>
 <tr><td><code>ask(form)</code></td><td>Shows a form and returns the values.</td></tr>
 <tr><td><code>ask_again(message)</code></td><td>Shows the form of the last <code>ask</code> again, unchanged, with the message, and returns the new values. The Remote keeps what the user entered. Without an <code>ask</code> before it in the same conversation, the setup fails with <code>Other</code> and an error in the log.</td></tr>
 <tr><td><code>confirm(page)</code></td><td>Shows a confirmation and returns when the user continues. To show it again with what went wrong, give it a <code>Confirmation::error</code>. A declined confirmation fails as aborted.</td></tr>
-<tr><td><code>wait_for(page, work)</code></td><td>Shows a confirmation while the work runs, and returns the value of the work when it is done, without waiting for the user. The next page or the result replaces the page. If the user continues first, the work goes on. Declined or aborted: the work is dropped, and it fails as aborted. No time limit of its own; the setup timeout applies.</td></tr>
+<tr><td><code>wait_for(page, work)</code></td><td>Shows a confirmation while the work runs, and returns the value of the work when it is done, without waiting for the user. The next page or the result replaces the page. If the user continues first, the work goes on. Declined or aborted: the work is dropped, and it fails as aborted. No time limit of its own; the setup timeout applies if one is set.</td></tr>
 <tr><td><code>answers()</code></td><td>The values entered before the conversation: of the first page, the search page and the choice page; a later page wins for the same id. In an action, the values of the first page.</td></tr>
 <tr><td><code>expert()</code></td><td>Whether the user chose the enhanced options (<code>with_expert_options</code>): the conversation may ask for more.</td></tr>
 <tr><td><code>discovery()</code></td><td><code>discovery::Discovery</code>, to find devices in the network.</td></tr>
