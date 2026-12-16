@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-8f80050c.js";
+            window.path_to_searchindex_js = "../searchindex-96f995c1.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-2042b890.js"></script>
@@ -489,6 +489,7 @@ configuration itself, with <code>config::ConfigStore</code> for example, and onl
 <tr><td><code>DeviceSetupFlow::select_many</code></td><td><code>setup_hub</code></td></tr>
 <tr><td><code>DeviceSetupFlow::with_texts</code>, <code>SetupUi::text</code>, <code>SetupUi::format</code></td><td><code>setup_media</code> (<code>with_texts</code> also <code>setup_tv</code>)</td></tr>
 <tr><td><code>DeviceSetupFlow::with_log_level</code>, the log level action</td><td><code>setup_hub</code>, <code>devices</code></td></tr>
+<tr><td><code>LogHandle::with_driver_targets</code>: debug for the driver only</td><td><code>setup_hub</code></td></tr>
 <tr><td><code>SettingsContext::expert</code>, a page only in the advanced setup</td><td><code>devices</code></td></tr>
 <tr><td>The backup and the restore page</td><td>the menu of the advanced setup of every standard flow</td></tr>
 <tr><td><code>DeviceSetup::Found</code> of its own type</td><td><code>setup_media</code>, <code>setup_hub</code></td></tr>

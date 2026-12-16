@@ -35,7 +35,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-8f80050c.js";
+            window.path_to_searchindex_js = "searchindex-96f995c1.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-2042b890.js"></script>
@@ -240,7 +240,7 @@ ucr-integration = { git = "https://github.com/unfoldedcircle/integration-rust-sd
 </tbody>
 </table>
 </div>
-<p>A level the user chose as an override wins over the default. See <a href="#changing-the-level-at-runtime">Changing the level at
+<p>A level or filter the user chose as an override wins over the default. See <a href="#changing-the-level-at-runtime">Changing the level at
 runtime</a>.</p>
 <p><code>UC_LOG_LEVEL</code> takes <code>trace</code>, <code>debug</code>, <code>info</code>, <code>warn</code> (or <code>warning</code>) and <code>error</code>, in any case. A value that is not a
 level is ignored, and the default is info.</p>
@@ -293,7 +293,7 @@ the prefix <code>F_</code>, and a message of several lines stays one entry. The 
 lines are written as without the feature.</p>
 <h2 id="changing-the-level-at-runtime"><a class="header" href="#changing-the-level-at-runtime">Changing the level at runtime</a></h2>
 <p>A user can’t set environment variables for a driver that runs on the Remote. The <code>LogHandle</code> that <code>logging::init</code>
-returns changes the level while the driver runs:</p>
+returns changes the levels while the driver runs:</p>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -301,32 +301,80 @@ returns changes the level while the driver runs:</p>
 </thead>
 <tbody>
 <tr><td><code>set_level(level)</code></td><td>sets the level until the driver ends</td></tr>
+<tr><td><code>set_filter(&amp;filter)</code></td><td>sets the levels of a <code>logging::Filter</code> until the driver ends</td></tr>
 <tr><td><code>level()</code></td><td>the current level</td></tr>
 <tr><td><code>default_level()</code></td><td>the level without an override</td></tr>
-<tr><td><code>override_level(Some(level))</code></td><td>sets the level and keeps it, also after a restart</td></tr>
-<tr><td><code>override_level(None)</code></td><td>sets the default level again and forgets the override</td></tr>
-<tr><td><code>overridden_level()</code></td><td>the override, if there is one</td></tr>
+<tr><td><code>override_level(Some(level))</code>, <code>override_filter(Some(filter))</code></td><td>sets the level or the filter and keeps it, also after a restart</td></tr>
+<tr><td><code>override_level(None)</code>, <code>override_filter(None)</code></td><td>sets the default again and forgets the override</td></tr>
+<tr><td><code>overridden_level()</code>, <code>overridden_filter()</code></td><td>the override, if there is one; <code>overridden_level</code> only if it is a level</td></tr>
+<tr><td><code>with_driver_targets(targets)</code></td><td>names the targets of the driver’s own code, for the override field</td></tr>
+<tr><td><code>driver_filter(level)</code></td><td>the filter of the level for the driver’s targets only</td></tr>
 <tr><td><code>level_field(id, label)</code></td><td>a dropdown of the levels, with the current one selected</td></tr>
-<tr><td><code>override_field(id, label, default)</code></td><td>a dropdown of <code>default</code> and the levels, with the override selected</td></tr>
+<tr><td><code>override_field(id, label, default)</code></td><td>a dropdown of <code>default</code>, the levels and the driver’s targets, with the override selected</td></tr>
+<tr><td><code>offers(value)</code></td><td>whether the value is one of <code>override_field</code>’s</td></tr>
+<tr><td><code>override_from_field(value)</code></td><td>applies and keeps the override of a value of <code>override_field</code></td></tr>
 </tbody>
 </table>
 </div>
-<p>The levels per target of <code>RUST_LOG</code> stay with every change.</p>
-<p><code>override_level</code> is async. It keeps the override in the file <code>log_level.json</code> in the configuration directory
-(<code>UC_CONFIG_HOME</code>, or else the current directory). <code>logging::init</code> starts with that level, whatever <code>UC_LOG_LEVEL</code>
-says. A file that doesn’t hold a level is ignored with a warning. If the file can’t be written, <code>override_level</code>
-returns a <code>ConfigError</code>, and the level is set all the same until the driver ends.</p>
-<p><code>logging::parse_override</code> turns the value of <code>override_field</code> into an override: <code>None</code> for <code>default</code>
-(<code>logging::DEFAULT_LEVEL</code>), or else the level of that name.</p>
+<p><strong>A filter</strong> is written as <code>RUST_LOG</code> is: a level and <code>target=level</code> entries, such as <code>info,my_driver=debug</code>. A level
+is a filter too. Its levels are laid over those the driver has without it, by target:</p>
+<ol>
+<li>the built-in level of <code>mdns_sd</code>, info;</li>
+<li><code>RUST_LOG</code>;</li>
+<li>the filter of the driver: set with <code>set_filter</code>, or kept as an override.</li>
+</ol>
+<p>The levels are computed again from these layers at each change. A later layer replaces the default level if it has
+one, and the level of each target it names; the other targets have the levels of the layers below. The driver has one
+filter at a time: a new one, a level, or <code>default</code> replaces the one before, and nothing of it stays. After “Debug for
+this driver only” and then “default”, the driver’s targets are back at the levels of <code>RUST_LOG</code>, the built-in ones or
+the default level. A filter set with <code>set_filter</code> lasts until the driver ends; a kept override applies again at the
+next start.</p>
+<p>With <code>RUST_LOG=debug,noisy=info,my_driver::net=trace</code>, the filter <code>my_driver=debug</code>:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Target</th><th>Level</th><th>Why</th></tr>
+</thead>
+<tbody>
+<tr><td>any other</td><td>debug</td><td>the default level of <code>RUST_LOG</code>; the filter has none</td></tr>
+<tr><td><code>noisy</code></td><td>info</td><td>from <code>RUST_LOG</code>; the filter doesn’t name it</td></tr>
+<tr><td><code>my_driver</code></td><td>debug</td><td>from the filter</td></tr>
+<tr><td><code>my_driver::net</code></td><td>trace</td><td>from <code>RUST_LOG</code>: the longest target that matches wins</td></tr>
+</tbody>
+</table>
+</div>
+<p>A target applies to every record whose target starts with its text: <code>my_driver</code> covers <code>my_driver::net</code>, and also a
+crate <code>my_driver_utils</code>.</p>
+<p><strong>Debug for the driver only.</strong> Name the targets of the driver, usually its crate name, and the library’s:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let log = ucr_integration::logging::init()
+    .with_driver_targets([env!("CARGO_CRATE_NAME"), "ucr_integration"]);
+<span class="boring">}</span></code></pre>
+<p><code>override_field</code> then also offers “Debug for this driver only” and “Trace for this driver only”: the driver’s targets
+at debug or trace, everything else at the default level. Name <code>ucr_integration</code> as above: the library’s lines, such as
+the messages with the Remote and the setup, are often the ones a bug report needs. The choice is kept as “the driver’s
+targets” (<code>driver:debug</code>), not as their names, so a later version of the driver with other targets applies it to its
+own. The targets are shared by all clones of the handle, also those made before.</p>
+<p><code>override_level</code>, <code>override_filter</code> and <code>override_from_field</code> are async. They keep the override in the file
+<code>log_level.json</code> in the configuration directory (<code>UC_CONFIG_HOME</code>, or else the current directory), as the text of the
+filter, a level as its name as before, or <code>driver:debug</code> and <code>driver:trace</code>. <code>logging::init</code> starts with that override,
+whatever <code>UC_LOG_LEVEL</code> says. A file that doesn’t hold an override is ignored with a warning. If the file can’t be
+written, they return an error, and the override applies all the same until the driver ends.</p>
+<p><code>offers</code> checks a value of <code>override_field</code> and <code>override_from_field</code> applies it; a value the field doesn’t offer is
+refused with <code>OverrideError::NotOffered</code>. <code>driver_filter(level)</code> returns the filter of the driver items, for a driver
+that moves a setting of its own to it. A filter without levels, such as <code>driver_filter</code> without driver targets, is no
+override: <code>override_filter</code> sets the default again.</p>
 <p><strong>In the standard setup.</strong> Hand the <code>LogHandle</code> to the <a href="setup/standard-flow.html">standard flow</a>:</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
 </span>let log = ucr_integration::logging::init();
 let flow = DeviceSetupFlow::new(tv_setup, devices).with_log_level(log);
 <span class="boring">}</span></code></pre>
-<p>The menu of a later setup then has the action <code>log_level</code> (“Change the log level”) as its last entry. Its page has a
-note and a dropdown: “Default (info)”, with the default level in brackets, and the five levels. The choice is an
-override: it stays until the user sets it back to the default. The page needs no device. The examples
+<p>The menu of an advanced later setup then has the action <code>log_level</code> (“Change the log level”) as its last entry. Its page has a
+note and a dropdown: “Default (info)”, with the default level in brackets, the five levels, and with
+<code>with_driver_targets</code> the two items for the driver only. The choice is an override: it stays until the user sets it
+back to the default. A value the page didn’t offer shows the page again with an error. The page needs no device. The examples
 <a href="https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/devices.rs"><code>devices</code></a>
 and <a href="https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/setup_hub.rs"><code>setup_hub</code></a>
 use it.</p>
@@ -338,7 +386,7 @@ let input = ctx.ask(form).await?;
 log.set_level(input.parse("log_level")?);
 <span class="boring">}</span></code></pre>
 <p><code>level_field</code> changes the level of the running driver only. To keep it after a restart, use <code>override_field</code>,
-<code>parse_override</code> and <code>override_level</code>.</p>
+<code>offers</code> and <code>override_from_field</code>.</p>
 <h2 id="tracing-the-messages"><a class="header" href="#tracing-the-messages">Tracing the messages</a></h2>
 <p>Message tracing logs the Integration API messages a driver exchanges with a Remote:</p>
 <div class="table-wrapper">
@@ -394,7 +442,7 @@ not JSON is logged as its size: <code>&lt;12 bytes, not JSON&gt;</code>.</p>
 <tr><th>Level</th><th>What</th></tr>
 </thead>
 <tbody>
-<tr><td><code>warn</code></td><td>a <code>RUST_LOG</code> that can’t be read; a kept override that isn’t a level</td></tr>
+<tr><td><code>warn</code></td><td>a <code>RUST_LOG</code> that can’t be read; a kept override that can’t be read</td></tr>
 <tr><td><code>debug</code></td><td>traced messages; each step of the <a href="setup/standard-flow.html">standard flow</a> it enters or shows again, with its name and page id</td></tr>
 <tr><td><code>trace</code></td><td>the <code>voice_data</code> frames of a voice session, with incoming tracing</td></tr>
 </tbody>

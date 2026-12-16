@@ -35,7 +35,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-8f80050c.js";
+            window.path_to_searchindex_js = "searchindex-96f995c1.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-2042b890.js"></script>
@@ -280,7 +280,7 @@ not know are ignored.</p>
 <tr><td>An address field or an expert mode on its first setup page</td><td>the advanced setup of the standard flow: the checkbox <code>uc.expert</code> on the intro page in <code>driver.json</code>, see <a href="setup/pages.html">The pages of a setup</a></td></tr>
 <tr><td>A page that waits for a button press on the device, with a loop that polls</td><td><code>SetupUi::wait_for</code> in the standard flow, <code>SetupContext::wait_for</code> in an own flow</td></tr>
 <tr><td>Its own log setup for the systemd journal</td><td><code>logging::init</code></td></tr>
-<tr><td>A debug option in its setup</td><td><code>DeviceSetupFlow::with_log_level</code>, or <code>LogHandle::override_level</code> in an own flow</td></tr>
+<tr><td>A debug option in its setup</td><td><code>DeviceSetupFlow::with_log_level</code>, or <code>LogHandle::override_field</code> with <code>override_from_field</code> in an own flow; <code>LogHandle::with_driver_targets</code> for debug of the driver only</td></tr>
 <tr><td>A test client that plays the Remote</td><td><code>RemoteSimulator</code> of the crate <code>ucr-integration-testing</code>, see <a href="testing.html">Testing a driver</a></td></tr>
 </tbody>
 </table>
