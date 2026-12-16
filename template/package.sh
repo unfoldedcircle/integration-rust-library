@@ -17,6 +17,11 @@ if [ "${#VERSION}" -gt 20 ]; then
     exit 1
 fi
 
+# The intro page of the setup: without it the Remote sets the driver up without a setup.
+if ! grep -q '"setup_data_schema"' driver.json; then
+    echo "Warning: driver.json has no setup_data_schema: the driver has no setup." >&2
+fi
+
 cross build --release --target "$TARGET"
 
 DIST=target/dist/$DRIVER_ID

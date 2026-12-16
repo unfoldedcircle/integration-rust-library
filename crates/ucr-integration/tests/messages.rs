@@ -107,8 +107,16 @@ async fn the_driver_reports_its_metadata_and_versions() {
 
     let response = remote.request("get_driver_metadata", None).await.unwrap();
     assert_eq!(response["msg"], "driver_metadata");
+    let mut metadata = response["msg_data"].clone();
+    // The intro page of the test driver, as it is given.
+    let intro = metadata
+        .as_object_mut()
+        .unwrap()
+        .remove("setup_data_schema")
+        .unwrap();
+    assert_eq!(intro["settings"][1]["id"], "uc.expert");
     assert_eq!(
-        response["msg_data"],
+        metadata,
         json!({
             "driver_id": "test-driver",
             "name": { "en": "Test driver" },

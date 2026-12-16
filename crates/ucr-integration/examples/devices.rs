@@ -1,12 +1,12 @@
 //! A driver with several devices: the standard setup flow finds, pairs, configures and stores
 //! them, and the running driver follows the stored list. The devices are imaginary lamps: two
-//! are "found in the network", any other is reached by entering an address.
+//! are "found in the network", any other is reached by its address in the advanced setup.
 //!
 //! The driver's part of the setup: pairing waits on a page until the button of the lamp is
 //! "pressed" (after 3 seconds), two settings pages follow, and the menu of a later setup has
-//! an own action that lets a lamp blink, chosen on the device page. With the enhanced options
-//! ticked, a third settings page asks for the polling interval. The menu also offers the log
-//! level, as its last action.
+//! an own action that lets a lamp blink, chosen on the device page. With the advanced setup
+//! ticked on the intro page, a third settings page asks for the polling interval, and the menu
+//! also offers the backup, the restore and the log level.
 //!
 //! Run it with `cargo run --example devices`, register it in the Remote as an external
 //! integration with the URL `ws://<address of this computer>:9094` and start its setup.
@@ -40,7 +40,7 @@ struct Lamp {
     /// example has none.
     #[serde(default)]
     fade_ms: u32,
-    /// How often the driver asks the lamp for its state, in seconds: an enhanced option.
+    /// How often the driver asks the lamp for its state, in seconds: a setting of the advanced setup.
     #[serde(default = "default_poll_s")]
     poll_s: u32,
 }
@@ -126,7 +126,7 @@ impl DeviceSetup for LampSetup {
                     .unit("ms");
                 Some(Form::new(texts.text("settings.title")).field(fade))
             }
-            // Only when the user ticked the enhanced options.
+            // Only in the advanced setup, ticked on the intro page.
             "polling" if ctx.expert() => {
                 let poll = Field::number("poll_s", texts.text("settings.poll"), lamp.poll_s)
                     .min(5)
@@ -281,8 +281,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .language("en_US", include_str!("locales/devices/en_US.json"))
         .language("de_DE", include_str!("locales/devices/de_DE.json"))
         .build()?;
-    // The first page of the setup only says what the example does: the Remote keeps it until
-    // the version of the driver changes.
+    // The intro page says what the example does: the Remote keeps it until the version of
+    // the driver changes.
     let intro = Field::label("info", texts.text("intro.label"), texts.text("intro.text"));
     let metadata = DriverMetadata::new(
         "devices-example",
@@ -290,13 +290,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         env!("CARGO_PKG_VERSION"),
     )?
     // Its own port, so that several examples can run and be configured at once.
-    .with_port(9094)
-    .with_setup_form(Form::new(texts.text("intro.title")).field(intro));
+    .with_port(9094);
+    let intro = Form::new(texts.text("intro.title")).field(intro);
     let flow = DeviceSetupFlow::new(LampSetup { texts }, lamps.clone())
-        // A checkbox for the enhanced options on the first page and in the menu.
-        .with_expert_options()
-        // The menu of a later setup also offers the log level, as its last action.
+        // The menu of an advanced later setup also offers the log level, as its last action.
         .with_log_level(log);
+    // The intro page: what the example does, and the checkbox of the advanced setup.
+    let metadata = metadata.with_setup_form(intro.field(flow.advanced_field()));
     let integration = Integration::builder(metadata).setup(flow).bind().await?;
     info!("listening on {}", integration.local_addr());
 

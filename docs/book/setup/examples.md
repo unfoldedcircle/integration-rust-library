@@ -2,12 +2,12 @@
 
 Each example simulates its devices in the process: no hardware is needed. Run one, register it in the Remote as an
 external integration with the URL `ws://<address of this computer>:<port>`, and start its setup. Each has its own port,
-so several can run at once. Its first page says what it shows, and its texts are in
+so several can run at once. Its intro page says what it shows and has the checkbox of the advanced setup, and its texts are in
 [`examples/locales`](https://github.com/unfoldedcircle/integration-rust-sdk/tree/main/crates/ucr-integration/examples/locales), in English and German.
 
 | Example | Port | Shows |
 |---|---|---|
-| [`setup_tv`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/setup_tv.rs) | 9101 | the smallest standard flow: one device, an address, no pairing, one settings page |
+| [`setup_tv`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/setup_tv.rs) | 9101 | the smallest standard flow: one device, a pre-search page, no pairing, one settings page |
 | [`setup_media`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/setup_media.rs) | 9102 | a pairing that is a conversation, a choice field, an own action for a device |
 | [`setup_hub`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/setup_hub.rs) | 9103 | several devices at once, a page that moves on by itself, own actions, backup and log level pages |
 | [`setup_receiver`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/setup_receiver.rs) | 9104 | several settings pages with validation, `configure`, unit tests of the declared pages |
@@ -20,38 +20,45 @@ cargo run --example setup_tv
 
 ## `setup_tv`: the smallest standard flow
 
-A TV with an IP address and a pre-shared key, one per driver. The TV answers at any IPv4 address; its key is `0000`.
+A TV with a pre-shared key, one per driver. The imaginary TV is found in the network at 192.0.2.10; in the advanced
+setup it answers at any IPv4 address the user enters. Its key is `0000`.
 
 The flow has one device (`single_device`): the menu of a later setup has no `add` and no `remove`, no device page
-follows an action, and a new setup replaces the TV. The search page gets an own field for the key, and the catalog of the
-example words the note of the search page for TVs:
+follows an action, and a new setup replaces the TV. The catalog of the example words the note of the address page for
+TVs:
 
 ```rust
-let key = Field::password("key", texts.text("search.key")).pattern("^[0-9]{4}$");
-let setup = TvSetup {
-    texts: texts.clone(),
-};
 let flow = DeviceSetupFlow::new(setup, tvs.clone())
     .single_device()
-    .search_field(key)
-    // The catalog has its own note for the address of the search page,
-    // `setup.devices.address.note`.
+    // The catalog has its own note for the address page, `setup.devices.address.note`.
     .with_texts(&texts);
 ```
 
-`discover` gets what the user entered. It rejects an address that is not one, and a wrong key, with an error of
-invalid input: the library shows the search page again with the message, and the user corrects it. Without an address
-it finds nothing, and the library shows the search page again with "No device was found.":
+The search needs the key, so the driver has a pre-search page. On the address page of the advanced setup, its field
+follows the address:
 
 ```rust
-let Some(address) = search.address() else {
-    return Ok(Vec::new());
+fn search_form(&self, _ctx: &SearchContext) -> Option<Form> {
+    let texts = &self.texts;
+    let key = Field::password("key", texts.text("search.key")).pattern("^[0-9]{4}$");
+    Some(Form::new(texts.text("search.title")).field(key))
+}
+```
+
+`discover` gets what the user entered. It rejects an address that is not one, and a wrong key, with an error of
+invalid input: the library shows the address or the pre-search page again with the message, and the user corrects it:
+
+```rust
+// An error of invalid input shows the address or the pre-search page again with its
+// message.
+let address: Ipv4Addr = match search.address() {
+    Some(address) => address
+        .parse()
+        .map_err(|_| SetupError::invalid_input(self.texts.text("error.not_an_address")))?,
+    // A real driver searches the network with `search.discovery()`.
+    None => Ipv4Addr::new(192, 0, 2, 10),
 };
-// An error of invalid input shows the search page again with its message.
-let address: Ipv4Addr = address
-    .parse()
-    .map_err(|_| SetupError::invalid_input(self.texts.text("error.not_an_address")))?;
-// The value of the own field of the search page. A real driver asks the TV with it.
+// The value of the pre-search page. A real driver asks the TV with it.
 if search.values().get("key") != Some(KEY) {
     return Err(SetupError::invalid_input(
         self.texts.text("error.wrong_key"),
@@ -59,7 +66,7 @@ if search.values().get("key") != Some(KEY) {
 }
 ```
 
-One device at an entered address needs no choice page. The TV needs no pairing: `pair` returns it at once. The one
+The TV found in the network is shown on the choice page; one at an entered address needs no choice page. The TV needs no pairing: `pair` returns it at once. The one
 settings page is the default of `SETTINGS_PAGES`, `settings`; it follows the pairing, and the menu offers it as
 `configure`:
 
@@ -83,15 +90,16 @@ fn settings_form(&self, _page: &str, tv: &Tv, _ctx: &SettingsContext) -> Option<
 
 ## `setup_media`: a pairing that is a conversation
 
-Media players that pair like an Apple TV. Two are found in the network; the PIN is `1234`, and the imaginary user
-forgets to allow the Remote the first time.
+Media players that pair with a PIN and a confirmation on their screen, as the imaginary Foobar TV does. Two are found
+in the network; the PIN is `1234`, and the imaginary user forgets to allow the Remote the first time.
 
-There is no search page: the setup starts with the choice of the found players. The choice page has an own checkbox,
-which `pair` reads from `SetupUi::answers`:
+The players are only found in the network, so the advanced setup offers no address (`without_address_entry`). The
+setup starts with the choice of the found players. The choice page has an own checkbox, which `pair` reads from
+`SetupUi::answers`:
 
 ```rust
 let flow = DeviceSetupFlow::new(setup, players.clone())
-    .without_search_page()
+    .without_address_entry()
     .choice_field(global_volume)
     // `SetupUi::text` reads the texts of the conversation from it.
     .with_texts(&texts);
@@ -170,16 +178,16 @@ fn menu_actions(&self) -> Vec<MenuAction> {
 
 ## `setup_hub`: several hubs, a page that moves on by itself
 
-Hubs that are linked with a button, as Philips Hue bridges are. Two are found in the network, any other by its IP
-address. The imaginary user presses the link button too late the first time.
+Hubs that are linked with a button on the hub, as the imaginary Acme Hub is. Two are found in the network, any other
+by its IP address in the advanced setup. The imaginary user presses the link button too late the first time.
 
 The user can tick several hubs (`select_many`): each is linked and configured in turn, and all are stored in one
-write. If one fails, none is stored. The menu also offers the log level (`with_log_level`):
+write. If one fails, none is stored. The menu of the advanced setup also offers the log level (`with_log_level`):
 
 ```rust
 let flow = DeviceSetupFlow::new(HubSetup { texts }, hubs.clone())
     .select_many()
-    // The menu of a later setup also offers the log level, as its last action.
+    // The menu of an advanced later setup also offers the log level, as its last action.
     .with_log_level(log);
 ```
 
@@ -221,7 +229,7 @@ it, or replaces the device with its id.
 
 ## `setup_receiver`: several settings pages
 
-AV receivers that need no pairing. Two are found in the network, any other by its IP address. Their settings are two
+AV receivers that need no pairing. Two are found in the network, any other by its IP address in the advanced setup. Their settings are two
 declared pages:
 
 ```rust
@@ -316,18 +324,20 @@ configuration itself, with `config::ConfigStore` for example, and only if the se
 
 | Feature | Example |
 |---|---|
-| A static first page, `DriverMetadata::with_setup_form` | all |
+| A static intro page, `DriverMetadata::with_setup_form` | all |
+| The checkbox of the advanced setup, `DeviceSetupFlow::advanced_field` | every standard flow |
 | `DeviceSetupFlow::single_device` | `setup_tv` |
-| The search page with an address, `Search::address` | `setup_tv`, `setup_hub`, `setup_receiver` |
-| `DeviceSetupFlow::search_field`, `Search::values` | `setup_tv` |
-| Nothing found, or a rejected address: the search page again | `setup_tv` |
-| `DeviceSetupFlow::without_search_page` | `setup_media` |
+| The address page of the advanced setup, `Search::address` | `setup_tv`, `setup_hub`, `setup_receiver`, `devices` |
+| A pre-search page, `DeviceSetup::search_form`, `Search::values` | `setup_tv` |
+| A rejected address or key: the address or the pre-search page again | `setup_tv` |
+| `DeviceSetupFlow::without_address_entry` | `setup_media` |
 | `DeviceSetupFlow::choice_field`, `SetupUi::answers` | `setup_media` |
 | `DeviceSetupFlow::select_many` | `setup_hub` |
 | `DeviceSetupFlow::with_texts`, `SetupUi::text`, `SetupUi::format` | `setup_media` (`with_texts` also `setup_tv`) |
 | `DeviceSetupFlow::with_log_level`, the log level action | `setup_hub`, `devices` |
-| `DeviceSetupFlow::with_expert_options`, `SettingsContext::expert`, a page only with the enhanced options | `devices` |
-| The backup page | the menu of every standard flow |
+| `LogHandle::with_driver_targets`: debug for the driver only | `setup_hub` |
+| `SettingsContext::expert`, a page only in the advanced setup | `devices` |
+| The backup and the restore page | the menu of the advanced setup of every standard flow |
 | `DeviceSetup::Found` of its own type | `setup_media`, `setup_hub` |
 | `pair` without pages | `setup_tv`, `setup_receiver` |
 | `SetupUi::ask`, `SetupUi::ask_again` | `setup_media` |

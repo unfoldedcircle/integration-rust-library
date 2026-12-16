@@ -6,7 +6,7 @@
   },
   "intro": {
     "label": "About this example",
-    "text": "The standard setup flow with imaginary lamps: two are found in the network, any other is reached by its address. Pairing moves on by itself, two settings pages follow, and the menu of a later setup has an own action. With the enhanced options, a third page asks for the polling interval.",
+    "text": "The standard setup flow with imaginary lamps: two are found in the network, any other is reached by its address. Pairing moves on by itself, two settings pages follow, and the menu of a later setup has an own action. In the advanced setup, a third page asks for the polling interval.",
     "title": "Devices example"
   },
   "pairing": {

@@ -33,8 +33,16 @@ impl Driver {
     pub async fn start_with(
         configure: impl FnOnce(IntegrationBuilder) -> IntegrationBuilder,
     ) -> Self {
+        Self::start_from(metadata(), configure).await
+    }
+
+    /// Starts a driver with this metadata on a free local port with further settings.
+    pub async fn start_from(
+        metadata: DriverMetadata,
+        configure: impl FnOnce(IntegrationBuilder) -> IntegrationBuilder,
+    ) -> Self {
         // Not advertised: the tests connect by address, and many drivers run at once.
-        let builder = Integration::builder(metadata())
+        let builder = Integration::builder(metadata)
             .listen(([127, 0, 0, 1], 0))
             .mdns(false);
         let integration = configure(builder).bind().await.unwrap();
@@ -66,6 +74,8 @@ impl Driver {
     }
 }
 
+/// The metadata of the test driver, with an intro page that has the checkbox of the advanced
+/// setup of the standard flow.
 pub fn metadata() -> DriverMetadata {
     DriverMetadata::from_json(
         r#"{
@@ -73,7 +83,35 @@ pub fn metadata() -> DriverMetadata {
             "name": { "en": "Test driver" },
             "version": "1.2.3",
             "port": 9988,
-            "features": [{ "name": "auth.external_tokens" }]
+            "features": [{ "name": "auth.external_tokens" }],
+            "setup_data_schema": {
+                "title": { "en": "Test driver" },
+                "settings": [
+                    {
+                        "id": "info",
+                        "label": { "en": "Test driver" },
+                        "field": { "label": { "value": { "en": "A driver for the tests." } } }
+                    },
+                    {
+                        "id": "uc.expert",
+                        "label": { "en": "Advanced setup" },
+                        "field": { "checkbox": { "value": false } }
+                    }
+                ]
+            }
+        }"#,
+    )
+    .unwrap()
+}
+
+/// The metadata of the test driver without an intro page: a driver without setup.
+pub fn metadata_without_intro() -> DriverMetadata {
+    DriverMetadata::from_json(
+        r#"{
+            "driver_id": "test-driver",
+            "name": { "en": "Test driver" },
+            "version": "1.2.3",
+            "port": 9988
         }"#,
     )
     .unwrap()

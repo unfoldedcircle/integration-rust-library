@@ -19,7 +19,7 @@ use ucr_integration::config::{
 use ucr_integration::i18n::Catalog;
 use ucr_integration::setup::{
     Candidate, Confirmation, DeviceSetup, DeviceSetupFlow, Field, Form, InputValues, MenuAction,
-    Search, SettingsContext, SetupError, SetupUi,
+    Search, SearchContext, SettingsContext, SetupError, SetupUi,
 };
 use ucr_integration_testing::RemoteSimulator;
 
@@ -65,16 +65,17 @@ fn tv(id: &str) -> Tv {
 
 /// The TVs 1 and 2 are in the network, TV 3 and TV 4, which has zones, answer at their
 /// address only; the address `speakers` has TV 1, 2 and 5, the address `twice` has TV 1 twice
-/// and TV 2, the address `updated` has TV 11. The address `tv.local` is rejected, any other finds nothing. A value `first` of
-/// the search, as of the first page, is noted.
+/// and TV 2, the address `updated` has TV 11. The address `tv.local` is rejected, any other
+/// finds nothing. A value `first` of the search, as of the intro page, is noted. With
+/// `search_page`, a pre-search page "Region" asks for `first`; the region `none` finds nothing.
 ///
 /// Pairing asks for the PIN 1234; the PIN `as 1` pairs the device as TV 1, `fail` fails. The
 /// address `slow` and the PIN `slow` wait until the test releases them.
 ///
 /// The settings pages are `connection`, with the volume step and the port, for a TV with a
-/// port, `zones`, for a TV with zones, and `advanced`, with the enhanced options only.
-/// `expert_only` shows `connection` also only with the enhanced options. With the enhanced
-/// options, the search and the pairing are noted. A volume step of 7 changes the id of a device to 7, one of 8 to 1, and one
+/// port, `zones`, for a TV with zones, and with `expert_pages` `advanced`, only in the advanced
+/// setup. `expert_only` shows `connection` also only in the advanced setup. With `expert_pages`
+/// in the advanced setup, the search and the pairing are noted. A volume step of 7 changes the id of a device to 7, one of 8 to 1, and one
 /// of 9 waits until the test releases it.
 ///
 /// The settings pages don't change the address: the one stored meanwhile is kept.
@@ -91,8 +92,14 @@ struct TvSetup {
     settings: bool,
     /// Whether the network has no TVs.
     empty_network: bool,
-    /// Whether the page `connection` is shown with the enhanced options only.
+    /// Whether the page `connection` is shown in the advanced setup only.
     expert_only: bool,
+    /// Whether the advanced setup has the page `advanced` and is noted.
+    expert_pages: bool,
+    /// Whether the driver has a pre-search page.
+    search_page: bool,
+    /// Whether the pre-search page has a field `address` of its own.
+    own_address: bool,
     /// The own actions of the menu.
     actions: Vec<MenuAction>,
 }
@@ -105,6 +112,9 @@ impl Default for TvSetup {
             settings: true,
             empty_network: false,
             expert_only: false,
+            expert_pages: false,
+            search_page: false,
+            own_address: false,
             actions: vec![
                 MenuAction::for_device("repair", "Pair again"),
                 MenuAction::new("info", "Information"),
@@ -141,17 +151,37 @@ impl DeviceSetup for TvSetup {
     type Found = Tv;
     const SETTINGS_PAGES: &'static [&'static str] = &["connection", "zones", "advanced"];
 
+    fn search_form(&self, ctx: &SearchContext) -> Option<Form> {
+        let title = match ctx.adding() {
+            true => "Region of the new TV",
+            false => "Region",
+        };
+        let region = Field::text("first", "Region");
+        let mut form = Form::new(title).field(region);
+        if self.own_address {
+            // On the address page, the library's address is enough.
+            if !ctx.address_page() {
+                form = form.field(Field::text("address", "Address on the hub"));
+            }
+            // An id of the library is left out.
+            form = form.field(Field::text("uc.address", "Not the library's"));
+        }
+        self.search_page.then_some(form)
+    }
+
     async fn discover(&self, search: &Search) -> Result<Vec<Candidate<Tv>>, SetupError> {
         let address = search.address();
         self.called(format!("discover {}", address.unwrap_or("all")));
         if let Some(first) = search.values().get("first") {
             self.called(format!("search first {first}"));
         }
-        if search.expert() {
+        if search.expert() && self.expert_pages {
             self.called("search expert");
         }
         let found = match address {
-            None if self.empty_network => Vec::new(),
+            None if self.empty_network || search.values().get("first") == Some("none") => {
+                Vec::new()
+            }
             None => vec![tv("1"), tv("2")],
             Some("10.0.0.3") => vec![tv("3")],
             Some("10.0.0.4") => vec![Tv {
@@ -190,7 +220,7 @@ impl DeviceSetup for TvSetup {
         if let Some(first) = ui.answers().get("first") {
             self.called(format!("pair first {first}"));
         }
-        if ui.expert() {
+        if ui.expert() && self.expert_pages {
             self.called("pair expert");
         }
         let form = Form::new("Pairing").field(Field::text("pin", "PIN"));
@@ -224,7 +254,7 @@ impl DeviceSetup for TvSetup {
                 let zones = Field::number("zones", "Zones", tv.zones);
                 Some(Form::new("Zones").field(zones))
             }
-            "advanced" if ctx.expert() => {
+            "advanced" if ctx.expert() && self.expert_pages => {
                 let wake = Field::checkbox("wake", "Wake on LAN", false);
                 Some(Form::new("Advanced").field(wake))
             }
@@ -368,7 +398,7 @@ async fn setup_with_flow(
         assert_eq!(changes.next().await, Some(DeviceChange::Added(tv.clone())));
     }
     // The driver words one text of the pages for its devices.
-    let own = r#"{ "setup": { "devices": { "address": { "note": "Leave empty to search for TVs." } } } }"#;
+    let own = r#"{ "setup": { "devices": { "address": { "note": "Enter the IP address of the TV." } } } }"#;
     let own = Catalog::builder().language("en_US", own).build().unwrap();
     let flow = configure(DeviceSetupFlow::new(tvs.clone(), devices.clone()).with_texts(&own));
     let driver = Driver::start_with(|builder| builder.setup(flow)).await;
@@ -403,11 +433,40 @@ async fn setup_event(remote: &mut RemoteSimulator) -> Value {
     event["msg_data"].clone()
 }
 
+/// Starts a normal setup: the box of the advanced setup on the intro page is not ticked.
 async fn start(remote: &mut RemoteSimulator, reconfigure: bool) {
-    start_with(remote, reconfigure, json!({})).await;
+    start_with(remote, reconfigure, json!({ "uc.expert": "false" })).await;
 }
 
-/// Starts a setup with the values of the first page.
+/// Starts an advanced setup: the box on the intro page is ticked.
+async fn start_advanced(remote: &mut RemoteSimulator, reconfigure: bool) {
+    start_with(remote, reconfigure, json!({ "uc.expert": "true" })).await;
+}
+
+/// Chooses to enter the address on the advanced page, and enters it.
+async fn enter_address(remote: &mut RemoteSimulator, address: &str) {
+    assert_eq!(page(remote).await.0, "Advanced setup");
+    answer(remote, json!({ "uc.mode": "address" })).await;
+    assert_eq!(page(remote).await.0, "Address of the device");
+    answer(remote, json!({ "uc.address": address })).await;
+}
+
+/// Starts an advanced first setup with the device at the address.
+async fn start_at(remote: &mut RemoteSimulator, address: &str) {
+    start_advanced(remote, false).await;
+    enter_address(remote, address).await;
+}
+
+/// Starts an advanced later setup whose menu action, `add` or `reset`, sets up the device at
+/// the address.
+async fn menu_at(remote: &mut RemoteSimulator, action: &str, address: &str) {
+    start_advanced(remote, true).await;
+    assert_eq!(page(remote).await.0, "Configuration mode");
+    answer(remote, json!({ "uc.action": action })).await;
+    enter_address(remote, address).await;
+}
+
+/// Starts a setup with the values of the intro page.
 async fn start_with(remote: &mut RemoteSimulator, reconfigure: bool, first_page: Value) {
     let data = json!({ "reconfigure": reconfigure, "setup_data": first_page });
     let response = remote.request("setup_driver", Some(data)).await.unwrap();
@@ -470,9 +529,9 @@ async fn confirm(remote: &mut RemoteSimulator) {
 async fn device(remote: &mut RemoteSimulator, title: &str, devices: Value, chosen: &str) {
     assert_eq!(
         page(remote).await,
-        (title.to_owned(), json!({ "device": devices }))
+        (title.to_owned(), json!({ "uc.device": devices }))
     );
-    answer(remote, json!({ "device": chosen })).await;
+    answer(remote, json!({ "uc.device": chosen })).await;
 }
 
 /// Answers the pairing with the right PIN.
@@ -516,15 +575,11 @@ async fn a_first_setup_finds_pairs_and_stores_a_device() {
     let mut remote = setup.remote().await;
     start(&mut remote, false).await;
 
-    let (title, fields) = page(&mut remote).await;
-    assert_eq!(title, "Setup mode");
-    assert_eq!(fields, json!({ "info": null, "address": null }));
-    answer(&mut remote, json!({ "address": "  " })).await;
-
+    // No page before the search: the choice of the found TVs comes first.
     let (title, fields) = page(&mut remote).await;
     assert_eq!(title, "Select your device");
-    assert_eq!(fields, json!({ "choice": ["1", "2"] }));
-    answer(&mut remote, json!({ "choice": "2" })).await;
+    assert_eq!(fields, json!({ "uc.choice": ["1", "2"] }));
+    answer(&mut remote, json!({ "uc.choice": "2" })).await;
 
     // The questions of the driver.
     assert_eq!(page(&mut remote).await.0, "Pairing");
@@ -552,9 +607,7 @@ async fn a_first_setup_finds_pairs_and_stores_a_device() {
 async fn a_device_at_an_address_is_paired_without_a_choice() {
     let mut setup = setup_with(&[]).await;
     let mut remote = setup.remote().await;
-    start(&mut remote, false).await;
-    assert_eq!(page(&mut remote).await.0, "Setup mode");
-    answer(&mut remote, json!({ "address": " 10.0.0.3 " })).await;
+    start_at(&mut remote, " 10.0.0.3 ").await;
     paired(&mut remote).await;
     settings_kept(&mut remote).await;
     assert_eq!(result(&mut remote).await.to_string(), OK);
@@ -566,21 +619,22 @@ async fn a_device_at_an_address_is_paired_without_a_choice() {
 }
 
 #[tokio::test]
-async fn nothing_found_shows_the_search_page_again() {
+async fn nothing_found_at_an_address_shows_the_address_page_again() {
     let mut setup = setup_with(&[tv("3")]).await;
     let mut remote = setup.remote().await;
-    start(&mut remote, false).await;
-    assert_eq!(page(&mut remote).await.0, "Setup mode");
-    answer(&mut remote, json!({ "address": "10.0.0.77" })).await;
+    start_at(&mut remote, "10.0.0.77").await;
     assert_eq!(
         rejected_page(&mut remote).await,
-        ("Setup mode".to_owned(), json!("No device was found."))
+        (
+            "Address of the device".to_owned(),
+            json!("No device was found.")
+        )
     );
     setup.no_change().await;
     assert_eq!(setup.devices.all(), [tv("3")]);
 
     // The user corrects the address.
-    answer(&mut remote, json!({ "address": "10.0.0.3" })).await;
+    answer(&mut remote, json!({ "uc.address": "10.0.0.3" })).await;
     paired(&mut remote).await;
     settings_kept(&mut remote).await;
     assert_eq!(result(&mut remote).await.to_string(), OK);
@@ -598,43 +652,184 @@ async fn nothing_found_shows_the_search_page_again() {
 }
 
 #[tokio::test]
-async fn a_wrong_address_shows_the_search_page_again() {
+async fn a_wrong_or_empty_address_shows_the_address_page_again() {
     let mut setup = setup_with(&[]).await;
     let mut remote = setup.remote().await;
-    start(&mut remote, false).await;
-    assert_eq!(page(&mut remote).await.0, "Setup mode");
-    answer(&mut remote, json!({ "address": "tv.local" })).await;
+    start_at(&mut remote, "tv.local").await;
     assert_eq!(
         rejected_page(&mut remote).await,
-        ("Setup mode".to_owned(), json!("Not an IP address"))
+        (
+            "Address of the device".to_owned(),
+            json!("Not an IP address")
+        )
+    );
+    answer(&mut remote, json!({ "uc.address": "  " })).await;
+    assert_eq!(
+        rejected_page(&mut remote).await,
+        (
+            "Address of the device".to_owned(),
+            json!("Enter the address of the device.")
+        )
     );
     setup.no_change().await;
+    assert_eq!(setup.tvs.calls(), ["discover tv.local"]);
 }
 
 #[tokio::test]
-async fn without_a_search_page_the_choice_comes_first_and_nothing_found_fails() {
-    let mut setup =
-        setup_with_flow(&[], TvSetup::default(), |flow| flow.without_search_page()).await;
-    let mut remote = setup.remote().await;
-    start(&mut remote, false).await;
-    let (title, fields) = page(&mut remote).await;
-    assert_eq!(title, "Select your device");
-    assert_eq!(fields, json!({ "choice": ["1", "2"] }));
-    answer(&mut remote, json!({ "choice": "1" })).await;
-    paired(&mut remote).await;
-    settings_kept(&mut remote).await;
-    assert_eq!(result(&mut remote).await.to_string(), OK);
-    assert_eq!(setup.change().await, DeviceChange::Added(tv("1")));
-
+async fn nothing_found_says_how_to_make_the_device_findable_and_searches_again() {
     let empty = TvSetup {
         empty_network: true,
         ..TvSetup::default()
     };
-    let mut setup = setup_with_flow(&[], empty, |flow| flow.without_search_page()).await;
+    let mut setup = setup_with_flow(&[], empty, |flow| flow).await;
     let mut remote = setup.remote().await;
     start(&mut remote, false).await;
-    assert_eq!(result(&mut remote).await[1], "NOT_FOUND");
+    let event = setup_event(&mut remote).await;
+    let page = &event["require_user_action"]["confirmation"];
+    assert_eq!(page["title"]["en"], "No device found", "{event}");
+    assert!(
+        page["message1"]["en"]
+            .as_str()
+            .unwrap()
+            .contains("same network"),
+        "{event}"
+    );
+    assert_eq!(event["error_message"]["en"], "No device was found.");
     setup.no_change().await;
+
+    // Next searches again.
+    confirm(&mut remote).await;
+    assert_eq!(setup_event(&mut remote).await["state"], "WAIT_USER_ACTION");
+    assert_eq!(setup.tvs.calls(), ["discover all", "discover all"]);
+    // Declined: the setup ends.
+    let data = json!({ "confirm": false });
+    remote
+        .request("set_driver_user_data", Some(data))
+        .await
+        .unwrap();
+    assert_eq!(result(&mut remote).await[0], "ERROR");
+}
+
+#[tokio::test]
+async fn a_pre_search_page_comes_before_the_search_and_again_after_nothing_found() {
+    let tvs = TvSetup {
+        search_page: true,
+        ..TvSetup::default()
+    };
+    let mut setup = setup_with_flow(&[], tvs, |flow| flow).await;
+    let mut remote = setup.remote().await;
+    start(&mut remote, false).await;
+    assert_eq!(
+        page(&mut remote).await,
+        ("Region".to_owned(), json!({ "first": null }))
+    );
+    answer(&mut remote, json!({ "first": "none" })).await;
+    assert_eq!(
+        rejected_page(&mut remote).await,
+        ("Region".to_owned(), json!("No device was found."))
+    );
+    answer(&mut remote, json!({ "first": "eu" })).await;
+    assert_eq!(
+        page(&mut remote).await,
+        (
+            "Select your device".to_owned(),
+            json!({ "uc.choice": ["1", "2"] })
+        )
+    );
+    answer(&mut remote, json!({ "uc.choice": "1" })).await;
+    paired(&mut remote).await;
+    settings_kept(&mut remote).await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+    assert_eq!(setup.change().await, DeviceChange::Added(tv("1")));
+    assert_eq!(
+        setup.tvs.calls(),
+        [
+            "discover all",
+            "search first none",
+            "discover all",
+            "search first eu",
+            "pair 1",
+            "pair first eu",
+            "apply connection 1"
+        ]
+    );
+
+    // On the address page of the advanced setup, its fields follow the address.
+    start_advanced(&mut remote, true).await;
+    assert_eq!(page(&mut remote).await.0, "Configuration mode");
+    answer(&mut remote, json!({ "uc.action": "add" })).await;
+    assert_eq!(
+        page(&mut remote).await,
+        (
+            "Advanced setup".to_owned(),
+            json!({ "uc.mode": ["search", "address"] })
+        )
+    );
+    answer(&mut remote, json!({ "uc.mode": "address" })).await;
+    assert_eq!(
+        page(&mut remote).await,
+        (
+            "Address of the device".to_owned(),
+            json!({ "uc.info": null, "uc.address": null, "first": null })
+        )
+    );
+    abort(&mut remote).await;
+    // Adding: the driver knows it.
+    start(&mut remote, true).await;
+    page(&mut remote).await;
+    answer(&mut remote, json!({ "uc.action": "add" })).await;
+    assert_eq!(page(&mut remote).await.0, "Region of the new TV");
+}
+
+#[tokio::test]
+async fn an_own_address_field_of_the_pre_search_page_stays_the_driver_s() {
+    let tvs = TvSetup {
+        search_page: true,
+        own_address: true,
+        empty_network: true,
+        ..TvSetup::default()
+    };
+    let mut setup = setup_with_flow(&[], tvs, |flow| flow).await;
+    let mut remote = setup.remote().await;
+
+    // The normal path: the driver's field is no address of the library, and nothing found
+    // shows the driver's page again.
+    start(&mut remote, false).await;
+    assert_eq!(
+        page(&mut remote).await,
+        (
+            "Region".to_owned(),
+            json!({ "first": null, "address": null })
+        )
+    );
+    answer(&mut remote, json!({ "first": "eu", "address": "10.0.0.3" })).await;
+    assert_eq!(
+        rejected_page(&mut remote).await,
+        ("Region".to_owned(), json!("No device was found."))
+    );
+    assert_eq!(setup.tvs.calls(), ["discover all", "search first eu"]);
+    abort(&mut remote).await;
+
+    // The address page has the library's address, and the driver leaves its own out there.
+    start_advanced(&mut remote, false).await;
+    assert_eq!(page(&mut remote).await.0, "Advanced setup");
+    answer(&mut remote, json!({ "uc.mode": "address" })).await;
+    assert_eq!(
+        page(&mut remote).await,
+        (
+            "Address of the device".to_owned(),
+            json!({ "uc.info": null, "uc.address": null, "first": null })
+        )
+    );
+    answer(
+        &mut remote,
+        json!({ "uc.address": "10.0.0.3", "first": "eu" }),
+    )
+    .await;
+    paired(&mut remote).await;
+    settings_kept(&mut remote).await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+    assert_eq!(setup.change().await, DeviceChange::Added(tv("3")));
 }
 
 #[tokio::test]
@@ -642,9 +837,7 @@ async fn the_settings_pages_follow_the_pairing() {
     // TV 4 has zones: both pages.
     let mut setup = setup_with(&[]).await;
     let mut remote = setup.remote().await;
-    start(&mut remote, false).await;
-    assert_eq!(page(&mut remote).await.0, "Setup mode");
-    answer(&mut remote, json!({ "address": "10.0.0.4" })).await;
+    start_at(&mut remote, "10.0.0.4").await;
     paired(&mut remote).await;
     connection(&mut remote, "3").await;
     let (title, fields) = page(&mut remote).await;
@@ -670,9 +863,7 @@ async fn the_settings_pages_follow_the_pairing() {
     );
 
     // TV 3 has no zones: the page is skipped.
-    start(&mut remote, false).await;
-    assert_eq!(page(&mut remote).await.0, "Setup mode");
-    answer(&mut remote, json!({ "address": "10.0.0.3" })).await;
+    start_at(&mut remote, "10.0.0.3").await;
     paired(&mut remote).await;
     connection(&mut remote, "2").await;
     assert_eq!(result(&mut remote).await.to_string(), OK);
@@ -687,9 +878,7 @@ async fn the_settings_pages_follow_the_pairing() {
 async fn invalid_settings_are_asked_again() {
     let mut setup = setup_with(&[]).await;
     let mut remote = setup.remote().await;
-    start(&mut remote, false).await;
-    assert_eq!(page(&mut remote).await.0, "Setup mode");
-    answer(&mut remote, json!({ "address": "10.0.0.3" })).await;
+    start_at(&mut remote, "10.0.0.3").await;
     paired(&mut remote).await;
     assert_eq!(page(&mut remote).await.0, "Connection");
     answer(&mut remote, json!({ "volume_step": "1", "port": "70000" })).await;
@@ -706,22 +895,16 @@ async fn invalid_settings_are_asked_again() {
 #[tokio::test]
 async fn a_field_of_the_choice_page_reaches_the_pairing() {
     let mut setup = setup_with_flow(&[], TvSetup::default(), |flow| {
-        flow.search_field(Field::checkbox("region", "Europe", false))
-            .choice_field(Field::checkbox("volume", "Control the volume", false))
+        flow.choice_field(Field::checkbox("volume", "Control the volume", false))
     })
     .await;
     let mut remote = setup.remote().await;
     start(&mut remote, false).await;
     assert_eq!(
         page(&mut remote).await.1,
-        json!({ "info": null, "address": null, "region": null })
+        json!({ "uc.choice": ["1", "2"], "volume": null })
     );
-    answer(&mut remote, json!({ "address": "", "region": "true" })).await;
-    assert_eq!(
-        page(&mut remote).await.1,
-        json!({ "choice": ["1", "2"], "volume": null })
-    );
-    answer(&mut remote, json!({ "choice": "2", "volume": "true" })).await;
+    answer(&mut remote, json!({ "uc.choice": "2", "volume": "true" })).await;
     paired(&mut remote).await;
     settings_kept(&mut remote).await;
     assert_eq!(result(&mut remote).await.to_string(), OK);
@@ -732,12 +915,10 @@ async fn a_field_of_the_choice_page_reaches_the_pairing() {
     setup.change().await;
 
     // With a field, the choice is shown for the one device at an address too.
-    start(&mut remote, false).await;
-    assert_eq!(page(&mut remote).await.0, "Setup mode");
-    answer(&mut remote, json!({ "address": "10.0.0.3" })).await;
+    start_at(&mut remote, "10.0.0.3").await;
     assert_eq!(
         page(&mut remote).await.1,
-        json!({ "choice": ["3"], "volume": null })
+        json!({ "uc.choice": ["3"], "volume": null })
     );
 }
 
@@ -753,41 +934,52 @@ async fn a_reconfiguration_adds_a_device_that_is_not_configured() {
     assert_eq!(
         fields,
         json!({
-            "action": ["configure", "add", "remove", "reset", "backup_restore", "repair", "info"]
+            "uc.action": ["configure", "add", "remove", "reset", "repair", "info"]
         })
     );
-    answer(&mut remote, json!({ "action": "add" })).await;
-    assert_eq!(page(&mut remote).await.0, "Setup mode");
-    answer(&mut remote, json!({ "address": "" })).await;
+    // A normal setup searches at once.
+    answer(&mut remote, json!({ "uc.action": "add" })).await;
     // The configured TV 1 is not offered again.
-    assert_eq!(page(&mut remote).await.1, json!({ "choice": ["2"] }));
-    answer(&mut remote, json!({ "choice": "2" })).await;
+    assert_eq!(page(&mut remote).await.1, json!({ "uc.choice": ["2"] }));
+    answer(&mut remote, json!({ "uc.choice": "2" })).await;
     paired(&mut remote).await;
     settings_kept(&mut remote).await;
     assert_eq!(result(&mut remote).await.to_string(), OK);
     assert_eq!(setup.change().await, DeviceChange::Added(tv("2")));
     assert_eq!(setup.devices.all(), [tv("1"), tv("2")]);
 
-    // The address of a configured device, and a search that finds only configured ones.
-    for address in ["10.0.0.1", ""] {
-        start(&mut remote, true).await;
-        assert_eq!(page(&mut remote).await.0, "Configuration mode");
-        answer(&mut remote, json!({ "action": "add" })).await;
-        assert_eq!(page(&mut remote).await.0, "Setup mode");
-        answer(&mut remote, json!({ "address": address })).await;
-        assert_eq!(
-            result(&mut remote).await[1],
-            "ALREADY_CONFIGURED",
-            "{address}"
-        );
-    }
-
-    // The driver pairs the chosen device as one that is configured.
+    // The address of a configured device: the address page again, which names it.
+    menu_at(&mut remote, "add", "10.0.0.1").await;
+    assert_eq!(
+        rejected_page(&mut remote).await,
+        (
+            "Address of the device".to_owned(),
+            json!("This device is configured already as TV 1.")
+        )
+    );
+    abort(&mut remote).await;
+    // A search that finds only configured ones: the help page with the message.
     start(&mut remote, true).await;
     assert_eq!(page(&mut remote).await.0, "Configuration mode");
-    answer(&mut remote, json!({ "action": "add" })).await;
-    assert_eq!(page(&mut remote).await.0, "Setup mode");
-    answer(&mut remote, json!({ "address": "10.0.0.3" })).await;
+    answer(&mut remote, json!({ "uc.action": "add" })).await;
+    let event = setup_event(&mut remote).await;
+    let help = &event["require_user_action"]["confirmation"];
+    assert_eq!(help["title"]["en"], "No new device found");
+    assert!(
+        help["message1"]["en"]
+            .as_str()
+            .unwrap()
+            .starts_with("The devices found are set up already."),
+        "{event}"
+    );
+    assert_eq!(
+        event["error_message"]["en"],
+        "The devices found are configured already."
+    );
+    abort(&mut remote).await;
+
+    // The driver pairs the chosen device as one that is configured.
+    menu_at(&mut remote, "add", "10.0.0.3").await;
     assert_eq!(page(&mut remote).await.0, "Pairing");
     answer(&mut remote, json!({ "pin": "as 1" })).await;
     assert_eq!(result(&mut remote).await[1], "ALREADY_CONFIGURED");
@@ -803,7 +995,7 @@ async fn a_reconfiguration_changes_removes_and_resets() {
     // Configure: the settings pages, then the device with its new values.
     start(&mut remote, true).await;
     assert_eq!(page(&mut remote).await.0, "Configuration mode");
-    answer(&mut remote, json!({ "action": "configure" })).await;
+    answer(&mut remote, json!({ "uc.action": "configure" })).await;
     device(&mut remote, "Configure a device", json!(["1", "2"]), "2").await;
     connection(&mut remote, "5").await;
     assert_eq!(result(&mut remote).await.to_string(), OK);
@@ -823,19 +1015,19 @@ async fn a_reconfiguration_changes_removes_and_resets() {
     // A device that is not in the list, and an action that is not.
     start(&mut remote, true).await;
     assert_eq!(page(&mut remote).await.0, "Configuration mode");
-    answer(&mut remote, json!({ "action": "remove" })).await;
+    answer(&mut remote, json!({ "uc.action": "remove" })).await;
     device(&mut remote, "Remove a device", json!(["1", "2"]), "9").await;
     assert_eq!(result(&mut remote).await[0], "ERROR");
     start(&mut remote, true).await;
     assert_eq!(page(&mut remote).await.0, "Configuration mode");
-    answer(&mut remote, json!({ "action": "unknown" })).await;
+    answer(&mut remote, json!({ "uc.action": "unknown" })).await;
     assert_eq!(result(&mut remote).await[0], "ERROR");
     setup.no_change().await;
 
     // Remove.
     start(&mut remote, true).await;
     assert_eq!(page(&mut remote).await.0, "Configuration mode");
-    answer(&mut remote, json!({ "action": "remove" })).await;
+    answer(&mut remote, json!({ "uc.action": "remove" })).await;
     device(&mut remote, "Remove a device", json!(["1", "2"]), "1").await;
     assert_eq!(result(&mut remote).await.to_string(), OK);
     assert_eq!(setup.change().await, DeviceChange::Removed(tv("1")));
@@ -843,12 +1035,13 @@ async fn a_reconfiguration_changes_removes_and_resets() {
     // Reset: a first setup, whose device replaces the list.
     start(&mut remote, true).await;
     assert_eq!(page(&mut remote).await.0, "Configuration mode");
-    answer(&mut remote, json!({ "action": "reset" })).await;
-    assert_eq!(page(&mut remote).await.0, "Setup mode");
+    answer(&mut remote, json!({ "uc.action": "reset" })).await;
+    assert_eq!(
+        page(&mut remote).await.1,
+        json!({ "uc.choice": ["1", "2"] })
+    );
     setup.no_change().await;
-    answer(&mut remote, json!({ "address": "" })).await;
-    assert_eq!(page(&mut remote).await.1, json!({ "choice": ["1", "2"] }));
-    answer(&mut remote, json!({ "choice": "1" })).await;
+    answer(&mut remote, json!({ "uc.choice": "1" })).await;
     paired(&mut remote).await;
     settings_kept(&mut remote).await;
     assert_eq!(result(&mut remote).await.to_string(), OK);
@@ -860,7 +1053,7 @@ async fn a_reconfiguration_changes_removes_and_resets() {
     start(&mut remote, true).await;
     assert_eq!(
         page(&mut remote).await.1,
-        json!({ "action": ["add", "backup_restore", "info"] })
+        json!({ "uc.action": ["add", "info"] })
     );
 }
 
@@ -874,12 +1067,12 @@ async fn a_driver_without_settings_offers_no_configure() {
     let mut remote = setup.remote().await;
     start(&mut remote, true).await;
     assert_eq!(
-        page(&mut remote).await.1["action"],
-        json!(["add", "remove", "reset", "backup_restore", "repair", "info"])
+        page(&mut remote).await.1["uc.action"],
+        json!(["add", "remove", "reset", "repair", "info"])
     );
 
     // `configure` all the same: not in the list.
-    answer(&mut remote, json!({ "action": "configure" })).await;
+    answer(&mut remote, json!({ "uc.action": "configure" })).await;
     assert_eq!(result(&mut remote).await[0], "ERROR");
     setup.no_change().await;
 }
@@ -892,7 +1085,7 @@ async fn configure_offers_the_devices_with_settings() {
     let mut remote = setup.remote().await;
     start(&mut remote, true).await;
     assert_eq!(page(&mut remote).await.0, "Configuration mode");
-    answer(&mut remote, json!({ "action": "configure" })).await;
+    answer(&mut remote, json!({ "uc.action": "configure" })).await;
     device(&mut remote, "Configure a device", json!(["1", "3"]), "3").await;
     abort(&mut remote).await;
 
@@ -901,7 +1094,7 @@ async fn configure_offers_the_devices_with_settings() {
     setup.change().await;
     start(&mut remote, true).await;
     assert_eq!(page(&mut remote).await.0, "Configuration mode");
-    answer(&mut remote, json!({ "action": "configure" })).await;
+    answer(&mut remote, json!({ "uc.action": "configure" })).await;
     connection(&mut remote, "3").await;
     assert_eq!(result(&mut remote).await.to_string(), OK);
     let changed = Tv {
@@ -923,7 +1116,7 @@ async fn what_the_driver_stores_during_the_settings_is_kept() {
     let mut remote = setup.remote().await;
     start(&mut remote, true).await;
     assert_eq!(page(&mut remote).await.0, "Configuration mode");
-    answer(&mut remote, json!({ "action": "configure" })).await;
+    answer(&mut remote, json!({ "uc.action": "configure" })).await;
     assert_eq!(page(&mut remote).await.0, "Connection");
     // The running driver learns a new address while the user answers.
     let moved = |tv: &mut Tv| tv.address = "10.0.0.99".into();
@@ -950,7 +1143,7 @@ async fn a_value_the_setup_and_the_driver_both_change_is_the_setup_s() {
     let mut remote = setup.remote().await;
     start(&mut remote, true).await;
     assert_eq!(page(&mut remote).await.0, "Configuration mode");
-    answer(&mut remote, json!({ "action": "configure" })).await;
+    answer(&mut remote, json!({ "uc.action": "configure" })).await;
     assert_eq!(page(&mut remote).await.0, "Connection");
     // The driver learns an address; the settings page sets another one (volume step 6).
     let moved = |tv: &mut Tv| tv.address = "10.0.0.99".into();
@@ -976,7 +1169,7 @@ async fn an_own_action_without_a_device_merges_with_the_device_before() {
     let mut remote = setup.remote().await;
     start(&mut remote, true).await;
     assert_eq!(page(&mut remote).await.0, "Configuration mode");
-    answer(&mut remote, json!({ "action": "move" })).await;
+    answer(&mut remote, json!({ "uc.action": "move" })).await;
     assert_eq!(result(&mut remote).await.to_string(), OK);
 
     // The action changed the address: `before` is the stored device, so the action wins.
@@ -997,11 +1190,12 @@ async fn what_the_driver_stores_during_a_reset_is_kept_for_a_device_paired_again
     let mut remote = setup.remote().await;
     start(&mut remote, true).await;
     assert_eq!(page(&mut remote).await.0, "Configuration mode");
-    answer(&mut remote, json!({ "action": "reset" })).await;
-    assert_eq!(page(&mut remote).await.0, "Setup mode");
-    answer(&mut remote, json!({ "address": "" })).await;
-    assert_eq!(page(&mut remote).await.1, json!({ "choice": ["1", "2"] }));
-    answer(&mut remote, json!({ "choice": "1" })).await;
+    answer(&mut remote, json!({ "uc.action": "reset" })).await;
+    assert_eq!(
+        page(&mut remote).await.1,
+        json!({ "uc.choice": ["1", "2"] })
+    );
+    answer(&mut remote, json!({ "uc.choice": "1" })).await;
     assert_eq!(page(&mut remote).await.0, "Pairing");
     // The running driver learns a new address of the configured device while it is paired.
     let moved = |tv: &mut Tv| tv.address = "10.0.0.99".into();
@@ -1035,7 +1229,7 @@ async fn the_menu_selects_configure_or_add() {
     let mut remote = setup.remote().await;
     start(&mut remote, true).await;
     let action = selected(setup_event(&mut remote).await);
-    assert_eq!(action["id"], "action");
+    assert_eq!(action["id"], "uc.action");
     assert_eq!(action["field"]["dropdown"]["value"], "configure");
     abort(&mut remote).await;
 
@@ -1054,7 +1248,7 @@ async fn a_device_changed_to_another_id_takes_the_place_of_the_chosen_one() {
     let configure = async |remote: &mut RemoteSimulator, step: &str| {
         start(remote, true).await;
         assert_eq!(page(remote).await.0, "Configuration mode");
-        answer(remote, json!({ "action": "configure" })).await;
+        answer(remote, json!({ "uc.action": "configure" })).await;
         device(remote, "Configure a device", json!(["1", "2", "3"]), "2").await;
         connection(remote, step).await;
         result(remote).await
@@ -1084,7 +1278,7 @@ async fn the_menu_runs_the_own_actions_of_the_driver() {
     // Pair again: the device the driver returns takes the place of the chosen one.
     start(&mut remote, true).await;
     assert_eq!(page(&mut remote).await.0, "Configuration mode");
-    answer(&mut remote, json!({ "action": "repair" })).await;
+    answer(&mut remote, json!({ "uc.action": "repair" })).await;
     device(&mut remote, "Pair again", json!(["1", "2"]), "2").await;
     paired(&mut remote).await;
     assert_eq!(result(&mut remote).await.to_string(), OK);
@@ -1104,7 +1298,7 @@ async fn the_menu_runs_the_own_actions_of_the_driver() {
     // An action without a device and without a change: no device page.
     start(&mut remote, true).await;
     assert_eq!(page(&mut remote).await.0, "Configuration mode");
-    answer(&mut remote, json!({ "action": "info" })).await;
+    answer(&mut remote, json!({ "uc.action": "info" })).await;
     let event = setup_event(&mut remote).await;
     let title = &event["require_user_action"]["confirmation"]["title"]["en"];
     assert_eq!(title, "Information");
@@ -1123,10 +1317,10 @@ async fn a_single_device_has_no_choice_in_the_menu() {
     start(&mut remote, true).await;
     assert_eq!(
         page(&mut remote).await.1,
-        json!({ "action": ["configure", "reset", "backup_restore", "repair", "info"] })
+        json!({ "uc.action": ["configure", "reset", "repair", "info"] })
     );
     // Configure gets the one device.
-    answer(&mut remote, json!({ "action": "configure" })).await;
+    answer(&mut remote, json!({ "uc.action": "configure" })).await;
     connection(&mut remote, "4").await;
     assert_eq!(result(&mut remote).await.to_string(), OK);
     let changed = Tv {
@@ -1148,20 +1342,18 @@ async fn several_devices_are_set_up_at_once() {
         setup_with_flow(&[tv("9")], TvSetup::default(), |flow| flow.select_many()).await;
     let mut remote = setup.remote().await;
     let choose = async |remote: &mut RemoteSimulator| {
-        start(remote, false).await;
-        assert_eq!(page(remote).await.0, "Setup mode");
-        answer(remote, json!({ "address": "speakers" })).await;
+        start_at(remote, "speakers").await;
         let (title, fields) = page(remote).await;
         assert_eq!(title, "Select your device");
         assert_eq!(
             fields,
-            json!({ "choice.1": null, "choice.2": null, "choice.5": null })
+            json!({ "uc.choice.1": null, "uc.choice.2": null, "uc.choice.5": null })
         );
     };
 
     // None chosen: the page again.
     choose(&mut remote).await;
-    answer(&mut remote, json!({ "choice.1": "false" })).await;
+    answer(&mut remote, json!({ "uc.choice.1": "false" })).await;
     assert_eq!(
         rejected_page(&mut remote).await,
         (
@@ -1171,7 +1363,7 @@ async fn several_devices_are_set_up_at_once() {
     );
 
     // The second pairing fails: neither is stored.
-    let two = json!({ "choice.1": "true", "choice.2": "false", "choice.5": "true" });
+    let two = json!({ "uc.choice.1": "true", "uc.choice.2": "false", "uc.choice.5": "true" });
     answer(&mut remote, two.clone()).await;
     paired(&mut remote).await;
     settings_kept(&mut remote).await;
@@ -1205,26 +1397,41 @@ async fn several_devices_are_set_up_at_once() {
     );
 }
 
-/// The page of the backup: the text of its field `config`, and the English error it shows.
+/// The page of the restore: the text of its field `config`, and the English error it shows.
 async fn backup_page(remote: &mut RemoteSimulator) -> (String, Value) {
+    text_page(remote, "Restore a backup", "Backup").await
+}
+
+/// The page of the backup or the restore, by its title and the label of its text field.
+async fn text_page(remote: &mut RemoteSimulator, title: &str, label: &str) -> (String, Value) {
     let event = setup_event(remote).await;
     assert_eq!(event["state"], "WAIT_USER_ACTION", "{event}");
     let input = &event["require_user_action"]["input"];
-    assert_eq!(input["title"]["en"], "Backup and restore");
+    assert_eq!(input["title"]["en"], title);
     let settings = input["settings"].as_array().unwrap();
     let ids: Vec<&Value> = settings.iter().map(|field| &field["id"]).collect();
-    assert_eq!(ids, [&json!("info"), &json!("config")]);
+    assert_eq!(ids, [&json!("uc.info"), &json!("uc.config")]);
+    assert_eq!(settings[1]["label"]["en"], label);
     let text = settings[1]["field"]["textarea"]["value"].as_str().unwrap();
     (text.to_owned(), event["error_message"]["en"].clone())
 }
 
+/// Opens the backup from the menu of the advanced setup: the text of the devices.
 async fn open_backup(remote: &mut RemoteSimulator) -> String {
-    start(remote, true).await;
+    start_advanced(remote, true).await;
     assert_eq!(page(remote).await.0, "Configuration mode");
-    answer(remote, json!({ "action": "backup_restore" })).await;
-    let (text, error) = backup_page(remote).await;
+    answer(remote, json!({ "uc.action": "backup" })).await;
+    let (text, error) = text_page(remote, "Backup", "Configured devices").await;
     assert_eq!(error, Value::Null);
     text
+}
+
+/// Opens the restore from the menu of the advanced setup, with an empty text.
+async fn open_restore(remote: &mut RemoteSimulator) {
+    start_advanced(remote, true).await;
+    assert_eq!(page(remote).await.0, "Configuration mode");
+    answer(remote, json!({ "uc.action": "restore" })).await;
+    assert_eq!(backup_page(remote).await, (String::new(), Value::Null));
 }
 
 #[tokio::test]
@@ -1232,17 +1439,41 @@ async fn the_devices_are_backed_up_and_restored() {
     let mut setup = setup_with(&[tv("1"), tv("2")]).await;
     let mut remote = setup.remote().await;
 
-    // The backup: the devices as the store keeps them. Sent back as it is, or with other
-    // white space, it changes nothing.
+    // Backup and restore are in the menu of the advanced setup only.
+    start(&mut remote, true).await;
+    let (_, menu) = page(&mut remote).await;
+    assert_eq!(
+        menu,
+        json!({ "uc.action": ["configure", "add", "remove", "reset", "repair", "info"] })
+    );
+    abort(&mut remote).await;
+    start_advanced(&mut remote, true).await;
+    let (_, menu) = page(&mut remote).await;
+    assert_eq!(
+        menu,
+        json!({ "uc.action": [
+            "configure", "add", "remove", "reset", "backup", "restore", "repair", "info"
+        ] })
+    );
+    abort(&mut remote).await;
+
+    // The backup: the devices as the store keeps them. A text sent back changes nothing,
+    // also a changed one: the restore restores.
     let text = open_backup(&mut remote).await;
     let backup: Vec<Tv> = serde_json::from_str(&text).unwrap();
     assert_eq!(backup, [tv("1"), tv("2")]);
-    answer(&mut remote, json!({ "config": text })).await;
+    answer(&mut remote, json!({ "uc.config": text })).await;
     assert_eq!(result(&mut remote).await.to_string(), OK);
     open_backup(&mut remote).await;
+    answer(&mut remote, json!({ "uc.config": "[]" })).await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+    setup.no_change().await;
+
+    // The same backup restored changes nothing.
+    open_restore(&mut remote).await;
     answer(
         &mut remote,
-        json!({ "config": serde_json::to_string(&backup).unwrap() }),
+        json!({ "uc.config": serde_json::to_string(&backup).unwrap() }),
     )
     .await;
     assert_eq!(result(&mut remote).await.to_string(), OK);
@@ -1250,11 +1481,11 @@ async fn the_devices_are_backed_up_and_restored() {
 
     // A restore replaces all devices. A backup of an older version, without `volume_step`,
     // is read as the store reads its file.
-    open_backup(&mut remote).await;
+    open_restore(&mut remote).await;
     let restored = r#"[{ "id": "3", "name": "TV 3", "address": "10.0.0.3" }, "#.to_owned()
         + &serde_json::to_string(&tv("2")).unwrap()
         + "]";
-    answer(&mut remote, json!({ "config": restored })).await;
+    answer(&mut remote, json!({ "uc.config": restored })).await;
     assert_eq!(result(&mut remote).await.to_string(), OK);
     let three = Tv {
         volume_step: 0,
@@ -1268,37 +1499,33 @@ async fn the_devices_are_backed_up_and_restored() {
 }
 
 #[tokio::test]
-async fn a_first_setup_restores_a_backup() {
-    // The first page of the library offers the restore.
+async fn a_first_advanced_setup_restores_a_backup() {
     let mut setup = setup_with(&[]).await;
     let mut remote = setup.remote().await;
-    let response = remote.request("get_driver_metadata", None).await.unwrap();
-    let mode = &response["msg_data"]["setup_data_schema"]["settings"][1];
-    assert_eq!(mode["id"], "setup_mode", "{mode}");
-    assert_eq!(mode["field"]["dropdown"]["value"], "new", "{mode}");
-    let items = &mode["field"]["dropdown"]["items"];
-    assert_eq!(items[0]["id"], "new");
-    assert_eq!(items[1]["id"], "restore");
-    assert_eq!(items[1]["label"]["en"], "Restore a backup");
 
-    // A restore shows the backup page empty, without a search; a text that is no backup is
-    // refused on the same page.
-    start_with(&mut remote, false, json!({ "setup_mode": "restore" })).await;
-    let event = setup_event(&mut remote).await;
-    let input = &event["require_user_action"]["input"];
-    assert_eq!(input["title"]["en"], "Restore a backup", "{event}");
-    assert_eq!(input["settings"][1]["id"], "config");
-    assert_eq!(input["settings"][1]["field"]["textarea"]["value"], "");
-    answer(&mut remote, json!({ "config": "no backup" })).await;
+    // The advanced page offers the restore.
+    start_advanced(&mut remote, false).await;
     let event = setup_event(&mut remote).await;
     assert_eq!(
-        event["require_user_action"]["input"]["title"]["en"],
-        "Restore a backup"
+        fields(&event),
+        (
+            "Advanced setup".to_owned(),
+            json!({ "uc.mode": ["search", "address", "restore"] })
+        )
     );
-    assert!(event["error_message"]["en"].is_string(), "{event}");
+    let mode = &event["require_user_action"]["input"]["settings"][0]["field"]["dropdown"];
+    assert_eq!(mode["value"], "search");
+    assert_eq!(mode["items"][2]["label"]["en"], "Restore a backup");
+
+    // A restore shows the restore page empty, without a search; a text that is no backup is
+    // refused on the same page.
+    answer(&mut remote, json!({ "uc.mode": "restore" })).await;
+    assert_eq!(backup_page(&mut remote).await, (String::new(), Value::Null));
+    answer(&mut remote, json!({ "uc.config": "no backup" })).await;
+    assert!(backup_page(&mut remote).await.1.is_string());
 
     let backup = serde_json::to_string(&[tv("1"), tv("2")]).unwrap();
-    answer(&mut remote, json!({ "config": backup })).await;
+    answer(&mut remote, json!({ "uc.config": backup })).await;
     assert_eq!(result(&mut remote).await.to_string(), OK);
     assert_eq!(setup.change().await, DeviceChange::Added(tv("1")));
     assert_eq!(setup.change().await, DeviceChange::Added(tv("2")));
@@ -1306,9 +1533,44 @@ async fn a_first_setup_restores_a_backup() {
     // No search, no pairing.
     assert!(setup.tvs.calls().is_empty(), "{:?}", setup.tvs.calls());
 
-    // `new` is the search as before.
-    start_with(&mut remote, false, json!({ "setup_mode": "new" })).await;
-    assert_eq!(page(&mut remote).await.0, "Setup mode");
+    // `search` searches the network.
+    start_advanced(&mut remote, false).await;
+    assert_eq!(page(&mut remote).await.0, "Advanced setup");
+    answer(&mut remote, json!({ "uc.mode": "search" })).await;
+    assert_eq!(page(&mut remote).await.0, "Select your device");
+}
+
+#[tokio::test]
+async fn the_advanced_page_offers_only_what_applies() {
+    // Adding a device restores no backup: search and address.
+    let setup = setup_with(&[tv("1")]).await;
+    let mut remote = setup.remote().await;
+    start_advanced(&mut remote, true).await;
+    page(&mut remote).await;
+    answer(&mut remote, json!({ "uc.action": "add" })).await;
+    assert_eq!(
+        page(&mut remote).await.1,
+        json!({ "uc.mode": ["search", "address"] })
+    );
+    abort(&mut remote).await;
+
+    // Without an address entry: search and restore in a first setup; for `add` only the
+    // search is left, and the page is skipped.
+    let setup = setup_with_flow(&[tv("1")], TvSetup::default(), |flow| {
+        flow.without_address_entry()
+    })
+    .await;
+    let mut remote = setup.remote().await;
+    start_advanced(&mut remote, false).await;
+    assert_eq!(
+        page(&mut remote).await.1,
+        json!({ "uc.mode": ["search", "restore"] })
+    );
+    abort(&mut remote).await;
+    start_advanced(&mut remote, true).await;
+    page(&mut remote).await;
+    answer(&mut remote, json!({ "uc.action": "add" })).await;
+    assert_eq!(page(&mut remote).await.0, "Select your device");
 }
 
 #[tokio::test]
@@ -1317,13 +1579,13 @@ async fn removing_the_only_device_asks_for_it() {
     let mut remote = setup.remote().await;
     start(&mut remote, true).await;
     assert_eq!(page(&mut remote).await.0, "Configuration mode");
-    answer(&mut remote, json!({ "action": "remove" })).await;
+    answer(&mut remote, json!({ "uc.action": "remove" })).await;
     assert_eq!(
         page(&mut remote).await,
-        ("Remove a device".to_owned(), json!({ "device": ["1"] }))
+        ("Remove a device".to_owned(), json!({ "uc.device": ["1"] }))
     );
     setup.no_change().await;
-    answer(&mut remote, json!({ "device": "1" })).await;
+    answer(&mut remote, json!({ "uc.device": "1" })).await;
     assert_eq!(result(&mut remote).await.to_string(), OK);
     assert_eq!(setup.change().await, DeviceChange::Removed(tv("1")));
 }
@@ -1332,11 +1594,11 @@ async fn removing_the_only_device_asks_for_it() {
 async fn a_text_that_is_not_a_backup_changes_nothing() {
     let mut setup = setup_with(&[tv("1")]).await;
     let mut remote = setup.remote().await;
-    open_backup(&mut remote).await;
+    open_restore(&mut remote).await;
 
     // Not JSON: the page again, with the text and where it could not be read.
     let broken = "[{ \"id\": \"1\",\n  \"name\": secret }]";
-    answer(&mut remote, json!({ "config": broken })).await;
+    answer(&mut remote, json!({ "uc.config": broken })).await;
     let (text, error) = backup_page(&mut remote).await;
     assert_eq!(text, broken);
     assert_eq!(
@@ -1345,7 +1607,7 @@ async fn a_text_that_is_not_a_backup_changes_nothing() {
     );
 
     // JSON, but not a list of TVs; then an id twice.
-    answer(&mut remote, json!({ "config": r#"{ "devices": [] }"# })).await;
+    answer(&mut remote, json!({ "uc.config": r#"{ "devices": [] }"# })).await;
     assert!(
         backup_page(&mut remote)
             .await
@@ -1355,12 +1617,12 @@ async fn a_text_that_is_not_a_backup_changes_nothing() {
             .starts_with("This is not")
     );
     let twice = serde_json::to_string(&[tv("2"), tv("2")]).unwrap();
-    answer(&mut remote, json!({ "config": twice })).await;
+    answer(&mut remote, json!({ "uc.config": twice })).await;
     let (text, error) = backup_page(&mut remote).await;
     assert_eq!(text, twice);
     assert_eq!(error, "A device is in the backup more than once.");
     let no_id = serde_json::to_string(&[tv("2"), tv("")]).unwrap();
-    answer(&mut remote, json!({ "config": no_id })).await;
+    answer(&mut remote, json!({ "uc.config": no_id })).await;
     assert_eq!(
         backup_page(&mut remote).await.1,
         "A device in the backup has no id."
@@ -1368,7 +1630,7 @@ async fn a_text_that_is_not_a_backup_changes_nothing() {
     setup.no_change().await;
 
     // An empty list is a backup: it removes all devices.
-    answer(&mut remote, json!({ "config": "[]" })).await;
+    answer(&mut remote, json!({ "uc.config": "[]" })).await;
     assert_eq!(result(&mut remote).await.to_string(), OK);
     assert_eq!(setup.change().await, DeviceChange::Removed(tv("1")));
 }
@@ -1382,69 +1644,104 @@ async fn the_log_level_is_overridden_and_set_back() {
     let file = ucr_integration::config::config_dir().join("log_level.json");
     let before = std::fs::read(&file).ok();
     let _ = std::fs::remove_file(&file);
-    let log = logging::init_with_level(Level::Info);
+    let log = logging::init_with_level(Level::Info).with_driver_targets(["device_setup"]);
     let setup = setup_with_flow(&[tv("1")], TvSetup::default(), |flow| {
         flow.with_log_level(log.clone())
     })
     .await;
     let mut remote = setup.remote().await;
 
-    // The last action of the menu; on its page the default is selected.
-    let mut expert = async |level: &str| {
-        start(&mut remote, true).await;
-        let (_, menu) = page(&mut remote).await;
+    // Not in the menu of a normal setup.
+    start(&mut remote, true).await;
+    assert_eq!(
+        page(&mut remote).await.1,
+        json!({ "uc.action": ["configure", "add", "remove", "reset", "repair", "info"] })
+    );
+    abort(&mut remote).await;
+
+    // The last action of the menu of the advanced setup; on its page the default is
+    // selected.
+    let open = async |remote: &mut RemoteSimulator| {
+        start_advanced(remote, true).await;
+        let (_, menu) = page(remote).await;
         assert_eq!(
             menu,
-            json!({ "action": [
-                "configure", "add", "remove", "reset", "backup_restore", "repair", "info", "log_level"
+            json!({ "uc.action": [
+                "configure", "add", "remove", "reset", "backup", "restore", "repair", "info",
+                "log_level"
             ] })
         );
-        answer(&mut remote, json!({ "action": "log_level" })).await;
-        let event = setup_event(&mut remote).await;
+        answer(remote, json!({ "uc.action": "log_level" })).await;
+        let event = setup_event(remote).await;
         assert_eq!(fields(&event).0, "Log level");
-        let field = event["require_user_action"]["input"]["settings"][1].clone();
-        answer(&mut remote, json!({ "log_level": level })).await;
-        assert_eq!(result(&mut remote).await.to_string(), OK);
-        field
+        event["require_user_action"]["input"]["settings"][1].clone()
     };
-    let field = expert("debug").await;
-    assert_eq!(field["id"], "log_level");
+    let field = open(&mut remote).await;
+    answer(&mut remote, json!({ "uc.log_level": "debug" })).await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+    assert_eq!(field["id"], "uc.log_level");
     let dropdown = &field["field"]["dropdown"];
     assert_eq!(dropdown["value"], "default");
     assert_eq!(dropdown["items"][0]["label"]["en"], "Default (info)");
     assert_eq!(log.level(), Level::Debug);
     let kept = std::fs::read_to_string(&file);
 
-    // Back to the default.
-    let field = expert("default").await;
+    // Debug for the driver only: the item of its targets, kept as a filter.
+    let field = open(&mut remote).await;
     assert_eq!(field["field"]["dropdown"]["value"], "debug");
+    let items = &field["field"]["dropdown"]["items"];
+    assert_eq!(items[6]["id"], "driver:debug");
+    assert_eq!(items[6]["label"]["en"], "Debug for this driver only");
+    // A value the page did not offer: the page again, and nothing changes.
+    answer(&mut remote, json!({ "uc.log_level": "other=trace" })).await;
+    assert_eq!(
+        rejected_page(&mut remote).await,
+        (
+            "Log level".to_owned(),
+            json!("This choice is not in the list.")
+        )
+    );
+    answer(&mut remote, json!({ "uc.log_level": "driver:debug" })).await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+    assert_eq!(
+        log.overridden_filter().map(|filter| filter.to_string()),
+        Some("device_setup=debug".to_owned())
+    );
     assert_eq!(log.level(), Level::Info);
+    let kept_filter = std::fs::read_to_string(&file);
+
+    // Back to the default.
+    let field = open(&mut remote).await;
+    assert_eq!(field["field"]["dropdown"]["value"], "driver:debug");
+    answer(&mut remote, json!({ "uc.log_level": "default" })).await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+    assert_eq!(log.level(), Level::Info);
+    assert_eq!(log.overridden_filter(), None);
     let gone = !file.exists();
     if let Some(before) = before {
         std::fs::write(&file, before).unwrap();
     }
     assert_eq!(kept.unwrap(), "\"debug\"");
+    assert_eq!(kept_filter.unwrap(), "\"driver:debug\"");
     assert!(gone);
     assert_eq!(setup.devices.all(), [tv("1")]);
 }
 
+/// A driver with pages of the advanced setup.
+fn expert_tvs() -> TvSetup {
+    TvSetup {
+        expert_pages: true,
+        ..TvSetup::default()
+    }
+}
+
 #[tokio::test]
-async fn the_enhanced_options_add_pages_and_reach_the_driver() {
-    let mut setup =
-        setup_with_flow(&[], TvSetup::default(), |flow| flow.with_expert_options()).await;
+async fn the_advanced_setup_adds_pages_and_reaches_the_driver() {
+    let mut setup = setup_with_flow(&[], expert_tvs(), |flow| flow).await;
     let mut remote = setup.remote().await;
 
-    // A first setup: the checkbox on the search page.
-    start(&mut remote, false).await;
-    let (title, fields) = page(&mut remote).await;
-    assert_eq!(title, "Setup mode");
-    assert_eq!(fields["expert"], Value::Null);
-    assert!(fields.as_object().unwrap().contains_key("expert"));
-    answer(
-        &mut remote,
-        json!({ "address": "10.0.0.3", "expert": "true" }),
-    )
-    .await;
+    // A first setup, ticked on the intro page.
+    start_at(&mut remote, "10.0.0.3").await;
     paired(&mut remote).await;
     connection(&mut remote, "2").await;
     assert_eq!(page(&mut remote).await.0, "Advanced");
@@ -1463,15 +1760,10 @@ async fn the_enhanced_options_add_pages_and_reach_the_driver() {
         ]
     );
 
-    // A later setup: the checkbox in the menu; the action runs.
-    start(&mut remote, true).await;
-    let (_, fields) = page(&mut remote).await;
-    assert!(fields.as_object().unwrap().contains_key("expert"));
-    answer(
-        &mut remote,
-        json!({ "action": "configure", "expert": "true" }),
-    )
-    .await;
+    // A later setup: ticked, the action has the advanced page.
+    start_advanced(&mut remote, true).await;
+    assert_eq!(page(&mut remote).await.0, "Configuration mode");
+    answer(&mut remote, json!({ "uc.action": "configure" })).await;
     connection(&mut remote, "3").await;
     assert_eq!(page(&mut remote).await.0, "Advanced");
     answer(&mut remote, json!({ "wake": "false" })).await;
@@ -1479,10 +1771,10 @@ async fn the_enhanced_options_add_pages_and_reach_the_driver() {
     setup.change().await;
     setup.tvs.calls();
 
-    // Not ticked: no page of the enhanced options.
+    // Not ticked: no page of the advanced setup.
     start(&mut remote, true).await;
     assert_eq!(page(&mut remote).await.0, "Configuration mode");
-    answer(&mut remote, json!({ "action": "configure" })).await;
+    answer(&mut remote, json!({ "uc.action": "configure" })).await;
     connection(&mut remote, "4").await;
     assert_eq!(result(&mut remote).await.to_string(), OK);
     setup.change().await;
@@ -1490,44 +1782,55 @@ async fn the_enhanced_options_add_pages_and_reach_the_driver() {
 }
 
 #[tokio::test]
-async fn without_a_search_page_the_choice_has_the_enhanced_options() {
-    let setup = setup_with_flow(&[], TvSetup::default(), |flow| {
-        flow.without_search_page().with_expert_options()
-    })
-    .await;
-    let mut remote = setup.remote().await;
-    start(&mut remote, false).await;
-    let (title, fields) = page(&mut remote).await;
-    assert_eq!(title, "Select your device");
-    assert_eq!(fields, json!({ "choice": ["1", "2"], "expert": null }));
-}
-
-#[tokio::test]
-async fn settings_only_with_the_enhanced_options_need_them_to_configure() {
+async fn settings_only_in_the_advanced_setup_need_it_to_configure() {
     let tvs = TvSetup {
         expert_only: true,
-        ..TvSetup::default()
+        ..expert_tvs()
     };
-    let mut setup = setup_with_flow(&[tv("1")], tvs, |flow| flow.with_expert_options()).await;
+    let mut setup = setup_with_flow(&[tv("1")], tvs, |flow| flow).await;
     let mut remote = setup.remote().await;
+    // A normal setup has nothing to configure.
     start(&mut remote, true).await;
-    assert_eq!(page(&mut remote).await.1["action"][0], "configure");
-    answer(&mut remote, json!({ "action": "configure" })).await;
-    assert_eq!(
-        rejected_page(&mut remote).await,
-        (
-            "Configuration mode".to_owned(),
-            json!("There is nothing to configure without the enhanced options.")
-        )
-    );
-    answer(
-        &mut remote,
-        json!({ "action": "configure", "expert": "true" }),
-    )
-    .await;
+    assert_eq!(page(&mut remote).await.1["uc.action"][0], "add");
+    abort(&mut remote).await;
+    start_advanced(&mut remote, true).await;
+    assert_eq!(page(&mut remote).await.1["uc.action"][0], "configure");
+    answer(&mut remote, json!({ "uc.action": "configure" })).await;
     connection(&mut remote, "5").await;
     assert_eq!(page(&mut remote).await.0, "Advanced");
     setup.no_change().await;
+}
+
+#[tokio::test]
+async fn own_actions_of_the_advanced_setup_are_in_its_menu_only() {
+    let actions = vec![
+        MenuAction::new("info", "Information"),
+        MenuAction::new("debug", "Debug information").advanced(),
+    ];
+    let setup = setup_with_flow(&[tv("1")], TvSetup::with_actions(actions), |flow| flow).await;
+    let mut remote = setup.remote().await;
+    start(&mut remote, true).await;
+    assert_eq!(
+        page(&mut remote).await.1["uc.action"],
+        json!(["configure", "add", "remove", "reset", "info"])
+    );
+    // Sent all the same: not in the list.
+    answer(&mut remote, json!({ "uc.action": "debug" })).await;
+    assert_eq!(result(&mut remote).await[0], "ERROR");
+    start_advanced(&mut remote, true).await;
+    assert_eq!(
+        page(&mut remote).await.1["uc.action"],
+        json!([
+            "configure",
+            "add",
+            "remove",
+            "reset",
+            "backup",
+            "restore",
+            "info",
+            "debug"
+        ])
+    );
 }
 
 #[tokio::test]
@@ -1536,23 +1839,15 @@ async fn an_aborted_setup_ends_the_search_and_the_pairing_and_stores_nothing() {
     let mut remote = setup.remote().await;
 
     // During the search.
-    start(&mut remote, false).await;
-    assert_eq!(page(&mut remote).await.0, "Setup mode");
-    answer(&mut remote, json!({ "address": "slow" })).await;
+    start_at(&mut remote, "slow").await;
     abort(&mut remote).await;
     // During the pairing.
-    start(&mut remote, false).await;
-    assert_eq!(page(&mut remote).await.0, "Setup mode");
-    answer(&mut remote, json!({ "address": "10.0.0.3" })).await;
+    start_at(&mut remote, "10.0.0.3").await;
     assert_eq!(page(&mut remote).await.0, "Pairing");
     answer(&mut remote, json!({ "pin": "slow" })).await;
     abort(&mut remote).await;
     // During the pairing of a reset.
-    start(&mut remote, true).await;
-    assert_eq!(page(&mut remote).await.0, "Configuration mode");
-    answer(&mut remote, json!({ "action": "reset" })).await;
-    assert_eq!(page(&mut remote).await.0, "Setup mode");
-    answer(&mut remote, json!({ "address": "10.0.0.3" })).await;
+    menu_at(&mut remote, "reset", "10.0.0.3").await;
     assert_eq!(page(&mut remote).await.0, "Pairing");
     answer(&mut remote, json!({ "pin": "slow" })).await;
     abort(&mut remote).await;
@@ -1579,9 +1874,7 @@ async fn an_aborted_setup_ends_the_search_and_the_pairing_and_stores_nothing() {
 async fn an_abort_on_a_settings_page_stores_nothing() {
     let mut setup = setup_with(&[]).await;
     let mut remote = setup.remote().await;
-    start(&mut remote, false).await;
-    assert_eq!(page(&mut remote).await.0, "Setup mode");
-    answer(&mut remote, json!({ "address": "10.0.0.4" })).await;
+    start_at(&mut remote, "10.0.0.4").await;
     paired(&mut remote).await;
     connection(&mut remote, "3").await;
     assert_eq!(page(&mut remote).await.0, "Zones");
@@ -1595,7 +1888,7 @@ async fn the_pages_come_in_the_languages_of_the_catalog() {
     let setup = setup_with(&[tv("1")]).await;
     let mut remote = setup.remote().await;
 
-    start(&mut remote, true).await;
+    start_advanced(&mut remote, true).await;
     let menu = setup_event(&mut remote).await;
     let menu = &menu["require_user_action"]["input"];
     // An entry for each of the 15 languages of the library, and the English one.
@@ -1614,20 +1907,22 @@ async fn the_pages_come_in_the_languages_of_the_catalog() {
     assert_eq!(actions["label"]["de_DE"], "Aktion");
     let configure = &actions["field"]["dropdown"]["items"][0]["label"];
     assert_eq!(configure["fr_FR"], "Configurer un appareil");
-    answer(&mut remote, json!({ "action": "add" })).await;
+    answer(&mut remote, json!({ "uc.action": "add" })).await;
+    assert_eq!(page(&mut remote).await.0, "Advanced setup");
+    answer(&mut remote, json!({ "uc.mode": "address" })).await;
 
     // The text of the driver in its language, the text of the library in the others.
     let address = setup_event(&mut remote).await;
     let note = &address["require_user_action"]["input"]["settings"][0]["field"]["label"]["value"];
-    assert_eq!(note["en"], "Leave empty to search for TVs.");
-    assert_eq!(note["en_US"], "Leave empty to search for TVs.");
+    assert_eq!(note["en"], "Enter the IP address of the TV.");
+    assert_eq!(note["en_US"], "Enter the IP address of the TV.");
     assert_eq!(
         note["de_DE"],
-        "Adresse leer lassen, um Geräte im Netzwerk zu suchen."
+        "Die IP-Adresse oder den Hostnamen des Geräts eingeben."
     );
 
     // A message of the flow.
-    answer(&mut remote, json!({ "address": "10.0.0.77" })).await;
+    answer(&mut remote, json!({ "uc.address": "10.0.0.77" })).await;
     let again = setup_event(&mut remote).await;
     assert_eq!(again["error"], "INVALID_INPUT");
     assert_eq!(
@@ -1646,25 +1941,19 @@ async fn a_configured_device_found_under_another_id_is_not_added_again() {
     let mut setup = setup_with(std::slice::from_ref(&known)).await;
     let mut remote = setup.remote().await;
 
-    // Found by a search: the error names the configured TV.
-    start(&mut remote, true).await;
-    assert_eq!(page(&mut remote).await.0, "Configuration mode");
-    answer(&mut remote, json!({ "action": "add" })).await;
-    assert_eq!(page(&mut remote).await.0, "Setup mode");
-    answer(&mut remote, json!({ "address": "updated" })).await;
-    let event = setup_event(&mut remote).await;
-    assert_eq!(event["error"], "ALREADY_CONFIGURED", "{event}");
+    // Found at an address: the address page again names the configured TV.
+    menu_at(&mut remote, "add", "updated").await;
     assert_eq!(
-        event["error_message"]["en"], "This device is configured already as TV 1.",
-        "{event}"
+        rejected_page(&mut remote).await,
+        (
+            "Address of the device".to_owned(),
+            json!("This device is configured already as TV 1.")
+        )
     );
+    abort(&mut remote).await;
 
     // Paired as TV 1: the same.
-    start(&mut remote, true).await;
-    assert_eq!(page(&mut remote).await.0, "Configuration mode");
-    answer(&mut remote, json!({ "action": "add" })).await;
-    assert_eq!(page(&mut remote).await.0, "Setup mode");
-    answer(&mut remote, json!({ "address": "10.0.0.3" })).await;
+    menu_at(&mut remote, "add", "10.0.0.3").await;
     assert_eq!(page(&mut remote).await.0, "Pairing");
     answer(&mut remote, json!({ "pin": "as 1" })).await;
     let event = setup_event(&mut remote).await;
@@ -1682,11 +1971,7 @@ async fn a_configured_device_found_under_another_id_is_not_added_again() {
 async fn a_settings_page_that_gives_the_id_of_a_configured_device_is_refused() {
     let mut setup = setup_with(&[tv("1")]).await;
     let mut remote = setup.remote().await;
-    start(&mut remote, true).await;
-    assert_eq!(page(&mut remote).await.0, "Configuration mode");
-    answer(&mut remote, json!({ "action": "add" })).await;
-    assert_eq!(page(&mut remote).await.0, "Setup mode");
-    answer(&mut remote, json!({ "address": "10.0.0.3" })).await;
+    menu_at(&mut remote, "add", "10.0.0.3").await;
     paired(&mut remote).await;
     // A volume step of 8 makes TV 3 TV 1.
     connection(&mut remote, "8").await;
@@ -1700,13 +1985,11 @@ async fn two_chosen_devices_that_end_with_the_same_id_are_refused() {
     let mut setup =
         setup_with_flow(&[tv("9")], TvSetup::default(), |flow| flow.select_many()).await;
     let mut remote = setup.remote().await;
-    start(&mut remote, false).await;
-    assert_eq!(page(&mut remote).await.0, "Setup mode");
-    answer(&mut remote, json!({ "address": "speakers" })).await;
+    start_at(&mut remote, "speakers").await;
     assert_eq!(page(&mut remote).await.0, "Select your device");
     answer(
         &mut remote,
-        json!({ "choice.1": "true", "choice.5": "true" }),
+        json!({ "uc.choice.1": "true", "uc.choice.5": "true" }),
     )
     .await;
     paired(&mut remote).await;
@@ -1724,15 +2007,11 @@ async fn several_devices_are_added_to_the_configured_ones() {
     let mut setup =
         setup_with_flow(&[tv("9")], TvSetup::default(), |flow| flow.select_many()).await;
     let mut remote = setup.remote().await;
-    start(&mut remote, true).await;
-    assert_eq!(page(&mut remote).await.0, "Configuration mode");
-    answer(&mut remote, json!({ "action": "add" })).await;
-    assert_eq!(page(&mut remote).await.0, "Setup mode");
-    answer(&mut remote, json!({ "address": "speakers" })).await;
+    menu_at(&mut remote, "add", "speakers").await;
     assert_eq!(page(&mut remote).await.0, "Select your device");
     answer(
         &mut remote,
-        json!({ "choice.1": "true", "choice.5": "true" }),
+        json!({ "uc.choice.1": "true", "uc.choice.5": "true" }),
     )
     .await;
     for _ in 0..2 {
@@ -1749,11 +2028,12 @@ async fn several_devices_are_added_to_the_configured_ones() {
 async fn a_device_found_twice_is_offered_and_paired_once() {
     let mut setup = setup_with(&[]).await;
     let mut remote = setup.remote().await;
-    start(&mut remote, false).await;
-    assert_eq!(page(&mut remote).await.0, "Setup mode");
-    answer(&mut remote, json!({ "address": "twice" })).await;
-    assert_eq!(page(&mut remote).await.1, json!({ "choice": ["1", "2"] }));
-    answer(&mut remote, json!({ "choice": "1" })).await;
+    start_at(&mut remote, "twice").await;
+    assert_eq!(
+        page(&mut remote).await.1,
+        json!({ "uc.choice": ["1", "2"] })
+    );
+    answer(&mut remote, json!({ "uc.choice": "1" })).await;
     paired(&mut remote).await;
     settings_kept(&mut remote).await;
     assert_eq!(result(&mut remote).await.to_string(), OK);
@@ -1765,12 +2045,12 @@ async fn a_device_found_twice_is_offered_and_paired_once() {
 }
 
 #[tokio::test]
-async fn the_values_of_the_first_page_reach_the_driver() {
+async fn the_values_of_the_intro_page_reach_the_driver() {
     let mut setup = setup_with(&[]).await;
     let mut remote = setup.remote().await;
-    start_with(&mut remote, false, json!({ "first": "eu" })).await;
-    assert_eq!(page(&mut remote).await.0, "Setup mode");
-    answer(&mut remote, json!({ "address": "10.0.0.3" })).await;
+    let intro = json!({ "first": "eu", "uc.expert": "true" });
+    start_with(&mut remote, false, intro.clone()).await;
+    enter_address(&mut remote, "10.0.0.3").await;
     paired(&mut remote).await;
     settings_kept(&mut remote).await;
     assert_eq!(result(&mut remote).await.to_string(), OK);
@@ -1786,13 +2066,32 @@ async fn the_values_of_the_first_page_reach_the_driver() {
     );
     setup.change().await;
 
-    // A value of the search page wins.
-    start_with(&mut remote, false, json!({ "first": "eu" })).await;
-    let flow_page = page(&mut remote).await;
-    assert_eq!(flow_page.0, "Setup mode");
-    answer(&mut remote, json!({ "address": "10.0.0.3", "first": "us" })).await;
+    // A value of the pre-search page wins.
+    let tvs = TvSetup {
+        search_page: true,
+        ..TvSetup::default()
+    };
+    let setup = setup_with_flow(&[], tvs, |flow| flow).await;
+    let mut remote = setup.remote().await;
+    start_with(&mut remote, false, intro).await;
+    assert_eq!(page(&mut remote).await.0, "Advanced setup");
+    answer(&mut remote, json!({ "uc.mode": "address" })).await;
+    assert_eq!(page(&mut remote).await.0, "Address of the device");
+    answer(
+        &mut remote,
+        json!({ "uc.address": "10.0.0.3", "first": "us" }),
+    )
+    .await;
     paired(&mut remote).await;
-    assert_eq!(setup.tvs.calls()[1..2], ["search first us"]);
+    assert_eq!(
+        setup.tvs.calls(),
+        [
+            "discover 10.0.0.3",
+            "search first us",
+            "pair 3",
+            "pair first us"
+        ]
+    );
 }
 
 #[tokio::test]
@@ -1807,16 +2106,16 @@ async fn a_single_device_stays_one() {
     // An action without a device returns one: it replaces the one device.
     start(&mut remote, true).await;
     assert_eq!(page(&mut remote).await.0, "Configuration mode");
-    answer(&mut remote, json!({ "action": "new" })).await;
+    answer(&mut remote, json!({ "uc.action": "new" })).await;
     assert_eq!(result(&mut remote).await.to_string(), OK);
     assert_eq!(setup.change().await, DeviceChange::Removed(tv("1")));
     assert_eq!(setup.change().await, DeviceChange::Added(tv("6")));
     assert_eq!(setup.devices.all(), [tv("6")]);
 
     // A backup with two devices is refused on the same page.
-    open_backup(&mut remote).await;
+    open_restore(&mut remote).await;
     let two = serde_json::to_string(&[tv("1"), tv("2")]).unwrap();
-    answer(&mut remote, json!({ "config": two })).await;
+    answer(&mut remote, json!({ "uc.config": two })).await;
     let (text, error) = backup_page(&mut remote).await;
     assert_eq!(text, two);
     assert_eq!(
@@ -1827,16 +2126,20 @@ async fn a_single_device_stays_one() {
 }
 
 #[tokio::test]
-async fn a_single_device_without_a_device_offers_reset_and_backup() {
+async fn a_single_device_without_a_device_offers_reset_and_restore() {
     let mut setup = setup_with_flow(&[], TvSetup::with_actions(Vec::new()), |flow| {
         flow.single_device()
     })
     .await;
     let mut remote = setup.remote().await;
     start(&mut remote, true).await;
+    assert_eq!(page(&mut remote).await.1, json!({ "uc.action": ["reset"] }));
+    abort(&mut remote).await;
+    // Nothing to back up.
+    start_advanced(&mut remote, true).await;
     assert_eq!(
         page(&mut remote).await.1,
-        json!({ "action": ["reset", "backup_restore"] })
+        json!({ "uc.action": ["reset", "restore"] })
     );
     // `add` and `remove` sent all the same are refused.
     for action in ["add", "remove"] {
@@ -1844,7 +2147,7 @@ async fn a_single_device_without_a_device_offers_reset_and_backup() {
             start(&mut remote, true).await;
             page(&mut remote).await;
         }
-        answer(&mut remote, json!({ "action": action })).await;
+        answer(&mut remote, json!({ "uc.action": action })).await;
         assert_eq!(result(&mut remote).await[1], "INVALID_INPUT", "{action}");
     }
     setup.no_change().await;
@@ -1867,7 +2170,7 @@ async fn own_actions_add_or_refuse_a_device() {
     let run = async |remote: &mut RemoteSimulator, action: &str| {
         start(remote, true).await;
         assert_eq!(page(remote).await.0, "Configuration mode");
-        answer(remote, json!({ "action": action })).await;
+        answer(remote, json!({ "uc.action": action })).await;
         if action == "steal" {
             device(remote, "Take the id of TV 1", json!(["1", "2"]), "2").await;
         }
@@ -1896,15 +2199,8 @@ async fn an_own_action_with_an_id_of_the_library_is_left_out() {
     let mut remote = setup.remote().await;
     start(&mut remote, true).await;
     assert_eq!(
-        page(&mut remote).await.1["action"],
-        json!([
-            "configure",
-            "add",
-            "remove",
-            "reset",
-            "backup_restore",
-            "info"
-        ])
+        page(&mut remote).await.1["uc.action"],
+        json!(["configure", "add", "remove", "reset", "info"])
     );
 }
 
@@ -1915,9 +2211,7 @@ async fn an_abort_during_the_settings_or_an_action_stores_nothing() {
     let mut remote = setup.remote().await;
 
     // While the driver applies a settings page.
-    start(&mut remote, false).await;
-    assert_eq!(page(&mut remote).await.0, "Setup mode");
-    answer(&mut remote, json!({ "address": "10.0.0.3" })).await;
+    start_at(&mut remote, "10.0.0.3").await;
     paired(&mut remote).await;
     connection(&mut remote, "9").await;
     abort(&mut remote).await;
@@ -1925,7 +2219,7 @@ async fn an_abort_during_the_settings_or_an_action_stores_nothing() {
     start(&mut remote, true).await;
     assert_eq!(page(&mut remote).await.0, "Configuration mode");
     // The one device needs no device page.
-    answer(&mut remote, json!({ "action": "slow" })).await;
+    answer(&mut remote, json!({ "uc.action": "slow" })).await;
     abort(&mut remote).await;
 
     tokio::time::sleep(Duration::from_millis(100)).await;
@@ -1984,8 +2278,8 @@ async fn the_steps_of_a_first_setup_are_logged() {
     let mut setup = setup_with(&[]).await;
     let mut remote = setup.remote().await;
     start(&mut remote, false).await;
-    assert_eq!(page(&mut remote).await.0, "Setup mode");
-    answer(&mut remote, json!({ "address": "10.0.0.3" })).await;
+    assert_eq!(page(&mut remote).await.0, "Select your device");
+    answer(&mut remote, json!({ "uc.choice": "1" })).await;
     paired(&mut remote).await;
     settings_kept(&mut remote).await;
     assert_eq!(result(&mut remote).await.to_string(), OK);
@@ -2001,7 +2295,7 @@ async fn the_steps_of_a_first_setup_are_logged() {
     assert_eq!(
         steps,
         [
-            "search", "discover", "choice", "pair", "settings", "store", "done"
+            "advanced", "search", "discover", "choice", "pair", "settings", "store", "done"
         ]
     );
     // With the page of the step and the setup it belongs to.
@@ -2018,10 +2312,10 @@ async fn the_steps_of_a_first_setup_are_logged() {
 async fn the_driver_s_part_runs_with_a_setup_script() {
     use ucr_integration::setup::SetupScript;
 
-    let tvs = TvSetup::default();
+    let tvs = expert_tvs();
     // `discover` with the search the user entered.
     let script = SetupScript::new().expert();
-    let search = script.search([("address", "10.0.0.3")].into_iter().collect());
+    let search = script.address_search("10.0.0.3", Default::default());
     let found = tvs.discover(&search).await.unwrap();
     assert_eq!(found.len(), 1);
 
@@ -2051,4 +2345,43 @@ async fn the_driver_s_part_runs_with_a_setup_script() {
             "info none"
         ]
     );
+}
+
+#[tokio::test]
+async fn bind_warns_about_a_missing_intro_page_or_field() {
+    let log = Log::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(log.clone())
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+    let dir = std::env::temp_dir().join(format!("ucr-integration-bind-{}", std::process::id()));
+    let devices = DeviceStore::<Tv>::with(ConfigStore::at(dir.join("devices.json")))
+        .await
+        .unwrap();
+    let flow = || DeviceSetupFlow::new(TvSetup::default(), devices.clone());
+
+    // An intro page without the checkbox of the advanced setup.
+    let intro = Form::new("Test driver").field(Field::label(
+        "info",
+        "Test driver",
+        "A driver for the tests.",
+    ));
+    let metadata = common::metadata_without_intro().with_setup_form(intro);
+    let driver = Driver::start_from(metadata, |builder| builder.setup(flow())).await;
+    driver.shutdown().await.unwrap();
+    // No intro page at all.
+    let driver = Driver::start_from(common::metadata_without_intro(), |b| b.setup(flow())).await;
+    driver.shutdown().await.unwrap();
+
+    let text = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    let warnings: Vec<&str> = text.lines().filter(|line| line.contains("WARN")).collect();
+    assert_eq!(warnings.len(), 2, "{text}");
+    assert!(
+        warnings[0].contains("field=\"uc.expert\""),
+        "{}",
+        warnings[0]
+    );
+    assert!(warnings[1].contains("is not used"), "{}", warnings[1]);
 }
