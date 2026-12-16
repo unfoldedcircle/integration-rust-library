@@ -6,7 +6,8 @@
 //! Steps a setup does not need are passed at once with their event, so the log shows every
 //! step:
 //! - without a search page, the runner answers [`Step::Search`] with [`Event::Searched`];
-//! - the device page of an action for one device is passed with the choice of that device;
+//! - the device page of an action for one device is passed with the choice of that device,
+//!   except for a removal, which the user confirms on it;
 //! - the one device at an entered address is [`Event::Chosen`] without a page;
 //! - a settings page without a form is skipped by the index in [`Event::Next`].
 //!

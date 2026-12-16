@@ -323,9 +323,11 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
         if matches!(action, DeviceAction::Configure) {
             devices.retain(|device| self.configurable(device, self.expert));
         }
+        // A removal is confirmed on the page, also with one device.
+        let remove = matches!(action, DeviceAction::Remove);
         let device = match devices.len() {
             0 => return Err(self.bug("no device for the action of the menu")),
-            1 => devices.remove(0),
+            1 if !remove => devices.remove(0),
             _ => {
                 let title = match &action {
                     DeviceAction::Configure => self.text("menu.configure"),

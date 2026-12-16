@@ -288,7 +288,7 @@ pub trait DeviceSetup: Send + Sync + 'static {
 ///   over as a first setup, back up and restore the devices, and the driver's own actions.
 ///   `configure` is selected, or `add` when no device can be configured. An action for a
 ///   device then asks for the device on the device page, which is skipped when there is one
-///   device to choose from. A device that the driver pairs or configures with the id of
+///   device to choose from, except for a removal. A device that the driver pairs or configures with the id of
 ///   another configured device is refused as already configured. The backup is the list of
 ///   devices as JSON, in the form [`DeviceStore`] keeps them, shown in a text field to copy.
 ///   A list that is pasted back replaces all devices; a text that is not a list of devices,

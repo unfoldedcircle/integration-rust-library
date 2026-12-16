@@ -52,7 +52,8 @@ when it is offered, `add` otherwise, and `reset` for `single_device` without set
 
 An action for a device asks for the device on the **device page** (`device`): a dropdown of the configured devices
 (`device`), titled with the label of the action. For `configure` it lists only the devices with a settings form. With
-one device to choose from, and always with `single_device`, the page is skipped. The other actions need no device and
+one device to choose from, and always with `single_device`, the page is skipped, except for `remove`: the user confirms
+a removal on the page, also of the only device. The other actions need no device and
 show no device page. The Integration API cannot show a field depending on another one, so the menu cannot ask for a
 device only for some actions.
 
