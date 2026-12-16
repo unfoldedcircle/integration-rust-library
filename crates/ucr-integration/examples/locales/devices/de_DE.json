@@ -6,7 +6,7 @@
   },
   "intro": {
     "label": "Über dieses Beispiel",
-    "text": "Das Standard-Setup mit erfundenen Lampen: zwei werden im Netzwerk gefunden, jede andere über ihre Adresse. Das Koppeln geht von selbst weiter, zwei Einstellungsseiten folgen, und das Menü eines späteren Setups hat eine eigene Aktion. Mit den erweiterten Optionen fragt eine dritte Seite nach dem Abfrageintervall.",
+    "text": "Das Standard-Setup mit erfundenen Lampen: zwei werden im Netzwerk gefunden, jede andere über ihre Adresse. Das Koppeln geht von selbst weiter, zwei Einstellungsseiten folgen, und das Menü eines späteren Setups hat eine eigene Aktion. In der erweiterten Einrichtung fragt eine dritte Seite nach dem Abfrageintervall.",
     "title": "Geräte-Beispiel"
   },
   "pairing": {

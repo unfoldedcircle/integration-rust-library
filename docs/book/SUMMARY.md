@@ -8,6 +8,7 @@
 - [Media players](media-players.md)
 - [Voice assistants](voice.md)
 - [The setup flow](setup/index.md)
+  - [The pages of a setup](setup/pages.md)
   - [The standard flow](setup/standard-flow.md)
   - [The examples](setup/examples.md)
   - [Reference](setup/reference.md)
