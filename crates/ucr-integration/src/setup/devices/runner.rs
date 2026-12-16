@@ -60,8 +60,10 @@ enum DeviceAction {
 
 /// A change of the devices for the store.
 enum Change<D> {
-    /// All devices.
+    /// All devices, from a backup.
     Replace(Vec<D>),
+    /// All devices, paired: one with the id of a stored device is merged with it.
+    ReplacePaired(Vec<D>),
     /// Devices added to the configured ones.
     Add(Vec<D>),
     /// A device in the place of the one with the id, or added without one.
@@ -102,6 +104,8 @@ pub(super) struct Run<'f, S: DeviceSetup> {
     action: Option<(String, Option<S::Device>)>,
     /// The text of the backup page.
     backup: String,
+    /// The devices as they were stored when the setup took its copy, for `merge`.
+    before: Option<Vec<S::Device>>,
 }
 
 impl<'f, S: DeviceSetup> Run<'f, S> {
@@ -125,6 +129,7 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
             device_action: None,
             action: None,
             backup: String::new(),
+            before: None,
         }
     }
 
@@ -320,6 +325,8 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
             return Err(self.bug("no action for a device"));
         };
         let mut devices = flow.devices.all();
+        // The copy the setup works on, for `merge`.
+        self.before = Some(devices.clone());
         if matches!(action, DeviceAction::Configure) {
             devices.retain(|device| self.configurable(device, self.expert));
         }
@@ -551,6 +558,10 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
         let Some(Candidate { found, .. }) = self.chosen.pop_front() else {
             return Err(self.bug("no device to pair"));
         };
+        // The devices before the first pairing, for `merge`.
+        if self.before.is_none() {
+            self.before = Some(flow.devices.all());
+        }
         self.ui.start(self.answers.clone(), self.expert);
         let abort = self.ui.ctx.abort_signal();
         let device = unless_aborted(&abort, flow.setup.pair(&mut self.ui, found)).await?;
@@ -747,7 +758,7 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
         let done = std::mem::take(&mut self.done);
         let change = match (self.change.take(), &self.mode) {
             (Some(change), _) => change,
-            (None, Mode::Replace) => Change::Replace(done),
+            (None, Mode::Replace) => Change::ReplacePaired(done),
             (None, Mode::Add) => Change::Add(done),
             (None, Mode::Configure(id)) => match done.into_iter().next() {
                 Some(device) => Change::Put {
@@ -758,10 +769,15 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
             },
         };
         // What the running driver stored meanwhile is in the stored device only.
-        let merge = |stored: &S::Device, edited| flow.setup.merge(stored, edited);
+        let before = self.before.take().unwrap_or_default();
+        let merge = |stored: &S::Device, edited: S::Device| {
+            let before = before.iter().find(|device| device.id() == stored.id());
+            flow.setup.merge(before, stored, edited)
+        };
         let stored = match change {
             Change::Replace(devices) => flow.devices.replace(devices).await,
-            Change::Add(devices) => flow.devices.add_all(devices).await,
+            Change::ReplacePaired(devices) => flow.devices.replace_merged(devices, merge).await,
+            Change::Add(devices) => flow.devices.add_all(devices, merge).await,
             Change::Put {
                 id: Some(id),
                 device,

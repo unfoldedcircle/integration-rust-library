@@ -306,10 +306,16 @@ impl DeviceSetup for TvSetup {
         }
     }
 
-    fn merge(&self, stored: &Tv, edited: Tv) -> Tv {
-        Tv {
-            address: stored.address.clone(),
-            ..edited
+    fn merge(&self, before: Option<&Tv>, stored: &Tv, edited: Tv) -> Tv {
+        let before = before.map(|tv| tv.address.as_str());
+        self.called(format!("merge {}", before.unwrap_or("none")));
+        // The address the driver learned, unless the setup changed it as well.
+        match before.is_some_and(|address| address != edited.address) {
+            true => edited,
+            false => Tv {
+                address: stored.address.clone(),
+                ..edited
+            },
         }
     }
 }
@@ -579,7 +585,9 @@ async fn nothing_found_shows_the_search_page_again() {
             "discover 10.0.0.77",
             "discover 10.0.0.3",
             "pair 3",
-            "apply connection 3"
+            "apply connection 3",
+            // A first setup that pairs the configured device again.
+            "merge 10.0.0.3"
         ]
     );
 }
@@ -805,7 +813,7 @@ async fn a_reconfiguration_changes_removes_and_resets() {
             new: louder.clone()
         }
     );
-    assert_eq!(setup.tvs.calls(), ["apply connection 2"]);
+    assert_eq!(setup.tvs.calls(), ["apply connection 2", "merge 10.0.0.2"]);
 
     // A device that is not in the list, and an action that is not.
     start(&mut remote, true).await;
@@ -927,6 +935,45 @@ async fn what_the_driver_stores_during_the_settings_is_kept() {
         setup.change().await,
         DeviceChange::Updated { old, new: expected }
     );
+    // `merge` got the device as the setup took it.
+    assert!(setup.tvs.calls().contains(&"merge 10.0.0.1".to_owned()));
+}
+
+#[tokio::test]
+async fn what_the_driver_stores_during_a_reset_is_kept_for_a_device_paired_again() {
+    let mut setup = setup_with(&[tv("1")]).await;
+    let mut remote = setup.remote().await;
+    start(&mut remote, true).await;
+    assert_eq!(page(&mut remote).await.0, "Configuration mode");
+    answer(&mut remote, json!({ "action": "reset" })).await;
+    assert_eq!(page(&mut remote).await.0, "Setup mode");
+    answer(&mut remote, json!({ "address": "" })).await;
+    assert_eq!(page(&mut remote).await.1, json!({ "choice": ["1", "2"] }));
+    answer(&mut remote, json!({ "choice": "1" })).await;
+    assert_eq!(page(&mut remote).await.0, "Pairing");
+    // The running driver learns a new address of the configured device while it is paired.
+    let moved = |tv: &mut Tv| tv.address = "10.0.0.99".into();
+    assert!(setup.devices.update("1", moved).await.unwrap());
+    setup.change().await;
+    setup.tvs.calls();
+    answer(&mut remote, json!({ "pin": "1234" })).await;
+    connection(&mut remote, "3").await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+
+    let mut expected = tv("1");
+    moved(&mut expected);
+    let old = expected.clone();
+    expected.volume_step = 3;
+    assert_eq!(
+        setup.change().await,
+        DeviceChange::Updated { old, new: expected }
+    );
+    let calls = setup.tvs.calls();
+    assert_eq!(
+        calls.last().map(String::as_str),
+        Some("merge 10.0.0.1"),
+        "{calls:?}"
+    );
 }
 
 #[tokio::test]
@@ -1000,7 +1047,7 @@ async fn the_menu_runs_the_own_actions_of_the_driver() {
             new: repaired.clone()
         }
     );
-    assert_eq!(setup.tvs.calls(), ["repair 2", "pair 2"]);
+    assert_eq!(setup.tvs.calls(), ["repair 2", "pair 2", "merge 10.0.0.2"]);
 
     // An action without a device and without a change: no device page.
     start(&mut remote, true).await;
@@ -1387,7 +1434,7 @@ async fn the_enhanced_options_add_pages_and_reach_the_driver() {
     connection(&mut remote, "4").await;
     assert_eq!(result(&mut remote).await.to_string(), OK);
     setup.change().await;
-    assert_eq!(setup.tvs.calls(), ["apply connection 3"]);
+    assert_eq!(setup.tvs.calls(), ["apply connection 3", "merge 10.0.0.3"]);
 }
 
 #[tokio::test]

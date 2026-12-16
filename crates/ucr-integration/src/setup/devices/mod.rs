@@ -256,17 +256,40 @@ pub trait DeviceSetup: Send + Sync + 'static {
         async { Err(SetupError::not_supported()) }
     }
 
-    /// The device to store in place of a stored one, after the settings pages of a configured
-    /// device or an own [`action`](Self::action): from `stored`, the device as it is stored at
-    /// that moment, and `edited`, the device the setup changed. The setup works on a copy, so
-    /// what the running driver stored meanwhile is in `stored` only, such as an address it
-    /// learned with [`DeviceStore::update`](crate::config::DeviceStore::update). Keep it where
-    /// the setup did not change it, and keep the id of `edited`.
+    /// The device to store in place of a stored device with its id: after the settings pages
+    /// of a configured device, an own [`action`](Self::action), or the pairing of a device
+    /// that is configured already, as in a reset.
     ///
-    /// Not called for a device that is paired, restored, or added without a stored device of
-    /// its id. Without I/O: it runs while the store is changed. Default: `edited`.
-    fn merge(&self, stored: &Self::Device, edited: Self::Device) -> Self::Device {
-        let _ = stored;
+    /// - `before`: the device as it was stored when the setup took its copy, when the user
+    ///   chose the device or the pairing started; `None` if it was stored only later.
+    /// - `stored`: the device as it is stored now. What differs from `before` is what the
+    ///   running driver stored meanwhile, such as an address it learned with
+    ///   [`DeviceStore::update`](crate::config::DeviceStore::update).
+    /// - `edited`: the device of the setup. What differs from `before` is what the user or
+    ///   the pairing changed.
+    ///
+    /// Keep the driver's changes where the setup did not change the same value, and keep the
+    /// id of `edited`. Not called for a restored device, or one without a stored device of its
+    /// id. Without I/O: it runs while the store is changed. Default: `edited`.
+    ///
+    /// ```
+    /// # #[derive(Clone)] struct Tv { address: String }
+    /// # fn merge(before: Option<&Tv>, stored: &Tv, edited: Tv) -> Tv {
+    /// // The address the driver learned, unless the setup changed it as well.
+    /// let changed_by_setup = before.is_some_and(|before| before.address != edited.address);
+    /// match changed_by_setup {
+    ///     true => edited,
+    ///     false => Tv { address: stored.address.clone(), ..edited },
+    /// }
+    /// # }
+    /// ```
+    fn merge(
+        &self,
+        before: Option<&Self::Device>,
+        stored: &Self::Device,
+        edited: Self::Device,
+    ) -> Self::Device {
+        let _ = (before, stored);
         edited
     }
 }

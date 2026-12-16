@@ -43,7 +43,7 @@ The part of the setup that differs from driver to driver.
 | `apply_settings(&self, page, Device, &InputValues)` | optional, declared page | Returns the device with the values of the page. An error of the kind `InvalidInput`, also from `InputValues::parse`, shows the same page again with the message. Other errors end the setup. Default: the device unchanged. |
 | `menu_actions(&self)` | optional | The driver's own entries in the menu, after those of the library. An id of the library (`add`, `configure`, `remove`, `reset`, `backup_restore`) is left out, with an error in the log. Default: none. |
 | `action(&self, &mut SetupUi, action, Option<Device>)` | optional, conversation | Runs the own action with the id `action`. `device` is the device the user chose for an action made with `MenuAction::for_device`. Returns the device to store, or `None` to change nothing. Default: not supported. |
-| `merge(&self, &Device, Device)` | optional | The device to store in place of a stored one after the settings pages of a configured device or an own action, from the device as it is stored at that moment and the device of the setup. Keeps what the running driver stored meanwhile. Without I/O. Default: the device of the setup. |
+| `merge(&self, Option<&Device>, &Device, Device)` | optional | The device to store in place of a stored one with its id, after the settings pages, an own action or a pairing: from the device before the setup, the device as it is stored at that moment and the device of the setup. Keeps what the running driver stored meanwhile. Without I/O. Default: the device of the setup. |
 
 What a returned device does:
 
@@ -59,16 +59,26 @@ device as it was and as it is now.
 
 The setup works on a copy of a configured device. What the running driver stores for it meanwhile, such as an address
 it learned with `DeviceStore::update`, is lost unless `merge` keeps it. The flow calls `merge` when it stores a device
-in place of a stored one with the same id after the settings pages or an own action, in the same change of the store:
+in place of a stored one with the same id, in the same change of the store: after the settings pages, an own action,
+or the pairing of a device that is configured already, as in a reset. It gets three devices:
+
+- `before`: the device as it was stored when the setup took its copy, when the user chose it on the device page or the
+  first pairing started; `None` if the device was stored only later;
+- `stored`: the device as it is stored now. What differs from `before` is the driver's;
+- `edited`: the device of the setup. What differs from `before` is the user's or the pairing's.
 
 ```rust
-fn merge(&self, stored: &Tv, edited: Tv) -> Tv {
-    // The settings pages don't change the address; the driver may have learned a new one.
-    Tv { address: stored.address.clone(), ..edited }
+fn merge(&self, before: Option<&Tv>, stored: &Tv, edited: Tv) -> Tv {
+    // The address the driver learned, unless the setup changed it as well.
+    let changed_by_setup = before.is_some_and(|before| before.address != edited.address);
+    match changed_by_setup {
+        true => edited,
+        false => Tv { address: stored.address.clone(), ..edited },
+    }
 }
 ```
 
-A paired, restored or new device is stored as the setup made it.
+A restored or new device is stored as the setup made it.
 
 A panic in a method is caught as one in a `SetupFlow`: the setup ends with an error the user sees. This needs
 unwinding; built with `panic = "abort"`, the driver ends instead.

@@ -11,9 +11,11 @@ _Changes in the next release_
 
 ### Added
 
-- `DeviceSetup::merge(&self, stored, edited)`: the standard setup flow stores a device in place of a stored one after
-  the settings pages or an own action through it, with the device as it is stored at that moment, so a driver keeps
-  what it stored meanwhile, such as a new address. By default the device of the setup, as before.
+- `DeviceSetup::merge(&self, before, stored, edited)`: the standard setup flow stores a device in place of a stored
+  one with its id through it, after the settings pages, an own action or the pairing of a configured device, as in a
+  reset. It gets the device as it was when the setup took its copy, and as it is stored at that moment, so a driver
+  keeps what it stored meanwhile, such as a new address, and can tell its changes from the setup's. By default the
+  device of the setup, as before.
 - `MediaPlayerCommand::from_name(name, params)`: the command with a name of the Integration API and its parameters, as
   the library reads a command of a Remote, for a driver that maps names of its own to commands.
 - For the tests of a command handler, with the feature `testing`: `EntityHandle::for_test(id)` returns a handle of no
