@@ -85,7 +85,7 @@ pub enum DiscoveryError {
 /// and the properties of a service have to match.
 ///
 /// Patterns are compared without regard to case and may contain `*` for any text and `?` for
-/// one character, as the mDNS matchers of Home Assistant do.
+/// one character, like the wildcards of a shell.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MdnsQuery {
     service_type: String,
@@ -106,7 +106,7 @@ impl MdnsQuery {
         }
     }
 
-    /// Only services whose instance name matches the pattern, for example `Philips Hue*`.
+    /// Only services whose instance name matches the pattern, for example `Acme Hub*`.
     #[must_use]
     pub fn name(mut self, pattern: impl Into<String>) -> Self {
         self.name = Some(pattern.into());
@@ -524,13 +524,13 @@ mod tests {
             ("*", "", true),
             ("", "", true),
             ("", "a", false),
-            ("b?b002", "bsb002", true),
-            ("b?b", "bsb002", false),
-            ("*002", "bsb002", true),
-            ("*00*2", "bsb002", true),
+            ("a?c002", "abc002", true),
+            ("a?c", "abc002", false),
+            ("*002", "abc002", true),
+            ("*00*2", "abc002", true),
             ("*a*b*", "xxaxxbxx", true),
             ("*a*b", "xxaxxbxx", false),
-            ("philips hue*", "Philips Hue - 1A2B3C", true),
+            ("acme hub*", "Acme Hub - 1A2B3C", true),
             ("ä*", "Äpfel", true),
         ] {
             assert_eq!(glob(pattern, text), matches, "{pattern} / {text}");
