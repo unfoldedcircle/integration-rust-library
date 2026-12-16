@@ -57,15 +57,16 @@ The default level is the first of these that is set:
 | the environment variable `UC_LOG_LEVEL` | `UC_LOG_LEVEL=debug` |
 | none of them | `info` |
 
-A level the user chose as an override wins over the default. See [Changing the level at
+A level or filter the user chose as an override wins over the default. See [Changing the level at
 runtime](#changing-the-level-at-runtime).
 
 `UC_LOG_LEVEL` takes `trace`, `debug`, `info`, `warn` (or `warning`) and `error`, in any case. A value that is not a
 level is ignored, and the default is info.
 
 **`RUST_LOG`** works as usual, with one limit: it is read as a level and `target=level` entries, separated by commas.
-The span and field filters of `EnvFilter` aren't supported. A value that can't be read, such as an unknown level, is
-ignored with a warning.
+The span and field filters of `EnvFilter` aren't supported. Empty entries, such as the one after `info,`, are left out,
+and an empty `RUST_LOG` counts as not set. A value that can't be read, such as an unknown level, is ignored with a
+warning.
 
 ```shell
 RUST_LOG=debug,mdns_sd=trace cargo run
@@ -92,14 +93,20 @@ The output goes to standard output. Its format depends on where it ends up:
 | the systemd journal (`JOURNAL_STREAM` is set) | the priority prefix and the message; no time, level or colour |
 
 systemd sets `JOURNAL_STREAM` for a service whose output goes to the journal, as on the Remote. The journal records the
-time and the priority itself, so the line starts with the priority of its level:
+time and the priority itself, so the line starts with the priority of its level. The journal makes an entry of each
+line, so a message with line breaks is written on one line, with spaces in place of the breaks:
 
 | Level | Prefix | Priority |
 |---|---|---|
 | `error` | `<3>` | 3, error |
 | `warn` | `<4>` | 4, warning |
-| `info` | `<6>` | 6, informational |
-| `debug`, `trace` | `<7>` | 7, debug |
+| `info` | `<5>` | 5, notice |
+| `debug`, `trace` | `<6>` | 6, informational |
+
+Info and debug are one priority higher than syslog defines them: the journal of the Remote does not store priority 7,
+so debug lines would be missing from the log export. A reader still tells info from debug by the priority. This is a
+workaround until the Remote stores the debug level of drivers
+([#160](https://github.com/unfoldedcircle/integration-rust-sdk/issues/160)).
 
 **The feature `journald`.** With it, `logging::init` sends each record to the journal over its socket instead of
 writing a line. It does so only when the standard output or the standard error of the process is the stream that
@@ -110,28 +117,73 @@ lines are written as without the feature.
 ## Changing the level at runtime
 
 A user can't set environment variables for a driver that runs on the Remote. The `LogHandle` that `logging::init`
-returns changes the level while the driver runs:
+returns changes the levels while the driver runs:
 
 | Method | What it does |
 |---|---|
 | `set_level(level)` | sets the level until the driver ends |
+| `set_filter(&filter)` | sets the levels of a `logging::Filter` until the driver ends |
 | `level()` | the current level |
 | `default_level()` | the level without an override |
-| `override_level(Some(level))` | sets the level and keeps it, also after a restart |
-| `override_level(None)` | sets the default level again and forgets the override |
-| `overridden_level()` | the override, if there is one |
+| `override_level(Some(level))`, `override_filter(Some(filter))` | sets the level or the filter and keeps it, also after a restart |
+| `override_level(None)`, `override_filter(None)` | sets the default again and forgets the override |
+| `overridden_level()`, `overridden_filter()` | the override, if there is one; `overridden_level` only if it is a level |
+| `with_driver_targets(targets)` | names the targets of the driver's own code, for the override field |
+| `driver_filter(level)` | the filter of the level for the driver's targets only |
 | `level_field(id, label)` | a dropdown of the levels, with the current one selected |
-| `override_field(id, label, default)` | a dropdown of `default` and the levels, with the override selected |
+| `override_field(id, label, default)` | a dropdown of `default`, the levels and the driver's targets, with the override selected |
+| `offers(value)` | whether the value is one of `override_field`'s |
+| `override_from_field(value)` | applies and keeps the override of a value of `override_field` |
 
-The levels per target of `RUST_LOG` stay with every change.
+**A filter** is written as `RUST_LOG` is: a level and `target=level` entries, such as `info,my_driver=debug`. A level
+is a filter too. Its levels are laid over those the driver has without it, by target:
 
-`override_level` is async. It keeps the override in the file `log_level.json` in the configuration directory
-(`UC_CONFIG_HOME`, or else the current directory). `logging::init` starts with that level, whatever `UC_LOG_LEVEL`
-says. A file that doesn't hold a level is ignored with a warning. If the file can't be written, `override_level`
-returns a `ConfigError`, and the level is set all the same until the driver ends.
+1. the built-in level of `mdns_sd`, info;
+2. `RUST_LOG`;
+3. the filter of the driver: set with `set_filter`, or kept as an override.
 
-`logging::parse_override` turns the value of `override_field` into an override: `None` for `default`
-(`logging::DEFAULT_LEVEL`), or else the level of that name.
+The levels are computed again from these layers at each change. A later layer replaces the default level if it has
+one, and the level of each target it names; the other targets have the levels of the layers below. The driver has one
+filter at a time: a new one, a level, or `default` replaces the one before, and nothing of it stays. After "Debug for
+this driver only" and then "default", the driver's targets are back at the levels of `RUST_LOG`, the built-in ones or
+the default level. A filter set with `set_filter` lasts until the driver ends; a kept override applies again at the
+next start.
+
+With `RUST_LOG=debug,noisy=info,my_driver::net=trace`, the filter `my_driver=debug`:
+
+| Target | Level | Why |
+|---|---|---|
+| any other | debug | the default level of `RUST_LOG`; the filter has none |
+| `noisy` | info | from `RUST_LOG`; the filter doesn't name it |
+| `my_driver` | debug | from the filter |
+| `my_driver::net` | trace | from `RUST_LOG`: the longest target that matches wins |
+
+A target applies to every record whose target starts with its text: `my_driver` covers `my_driver::net`, and also a
+crate `my_driver_utils`.
+
+**Debug for the driver only.** Name the targets of the driver, usually its crate name, and the library's:
+
+```rust
+let log = ucr_integration::logging::init()
+    .with_driver_targets([env!("CARGO_CRATE_NAME"), "ucr_integration"]);
+```
+
+`override_field` then also offers "Debug for this driver only" and "Trace for this driver only": the driver's targets
+at debug or trace, everything else at the default level. Name `ucr_integration` as above: the library's lines, such as
+the messages with the Remote and the setup, are often the ones a bug report needs. The choice is kept as "the driver's
+targets" (`driver:debug`), not as their names, so a later version of the driver with other targets applies it to its
+own. The targets are shared by all clones of the handle, also those made before.
+
+`override_level`, `override_filter` and `override_from_field` are async. They keep the override in the file
+`log_level.json` in the configuration directory (`UC_CONFIG_HOME`, or else the current directory), as the text of the
+filter, a level as its name as before, or `driver:debug` and `driver:trace`. `logging::init` starts with that override,
+whatever `UC_LOG_LEVEL` says. A file that doesn't hold an override is ignored with a warning. If the file can't be
+written, they return an error, and the override applies all the same until the driver ends.
+
+`offers` checks a value of `override_field` and `override_from_field` applies it; a value the field doesn't offer is
+refused with `OverrideError::NotOffered`. `driver_filter(level)` returns the filter of the driver items, for a driver
+that moves a setting of its own to it. A filter without levels, such as `driver_filter` without driver targets, is no
+override: `override_filter` sets the default again.
 
 **In the standard setup.** Hand the `LogHandle` to the [standard flow](setup/standard-flow.md):
 
@@ -140,9 +192,10 @@ let log = ucr_integration::logging::init();
 let flow = DeviceSetupFlow::new(tv_setup, devices).with_log_level(log);
 ```
 
-The menu of a later setup then has the action `log_level` ("Change the log level") as its last entry. Its page has a
-note and a dropdown: "Default (info)", with the default level in brackets, and the five levels. The choice is an
-override: it stays until the user sets it back to the default. The page needs no device. The examples
+The menu of an advanced later setup then has the action `log_level` ("Change the log level") as its last entry. Its page has a
+note and a dropdown: "Default (info)", with the default level in brackets, the five levels, and with
+`with_driver_targets` the two items for the driver only. The choice is an override: it stays until the user sets it
+back to the default. A value the page didn't offer shows the page again with an error. The page needs no device. The examples
 [`devices`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/devices.rs)
 and [`setup_hub`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/setup_hub.rs)
 use it.
@@ -156,7 +209,7 @@ log.set_level(input.parse("log_level")?);
 ```
 
 `level_field` changes the level of the running driver only. To keep it after a restart, use `override_field`,
-`parse_override` and `override_level`.
+`offers` and `override_from_field`.
 
 ## Tracing the messages
 
@@ -209,6 +262,6 @@ The rustdoc documents only a few records by level:
 
 | Level | What |
 |---|---|
-| `warn` | a `RUST_LOG` that can't be read; a kept override that isn't a level |
+| `warn` | a `RUST_LOG` that can't be read; a kept override that can't be read |
 | `debug` | traced messages; each step of the [standard flow](setup/standard-flow.md) it enters or shows again, with its name and page id |
 | `trace` | the `voice_data` frames of a voice session, with incoming tracing |

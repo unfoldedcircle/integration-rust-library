@@ -10,7 +10,7 @@
 
 ## Context
 
-The existing Rust drivers (Home Assistant, Denon/Marantz, Apple TV) are built on Actix actors with
+The existing Rust integration drivers are built on Actix actors with
 actix-web. The actor framework brings its own runtime conventions, message and `ResponseFuture`
 boilerplate, and a second WebSocket stack next to the tokio-tungstenite one that ucr-ws-client
 uses for device connections. The library has to keep sessions, entities, setup flows and voice

@@ -115,16 +115,16 @@ to 40 characters SHALL be accepted with a warning, since an install archive allo
 - **WHEN** a driver with the version `0.0.4-pre04-31-g7e804a1-dirty` binds
 - **THEN** it binds, and logs a warning that the version is too long for an install archive
 
-### Requirement: A driver with a setup flow has a first setup page
-When a driver has a setup flow and its metadata has no first setup page, the metadata the
-driver reports SHALL have a first setup page of the library: a title and a note that says how to
-start the setup, in every language of the library's catalog. A first page the driver gives SHALL
-be reported as it is, and a driver without a setup flow SHALL report none.
+### Requirement: A setup flow needs an intro page
+A driver whose metadata has no intro page (`setup_data_schema`) SHALL report none and SHALL NOT
+use a setup flow it registered: the Remote sets it up without a setup, and `bind` SHALL log a
+warning that names the missing page. A driver whose standard flow has an intro page without the
+field `uc.expert` SHALL log a warning that names the missing field.
 
-#### Scenario: A flow without a first page
-- **WHEN** a driver with a setup flow and without a first setup page is asked for its metadata
-- **THEN** the metadata has a setup page with the title "Setup" and one note field
+#### Scenario: A flow without an intro page
+- **WHEN** a driver registers a setup flow, has no intro page and binds
+- **THEN** its metadata has no setup page, and the log has a warning that the setup flow is not used
 
-#### Scenario: A driver without a setup flow
-- **WHEN** a driver without a setup flow and without a first setup page is asked for its metadata
-- **THEN** the metadata has no setup page
+#### Scenario: A standard flow without the checkbox
+- **WHEN** a driver with the standard flow binds with an intro page without the field `uc.expert`
+- **THEN** the log has a warning that names the field `uc.expert`

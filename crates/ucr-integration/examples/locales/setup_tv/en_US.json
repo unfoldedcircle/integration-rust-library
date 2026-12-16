@@ -5,11 +5,12 @@
   },
   "intro": {
     "label": "About this example",
-    "text": "The smallest standard setup with one imaginary TV: enter any IPv4 address and the key 0000. One settings page follows. A later setup configures the TV, sets it up again or backs it up.",
+    "text": "The smallest standard setup with one imaginary TV, found at 192.0.2.10 with the key 0000. One settings page follows. A later setup configures the TV or sets it up again. Tick the advanced setup to enter any other IPv4 address.",
     "title": "Setup TV example"
   },
   "search": {
-    "key": "Pre-shared key"
+    "key": "Pre-shared key",
+    "title": "Key of the TV"
   },
   "settings": {
     "name": "Name",
@@ -19,7 +20,7 @@
   "setup": {
     "devices": {
       "address": {
-        "note": "Enter the IP address of the TV and its pre-shared key. The TV is not found in the network."
+        "note": "Enter the IP address of the TV. The pre-shared key follows below."
       }
     }
   }

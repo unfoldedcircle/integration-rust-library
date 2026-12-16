@@ -129,14 +129,17 @@ the tests, `UC_SETUP_TIMEOUT` for example.
 
 ## A setup
 
-`start_setup(reconfigure, first_page)` starts the setup of the driver and returns a `SetupSession`. Its `next()`
+`start_setup(reconfigure, intro)` starts the setup of the driver and returns a `SetupSession`. Its `next()`
 returns the next page or the result and passes over progress reports. A page is known by its English title, since the
 page ids of the driver are not sent to the Remote:
 
 ```rust
-let mut setup = remote.start_setup(false, json!({})).await?;
-setup.expect_page("Setup mode").await?;
-setup.answer(json!({ "address": "10.0.0.5" })).await?;
+// The advanced setup of the standard flow, with the address of the device.
+let mut setup = remote.start_setup(false, json!({ "uc.expert": "true" })).await?;
+setup.expect_page("Advanced setup").await?;
+setup.answer(json!({ "uc.mode": "address" })).await?;
+setup.expect_page("Address of the device").await?;
+setup.answer(json!({ "uc.address": "10.0.0.5" })).await?;
 let pin = setup.expect_page("Pairing").await?;
 assert_eq!(pin.field_ids(), ["pin"]);
 setup.answer(json!({ "pin": "1234" })).await?;

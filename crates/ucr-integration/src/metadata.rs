@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::setup::{Field, Form};
+use crate::setup::Form;
 use crate::{Error, Text};
 
 /// What the driver is: its id, name, version and the other fields of `driver.json`.
@@ -264,7 +264,7 @@ impl DriverMetadata {
         self
     }
 
-    /// Sets the first page of the setup, which the Remote shows before it starts the
+    /// Sets the intro page of the setup, which the Remote shows before it starts the
     /// [`SetupFlow`](crate::setup::SetupFlow). The flow reads its values with
     /// [`SetupContext::values`](crate::setup::SetupContext::values).
     ///
@@ -273,9 +273,11 @@ impl DriverMetadata {
     /// driver changes, so a page built from the state of the driver soon shows old values.
     /// Pages that depend on the state belong in the flow.
     ///
-    /// A driver with a setup flow but without this page gets a page of the library that only
-    /// says how to start the setup: the Remote starts a setup flow only for a driver with a
-    /// first page.
+    /// The Remote reads this page from `driver.json` when it installs the driver, and from the
+    /// metadata the driver reports only when its version changed later. Give the same page in
+    /// `driver.json`, or read the metadata from it with [`from_json`](Self::from_json). A
+    /// driver without the page has no setup: the Remote starts a setup flow only for a driver
+    /// with it.
     #[must_use]
     pub fn with_setup_form(mut self, form: Form) -> Self {
         let page = serde_json::to_value(form.to_wire()).expect("a page serializes to JSON");
@@ -283,26 +285,18 @@ impl DriverMetadata {
         self
     }
 
-    /// Whether the metadata has a first page of the setup.
-    pub(crate) fn has_setup_form(&self) -> bool {
-        self.extra.contains_key("setup_data_schema")
-    }
-
-    /// The first page of the setup for a driver that gives none: a title and a note that
-    /// says how to start the setup, from the catalog of the library, and the fields of the
-    /// setup flow.
-    pub(crate) fn with_default_setup_form(self, fields: Vec<Field>) -> Self {
-        let texts = crate::i18n::Catalog::library();
-        let note = Field::label(
-            "info",
-            texts.text("setup.start.title"),
-            texts.text("setup.start.text"),
-        );
-        let mut form = Form::new(texts.text("setup.start.title")).field(note);
-        for field in fields {
-            form = form.field(field);
-        }
-        self.with_setup_form(form)
+    /// The ids of the fields of the intro page of the setup, or `None` without one.
+    pub(crate) fn setup_field_ids(&self) -> Option<Vec<String>> {
+        let page = self.extra.get("setup_data_schema")?;
+        let settings = page.get("settings").and_then(|s| s.as_array());
+        let ids = settings
+            .into_iter()
+            .flatten()
+            .filter_map(|field| field.get("id"));
+        Some(
+            ids.filter_map(|id| id.as_str().map(str::to_owned))
+                .collect(),
+        )
     }
 
     /// Sets the port the driver listens on unless another address is configured.

@@ -1,6 +1,6 @@
 //! A driver with a setup flow: the user enters an address, waits on a page that moves on by
 //! itself while the driver connects, enters a PIN until it is right (0815), then confirms. The
-//! device is imaginary. The first page only says what the example does: the Remote keeps it
+//! device is imaginary. The intro page only says what the example does: the Remote keeps it
 //! until the version of the driver changes.
 //!
 //! Run it with `cargo run --example setup`, register it in the Remote as an external
@@ -81,7 +81,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Info by default; `UC_LOG_LEVEL=debug` also shows the traced messages.
     ucr_integration::logging::init();
 
-    // The first page of the setup is part of the metadata: the Remote shows it before it
+    // The intro page of the setup is part of the metadata: the Remote shows it before it
     // starts the flow, and keeps it until the version of the driver changes. So it only says
     // what the example does; the questions are in the flow.
     let texts = texts()?;

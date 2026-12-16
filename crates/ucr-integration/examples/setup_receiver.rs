@@ -1,7 +1,7 @@
 //! A standard setup flow with several settings pages, as for an AV receiver: the receiver needs
 //! no pairing, and its settings are declared pages that the library shows, checks and shows
 //! again. The receivers are imaginary: two are "found in the network", any other is reached by
-//! its IP address.
+//! its IP address in the advanced setup.
 //!
 //! What it shows:
 //! - `SETTINGS_PAGES` with two pages, `connection` and `zones`; `settings_form` skips the
@@ -236,8 +236,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     ucr_integration::logging::init();
 
     let texts = texts()?;
-    // The first page of the setup only says what the example does: the Remote keeps it until
-    // the version of the driver changes.
+    // The intro page says what the example does: the Remote keeps it until the version of
+    // the driver changes.
     let intro = Field::label("info", texts.text("intro.label"), texts.text("intro.text"));
     let metadata = DriverMetadata::new(
         "setup-receiver-example",
@@ -245,11 +245,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         env!("CARGO_PKG_VERSION"),
     )?
     // Its own port, so that several examples can run and be configured at once.
-    .with_port(9104)
-    .with_setup_form(Form::new(texts.text("intro.title")).field(intro));
+    .with_port(9104);
+    let intro = Form::new(texts.text("intro.title")).field(intro);
 
     let receivers = DeviceStore::<Receiver>::open("receivers.json").await?;
     let flow = DeviceSetupFlow::new(ReceiverSetup { texts }, receivers.clone());
+    // The intro page: what the example does, and the checkbox of the advanced setup.
+    let metadata = metadata.with_setup_form(intro.field(flow.advanced_field()));
     let integration = Integration::builder(metadata).setup(flow).bind().await?;
     info!("listening on {}", integration.local_addr());
 
