@@ -3,21 +3,33 @@
     "devices": {
       "address": {
         "label": "Adresse",
-        "note": "La adressen stå tom for å søke etter enheter i nettverket.",
-        "search": "Søk",
-        "title": "Oppsettmodus"
+        "missing": "Skriv inn adressen til enheten.",
+        "note": "Skriv inn IP-adressen eller vertsnavnet til enheten.",
+        "title": "Enhetens adresse"
+      },
+      "advanced": {
+        "address": "Skriv inn adressen",
+        "label": "Avansert oppsett",
+        "mode": "Oppsett",
+        "restore": "Gjenopprett en sikkerhetskopi",
+        "search": "Søk i nettverket",
+        "title": "Avansert oppsett"
       },
       "backup": {
         "config": "Konfigurerte enheter",
-        "label": "Sikkerhetskopi",
-        "note": "Kopier teksten nedenfor for å ta vare på en sikkerhetskopi av de konfigurerte enhetene. For å gjenopprette en sikkerhetskopi erstatter du teksten med den og fortsetter: den erstatter alle konfigurerte enheter.",
-        "title": "Sikkerhetskopiering og gjenoppretting"
+        "note": "Kopier teksten nedenfor for å ta vare på en sikkerhetskopi av de konfigurerte enhetene.",
+        "title": "Sikkerhetskopiering"
       },
       "choice": {
         "label": "Enhet",
         "title": "Velg enheten din"
       },
+      "configured": {
+        "note": "Enhetene som ble funnet er allerede satt opp. Slå på enheten du vil legge til, og velg Neste for å søke på nytt.",
+        "title": "Ingen ny enhet funnet"
+      },
       "error": {
+        "all_configured": "De funne enhetene er allerede konfigurert.",
         "configured_as": "Denne enheten er allerede konfigurert som {name}.",
         "empty_id": "En enhet i sikkerhetskopien har ingen ID.",
         "id_twice": "En enhet finnes mer enn én gang i sikkerhetskopien.",
@@ -27,16 +39,7 @@
         "not_in_list": "Dette valget er ikke i listen.",
         "not_stored": "Konfigurasjonen kunne ikke lagres.",
         "not_valid": "Verdiene er ikke gyldige.",
-        "one_device": "Denne driveren har én enhet: sikkerhetskopien har mer enn én.",
-        "only_enhanced": "Uten de avanserte alternativene er det ingenting å konfigurere."
-      },
-      "expert": {
-        "options": "Konfigurer avanserte alternativer"
-      },
-      "first": {
-        "label": "Oppsett",
-        "new": "Sett opp en ny enhet",
-        "restore": "Gjenopprett en sikkerhetskopi"
+        "one_device": "Denne driveren har én enhet: sikkerhetskopien har mer enn én."
       },
       "log_level": {
         "default": "Standard ({level})",
@@ -46,15 +49,21 @@
       "menu": {
         "action": "Handling",
         "add": "Legg til en ny enhet",
-        "backup_restore": "Sikkerhetskopier eller gjenopprett konfigurasjonen",
+        "backup": "Sikkerhetskopier konfigurasjonen",
         "configure": "Konfigurer en enhet",
         "devices": "Konfigurerte enheter",
         "log_level": "Endre loggnivå",
         "remove": "Fjern en enhet",
         "reset": "Tilbakestill konfigurasjonen og sett opp på nytt",
+        "restore": "Gjenopprett en sikkerhetskopi",
         "title": "Konfigurasjonsmodus"
       },
+      "not_found": {
+        "note": "Slå på enheten og sørg for at den er i samme nettverk som Remote. Velg Neste for å søke på nytt.",
+        "title": "Ingen enhet funnet"
+      },
       "restore": {
+        "config": "Sikkerhetskopi",
         "note": "Lim inn teksten fra en sikkerhetskopi av enhetene til denne driveren, og fortsett. Den blir de konfigurerte enhetene.",
         "title": "Gjenopprett en sikkerhetskopi"
       }
@@ -63,10 +72,6 @@
       "invalid_value": "Verdien for {field} er ikke gyldig.",
       "missing_value": "Verdien for {field} mangler.",
       "unexpected": "Oppsettet mislyktes uventet."
-    },
-    "start": {
-      "text": "Velg Neste for å starte oppsettet.",
-      "title": "Oppsett"
     }
   }
 }

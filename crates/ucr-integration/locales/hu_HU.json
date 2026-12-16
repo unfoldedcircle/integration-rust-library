@@ -3,21 +3,33 @@
     "devices": {
       "address": {
         "label": "Cím",
-        "note": "Hagyd üresen a címet, ha a hálózaton szeretnél eszközöket keresni.",
-        "search": "Keresés",
-        "title": "Beállítási mód"
+        "missing": "Add meg az eszköz címét.",
+        "note": "Add meg az eszköz IP-címét vagy gépnevét.",
+        "title": "Az eszköz címe"
+      },
+      "advanced": {
+        "address": "Cím megadása",
+        "label": "Speciális beállítás",
+        "mode": "Beállítás",
+        "restore": "Mentés visszaállítása",
+        "search": "Keresés a hálózaton",
+        "title": "Speciális beállítás"
       },
       "backup": {
         "config": "Konfigurált eszközök",
-        "label": "Mentés",
-        "note": "Másold ki az alábbi szöveget, hogy megőrizd a konfigurált eszközök mentését. Mentés visszaállításához cseréld le a szöveget a mentésre, és folytasd: ez az összes konfigurált eszközt lecseréli.",
-        "title": "Mentés és visszaállítás"
+        "note": "Másold ki az alábbi szöveget, hogy megőrizd a konfigurált eszközök mentését.",
+        "title": "Mentés"
       },
       "choice": {
         "label": "Eszköz",
         "title": "Válaszd ki az eszközödet"
       },
+      "configured": {
+        "note": "A talált eszközök már be vannak állítva. Kapcsold be a hozzáadni kívánt eszközt, majd válaszd a Tovább gombot az újbóli kereséshez.",
+        "title": "Nem található új eszköz"
+      },
       "error": {
+        "all_configured": "A talált eszközök már konfigurálva vannak.",
         "configured_as": "Ez az eszköz már be van állítva {name} néven.",
         "empty_id": "A mentésben egy eszköznek nincs azonosítója.",
         "id_twice": "Egy eszköz többször szerepel a mentésben.",
@@ -27,16 +39,7 @@
         "not_in_list": "Ez a választás nem szerepel a listában.",
         "not_stored": "A konfigurációt nem sikerült elmenteni.",
         "not_valid": "Az értékek érvénytelenek.",
-        "one_device": "Ennek az illesztőprogramnak egy eszköze van: a biztonsági mentésben több is van.",
-        "only_enhanced": "A speciális beállítások nélkül nincs mit konfigurálni."
-      },
-      "expert": {
-        "options": "Speciális beállítások konfigurálása"
-      },
-      "first": {
-        "label": "Beállítás",
-        "new": "Új eszköz beállítása",
-        "restore": "Mentés visszaállítása"
+        "one_device": "Ennek az illesztőprogramnak egy eszköze van: a biztonsági mentésben több is van."
       },
       "log_level": {
         "default": "Alapértelmezett ({level})",
@@ -46,15 +49,21 @@
       "menu": {
         "action": "Művelet",
         "add": "Új eszköz hozzáadása",
-        "backup_restore": "A konfiguráció mentése vagy visszaállítása",
+        "backup": "A konfiguráció mentése",
         "configure": "Eszköz konfigurálása",
         "devices": "Konfigurált eszközök",
         "log_level": "Naplózási szint módosítása",
         "remove": "Eszköz eltávolítása",
         "reset": "Konfiguráció visszaállítása és újbóli beállítás",
+        "restore": "Mentés visszaállítása",
         "title": "Konfigurációs mód"
       },
+      "not_found": {
+        "note": "Kapcsold be az eszközt, és győződj meg róla, hogy ugyanazon a hálózaton van, mint a Remote. Válaszd a Tovább gombot az újbóli kereséshez.",
+        "title": "Nem található eszköz"
+      },
       "restore": {
+        "config": "Mentés",
         "note": "Illeszd be az illesztőprogram eszközeiről készült mentés szövegét, és folytasd. Ez lesz a beállított eszközök listája.",
         "title": "Mentés visszaállítása"
       }
@@ -63,10 +72,6 @@
       "invalid_value": "A(z) {field} értéke érvénytelen.",
       "missing_value": "A(z) {field} értéke hiányzik.",
       "unexpected": "A beállítás váratlanul meghiúsult."
-    },
-    "start": {
-      "text": "A beállítás indításához válaszd a Tovább lehetőséget.",
-      "title": "Beállítás"
     }
   }
 }

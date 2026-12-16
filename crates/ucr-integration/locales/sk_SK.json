@@ -3,21 +3,33 @@
     "devices": {
       "address": {
         "label": "Adresa",
-        "note": "Ak chcete vyhľadať zariadenia v sieti, nechajte adresu prázdnu.",
-        "search": "Hľadať",
-        "title": "Režim inštalácie"
+        "missing": "Zadajte adresu zariadenia.",
+        "note": "Zadajte IP adresu alebo názov hostiteľa zariadenia.",
+        "title": "Adresa zariadenia"
+      },
+      "advanced": {
+        "address": "Zadať adresu",
+        "label": "Rozšírené nastavenie",
+        "mode": "Nastavenie",
+        "restore": "Obnoviť zálohu",
+        "search": "Hľadať v sieti",
+        "title": "Rozšírené nastavenie"
       },
       "backup": {
         "config": "Nakonfigurované zariadenia",
-        "label": "Záloha",
-        "note": "Skopírujte text nižšie, aby ste si uchovali zálohu nakonfigurovaných zariadení. Ak chcete obnoviť zálohu, nahraďte ňou text a pokračujte: nahradí všetky nakonfigurované zariadenia.",
-        "title": "Záloha a obnovenie"
+        "note": "Skopírujte text nižšie, aby ste si uchovali zálohu nakonfigurovaných zariadení.",
+        "title": "Záloha"
       },
       "choice": {
         "label": "Zariadenie",
         "title": "Vyberte svoje zariadenie"
       },
+      "configured": {
+        "note": "Nájdené zariadenia sú už nastavené. Zapnite zariadenie, ktoré chcete pridať, a vyberte Ďalej na nové vyhľadávanie.",
+        "title": "Nenašlo sa žiadne nové zariadenie"
+      },
       "error": {
+        "all_configured": "Nájdené zariadenia sú už nakonfigurované.",
         "configured_as": "Toto zariadenie je už nastavené ako {name}.",
         "empty_id": "Zariadenie v zálohe nemá ID.",
         "id_twice": "Zariadenie je v zálohe viac ako raz.",
@@ -27,16 +39,7 @@
         "not_in_list": "Táto voľba nie je v zozname.",
         "not_stored": "Nastavenie sa nepodarilo uložiť.",
         "not_valid": "Hodnoty nie sú platné.",
-        "one_device": "Tento ovládač má jedno zariadenie: záloha ich obsahuje viac.",
-        "only_enhanced": "Bez rozšírených možností nie je čo nastaviť."
-      },
-      "expert": {
-        "options": "Nastaviť rozšírené možnosti"
-      },
-      "first": {
-        "label": "Nastavenie",
-        "new": "Nastaviť nové zariadenie",
-        "restore": "Obnoviť zálohu"
+        "one_device": "Tento ovládač má jedno zariadenie: záloha ich obsahuje viac."
       },
       "log_level": {
         "default": "Predvolená ({level})",
@@ -46,15 +49,21 @@
       "menu": {
         "action": "Akcia",
         "add": "Pridať nové zariadenie",
-        "backup_restore": "Zálohovať alebo obnoviť nastavenie",
+        "backup": "Zálohovať nastavenie",
         "configure": "Nastaviť zariadenie",
         "devices": "Nastavené zariadenia",
         "log_level": "Zmeniť úroveň protokolovania",
         "remove": "Odstrániť zariadenie",
         "reset": "Obnoviť nastavenie a nastaviť znova",
+        "restore": "Obnoviť zálohu",
         "title": "Režim nastavenia"
       },
+      "not_found": {
+        "note": "Zapnite zariadenie a skontrolujte, či je v rovnakej sieti ako Remote. Vyberte Ďalej a vyhľadajte znova.",
+        "title": "Nenašlo sa žiadne zariadenie"
+      },
       "restore": {
+        "config": "Záloha",
         "note": "Vložte text zálohy zariadení tohto ovládača a pokračujte: stane sa zoznamom nakonfigurovaných zariadení.",
         "title": "Obnoviť zálohu"
       }
@@ -63,10 +72,6 @@
       "invalid_value": "Hodnota poľa {field} nie je platná.",
       "missing_value": "Hodnota poľa {field} chýba.",
       "unexpected": "Nastavenie neočakávane zlyhalo."
-    },
-    "start": {
-      "text": "Nastavenie spustíš výberom možnosti Ďalej.",
-      "title": "Nastavenie"
     }
   }
 }

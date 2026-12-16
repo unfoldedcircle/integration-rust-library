@@ -47,3 +47,7 @@ The workflow in `.github/workflows/build.yml` builds the archive for every push,
 archive. For an icon of your own, put the file next to
 `driver.json` and set `"icon": "custom:<file>"`. `package.sh` reads `driver_id`, `version` and `icon` line by line: keep each on a line of its
 own.
+
+`setup_data_schema` is the intro page of the setup. The Remote reads it from `driver.json` when it installs the driver,
+shows it at every setup and keeps it until the version changes: keep it to information, and the checkbox `uc.expert` of
+the advanced setup of the standard setup flow. Without it the driver has no setup, and `package.sh` warns.

@@ -10,6 +10,7 @@ they compile, run and are kept up to date with the library.
 
 - [How a setup runs on the Remote](#how-a-setup-runs-on-the-remote)
 - [Two ways to write a setup](#two-ways-to-write-a-setup)
+- [The pages of a setup](pages.md)
 - [The standard flow](standard-flow.md)
 - [The examples](examples.md)
 - [Feature and example](examples.md#feature-and-example)
@@ -17,11 +18,11 @@ they compile, run and are kept up to date with the library.
 
 ## How a setup runs on the Remote
 
-1. **The first page** is part of the driver metadata: `DriverMetadata::with_setup_form`, or `setup_data_schema` in
-   `driver.json`. The Remote shows it before the driver is involved, and keeps it until the version of the driver
-   changes. Make it a static page that says what the driver does and what the user needs for the setup. A driver
-   with a setup flow but without this page gets a page of the library that says how to start the setup.
-2. **The user starts the setup.** The Remote sends the values of the first page, whether the driver is set up already
+1. **The intro page** is `setup_data_schema` in `driver.json`. The Remote reads it when it installs the driver, shows
+   it before the driver is involved, and keeps it until the version of the driver changes. Make it a static page that
+   says what the driver does and what the user needs for the setup. A driver without it has no setup: its setup flow
+   is not used, and it logs a warning. See [The intro page](pages.md#the-intro-page).
+2. **The user starts the setup.** The Remote sends the values of the intro page, whether the driver is set up already
    (a reconfiguration), and the language of the user. The library starts the setup flow of the driver on a task of
    its own.
 3. **The flow shows pages.** A page is a form with fields (`Form`) or a confirmation (`Confirmation`). Each question
@@ -54,5 +55,6 @@ the same Remote aborts the old one, and starts after the old flow has returned.
 Both are given to `IntegrationBuilder::setup`. The standard flow is an own flow too: `DeviceSetupFlow` implements
 `SetupFlow`. [ADR 0006](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/docs/adr/0006-a-setup-flow-is-one-asynchronous-function.md) explains the decision.
 
-Start with the standard flow. It has the menu of a later setup, the search, the choice of a device, the backup and the
-storage, in every language of the library, and the driver cannot get them wrong.
+Start with the standard flow. It has the menu of a later setup, the search, the choice of a device, the advanced setup
+with the address, the backup and the restore, and the storage, in every language of the library, and the driver cannot
+get them wrong. [The pages of a setup](pages.md) shows them.

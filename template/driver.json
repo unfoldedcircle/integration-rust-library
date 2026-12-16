@@ -10,5 +10,36 @@
   },
   "developer": {
     "name": "{{developer}}"
+  },
+  "setup_data_schema": {
+    "title": {
+      "en": "{{driver_name}}"
+    },
+    "settings": [
+      {
+        "id": "info",
+        "label": {
+          "en": "{{driver_name}}"
+        },
+        "field": {
+          "label": {
+            "value": {
+              "en": "Turn the device on. It must be in the same network as the Remote."
+            }
+          }
+        }
+      },
+      {
+        "id": "uc.expert",
+        "label": {
+          "en": "Advanced setup"
+        },
+        "field": {
+          "checkbox": {
+            "value": false
+          }
+        }
+      }
+    ]
   }
 }

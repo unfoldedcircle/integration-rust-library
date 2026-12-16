@@ -19,10 +19,16 @@ _Changes in the next release_
 - For the tests of a command handler, with the feature `testing`: `EntityHandle::for_test(id)` returns a handle of no
   running driver and the `ReportedUpdates` of it. `CommandError::status` is public, and `Entity::definition()` returns
   the definition as a Remote receives it.
-- A first setup of the standard setup flow can restore a backup: the first page of the library has the choice
-  `setup_mode` between a new device and a restore, which shows the backup page empty. A driver with a first page of its
-  own adds `DeviceSetupFlow::restore_field()` to it. `SetupFlow::first_page_fields` lets a flow add fields to the first
-  page of the library.
+- The advanced setup of the standard setup flow: the checkbox `uc.expert` on the intro page (`DeviceSetupFlow::advanced_field`
+  gives it, or `driver.json` has it) chooses it. A first setup then shows the advanced page with the mode `search`,
+  `address` (unless `without_address_entry`) or `restore`; the menu of a later setup adds `backup`, `restore`,
+  `log_level` and the own actions made with `MenuAction::advanced()`. The driver shows more where
+  `SettingsContext::expert`, `SearchContext::expert`, `SetupUi::expert` or `Search::expert` is `true`.
+  `DeviceSetup::settings_form` takes a `SettingsContext` with `is_new` and `expert` instead of `is_new: bool`.
+- `DeviceSetup::search_form(&SearchContext)`: a page of the driver before the search, for what the search needs, such
+  as an account. Its values reach `discover`; a rejection shows it again with the message.
+  `SearchContext::address_page` tells whether the fields are for the address page of the advanced setup.
+- The guide has a chapter "The pages of a setup" with a picture of the pages of each path and who makes them.
 - `DeviceConfig::matches(id)`, by default `self.id() == id`: a device with several ids, or whose id changes with a
   firmware update, knows each of them. When the standard setup flow adds a device, it leaves out found devices that
   match a configured one, and refuses a paired one with an error that names the configured device.
@@ -32,7 +38,8 @@ _Changes in the next release_
   comes from the clock of the driver's host. The porting guide names every case in which `Wanted::woken` fires.
 - For the tests of a driver: the feature `testing` adds `setup::SetupScript`, a setup without a Remote whose pages are
   answered from a script and recorded (`ShownPage`). It gives the `SetupUi` for `pair` and `action`, the `Search` for
-  `discover`, and a `SetupContext` for an own flow. `RemoteSimulator::start_setup` runs a whole setup through a
+  `discover` (`search` for the normal path, `address_search` for the address page), and a `SetupContext` for an own
+  flow. `RemoteSimulator::start_setup` runs a whole setup through a
   `SetupSession`: `next`, `expect_page`, `expect_result`, `answer`, `confirm`, `decline` and `abort`.
 - A cookbook as an mdbook (`docs/book`), published on GitHub Pages at
   <https://unfoldedcircle.github.io/integration-rust-sdk/>: a quick start, chapters on entities, devices and their
@@ -44,10 +51,6 @@ _Changes in the next release_
 - A guide for writing the setup of a driver (`docs/guide/setup-flow.md`) and the examples `setup_tv`, `setup_media`,
   `setup_hub` and `setup_receiver`, one per part of the standard setup flow; the example `setup` shows `wait_for`.
 - `InputValues` can be collected from pairs of field id and value, to test a driver's `apply_settings` with values.
-- `DeviceSetupFlow::with_expert_options` adds a checkbox `expert` for enhanced options on the first page of a first
-  setup and in the menu. The chosen action still runs; the driver shows more where `SettingsContext::expert`
-  (in `settings_form`), `SetupUi::expert` (in `pair` and `action`) or `Search::expert` (in `discover`) is `true`.
-  `DeviceSetup::settings_form` takes a `SettingsContext` with `is_new` and `expert` instead of `is_new: bool`.
 - `SetupContext::abort_signal()` returns an `AbortSignal`, which waits for or checks the abort of the setup while the
   context is lent to another call, such as a pairing; `SetupContext::is_aborted()`. The docs of `SetupContext` say
   how its questions are cancel safe, and when a late answer can still count for the next page.
@@ -68,10 +71,9 @@ _Changes in the next release_
   the driver logs at debug or trace: below info it floods the log. `RUST_LOG` with a level for `mdns_sd` changes it.
 - The examples `minimal`, `setup` and `switch` log at info by default, as the others do; `UC_LOG_LEVEL=debug` or
   `RUST_LOG` raises the level.
-- The menu of `DeviceSetupFlow` offers `backup_restore`: the configured devices as JSON text to copy, and a backup
-  pasted back replaces them. A text that is not a backup, or one with a device without an id, is refused and changes
-  nothing. `DeviceStore::replace` sets
-  all devices at once.
+- The menu of the advanced setup of `DeviceSetupFlow` offers `backup`, the configured devices as JSON text to copy, and
+  `restore`, where a backup pasted replaces them. A text that is not a backup, or one with a device without an id, is
+  refused and changes nothing. `DeviceStore::replace` sets all devices at once.
 - A guide for porting a driver from the Python or Node.js library (`docs/porting.md`), and the example `long_command`
   for a command that takes longer than its deadline. The handler traits say how a panic is handled, `DeviceHandle`
   that `Connecting` is optional, and the simulator how to test a timeout with Tokio's paused clock.
@@ -193,12 +195,11 @@ _Changes in the next release_
   `apply_settings`), shown after pairing and for `configure`, and its own menu entries (`menu_actions`, `action`,
   `MenuAction`). The flow provides the menu to add, configure, remove and reset devices, with `configure` selected, or
   `add` when no device can be configured, and a device page that asks for the device of an action for a device,
-  skipped when there is one device; the search page, which is
-  shown again with a message when nothing is found or the address is rejected, the choice among found devices
-  (`Candidate`) and the check for devices that are configured already. A first setup and `reset` replace the stored
-  devices only at the end, and a device that the driver pairs or changes into the id of another configured device is
-  refused. The options `search_field`, `without_search_page`, `choice_field`, `select_many` and `single_device` adapt
-  the pages. Its texts come from the catalog of the library, and `DeviceSetupFlow::with_texts` changes single ones.
+  skipped when there is one device; the search of the network, with a page that says how to make the device findable
+  when nothing is found, the choice among found devices (`Candidate`) and the check for devices that are configured
+  already. A first setup and `reset` replace the stored devices only at the end, and a device that the driver pairs
+  or changes into the id of another configured device is refused. The options `choice_field`, `select_many` and
+  `single_device` adapt the pages. Its texts come from the catalog of the library, and `DeviceSetupFlow::with_texts` changes single ones.
 - `SetupContext::aborted` resolves when the setup is aborted, for a flow that waits on something other than a
   question.
 - `LogHandle::level_field` is a dropdown for a setup page with the log levels; `logging::Level` is written as and
@@ -221,6 +222,16 @@ _Changes in the next release_
 
 ### Changed
 
+- The standard setup flow searches the network without showing an address field: the address, the backup, the
+  restore and the log level are in the advanced setup, which the checkbox `uc.expert` on the intro page chooses. For
+  drivers on `main`: `search_field` is replaced by `DeviceSetup::search_form`, `without_search_page` by
+  `without_address_entry`, `with_expert_options` by the checkbox on the intro page, `backup_restore` by `backup` and
+  `restore`; `restore_field`, the `setup_mode` dropdown and `SetupFlow::first_page_fields` are gone.
+  `SetupFlow::intro_fields` returns a `Vec<String>`, so a flow that wraps another can add its own ids.
+- The fields of the standard setup flow have ids with the prefix `uc.`, such as `uc.address`, `uc.action` and
+  `uc.choice`, in `setup::field_ids`: a field of the driver with the same id, such as a note `info` on the
+  pre-search page, is no longer left out of the address page. A field of the driver whose id starts with `uc.` is
+  left out, with an error in the log. Tests that answer the library's pages use the new ids.
 - `run_until_shutdown`: a second Ctrl-C or SIGTERM while the driver shuts down ends the process at once, with exit code
   130 or 143. Before, tokio kept the signal handler, and a shutdown that hung needed `kill -9`.
 - `logging::init`: an empty `RUST_LOG` counts as not set, and empty entries, such as the one after `info,`, are left
@@ -255,12 +266,13 @@ _Changes in the next release_
 - A device that connects keeps the states of its entities, unless it was unreachable before: a subscription or a
   wake-up sent `UNAVAILABLE` and the state again within a millisecond for a device that connects at once, and a
   Remote could keep the `UNAVAILABLE`. An unreachable device still makes its entities unavailable.
-- A driver with a setup flow and without a first setup page reports a first page of the library, with a note that
-  says how to start the setup: the Remote starts a setup flow only for a driver with a first page. The rustdoc of
-  `DriverMetadata::with_setup_form` says to keep that page static, since the Remote reads it again only when the
-  version of the driver changes.
+- A driver with a setup flow and without an intro page (`setup_data_schema`) does not use the flow and logs a
+  warning: the Integration API sets such a driver up without a setup. A standard flow whose intro page lacks the
+  checkbox `uc.expert` logs a warning that names the missing field. The template's `driver.json` has an intro page with it, and
+  `package.sh` warns about a `driver.json` without one. The rustdoc of `DriverMetadata::with_setup_form` says to keep
+  that page static and to give it in `driver.json`, which the Remote reads at the installation.
 - The examples listen on ports of their own, 9091 to 9100, so that several can be configured on one Remote, and
-  their first setup page says what they do.
+  their intro page says what they do.
 - `UC_SETUP_TIMEOUT` overrides the setup timeout set with `IntegrationBuilder::setup_timeout`. Before, the value of the code won, and the variable could not change it.
 - Message tracing also hides secrets and shortens long strings next to the `cookies` of a web view: before, only
   the value of each cookie was hidden.

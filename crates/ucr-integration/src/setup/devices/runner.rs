@@ -8,14 +8,17 @@ use std::future::Future;
 use rust_fsm::StateMachine;
 use tracing::{debug, error, warn};
 
-use super::frame::{Event, Frame, MenuChoice, Output, Step};
+#[cfg(feature = "logging")]
+use super::field_ids::LOG_LEVEL as LOG_LEVEL_FIELD;
+use super::field_ids::{ACTION, ADDRESS, CHOICE, CONFIG, DEVICE, EXPERT, INFO, MODE, PREFIX};
+use super::frame::{Event, Frame, MenuChoice, Output, SetupMode, Step};
 use super::ui::{Search, SetupUi, merged};
-use super::{Candidate, DeviceSetup, DeviceSetupFlow, MenuAction, SettingsContext};
+use super::{Candidate, DeviceSetup, DeviceSetupFlow, MenuAction, SearchContext, SettingsContext};
 use crate::Text;
 use crate::config::DeviceConfig;
 use crate::i18n::Args;
 use crate::setup::{
-    AbortSignal, Field, Form, InputValues, SetupContext, SetupError, SetupErrorKind,
+    AbortSignal, Confirmation, Field, Form, InputValues, SetupContext, SetupError, SetupErrorKind,
 };
 
 /// The actions of the library in the menu.
@@ -23,22 +26,14 @@ const ADD: &str = "add";
 const CONFIGURE: &str = "configure";
 const REMOVE: &str = "remove";
 const RESET: &str = "reset";
-const BACKUP_RESTORE: &str = "backup_restore";
-/// The action of the log level, and the field of the log level on its page.
+const BACKUP: &str = "backup";
+const RESTORE: &str = "restore";
+/// The action of the log level; its page has the field `field_ids::LOG_LEVEL`.
 const LOG_LEVEL: &str = "log_level";
-const LIBRARY_ACTIONS: [&str; 6] = [ADD, CONFIGURE, REMOVE, RESET, BACKUP_RESTORE, LOG_LEVEL];
-/// The fields of the library pages.
-const ACTION: &str = "action";
-const ADDRESS: &str = "address";
-const CHOICE: &str = "choice";
-const CONFIG: &str = "config";
-const DEVICE: &str = "device";
-/// The checkbox of the enhanced options.
-const EXPERT: &str = "expert";
-/// The choice of the first page between a new device and a restore, and its items.
-pub(super) const SETUP_MODE: &str = "setup_mode";
-pub(super) const NEW: &str = "new";
-pub(super) const RESTORE: &str = "restore";
+const LIBRARY_ACTIONS: [&str; 7] = [ADD, CONFIGURE, REMOVE, RESET, BACKUP, RESTORE, LOG_LEVEL];
+/// The items of the advanced page besides `restore`.
+const SEARCH: &str = "search";
+const BY_ADDRESS: &str = "address";
 
 /// What the store does with the devices that were paired and configured.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,44 +71,51 @@ pub(super) struct Run<'f, S: DeviceSetup> {
     /// The setup, lent to the driver in a conversation.
     ui: SetupUi,
     frame: StateMachine<Frame>,
-    /// The message to show the next page with: the page was rejected.
+    /// The message to show the next page with: the page was rejected, or nothing was found.
     rejected: Option<Text>,
-    /// Whether the user chose the enhanced options.
+    /// Whether the user chose the advanced setup on the intro page.
     expert: bool,
     mode: Mode,
-    /// What the user entered on the search page.
+    /// Whether the driver showed a pre-search page for this search.
+    search_page: bool,
+    /// Whether the last search found only devices that are configured already.
+    only_configured: bool,
+    /// What the user entered before the search.
     search: Search,
     /// The devices `discover` found.
     candidates: Vec<Candidate<S::Found>>,
     /// The chosen devices that are not paired yet.
     chosen: VecDeque<Candidate<S::Found>>,
-    /// The values of the search and the choice page.
+    /// The values of the pages before the pairing.
     answers: InputValues,
     /// The device on the settings pages, and the form of the page.
     device: Option<S::Device>,
     form: Option<Form>,
     /// The devices that are paired and configured.
     done: Vec<S::Device>,
-    /// A change other than a pairing: a removal, an action, a backup.
+    /// A change other than a pairing: a removal, an action, a restore.
     change: Option<Change<S::Device>>,
     /// The action of the menu for a device, until the device is chosen.
     device_action: Option<DeviceAction>,
     /// The own action the user chose, with the chosen device.
     action: Option<(String, Option<S::Device>)>,
-    /// The text of the backup page.
+    /// The text of the backup or the restore page.
     backup: String,
 }
 
 impl<'f, S: DeviceSetup> Run<'f, S> {
     pub(super) fn new(flow: &'f DeviceSetupFlow<S>, ctx: SetupContext) -> Self {
-        let search = Search::new(&ctx, InputValues::default(), false);
+        let expert = ctx.values().checked(EXPERT);
+        let search = Search::new(&ctx, InputValues::default(), None, expert);
         Self {
             flow,
             ui: SetupUi::new(ctx, flow.texts.clone()),
             frame: StateMachine::new(),
             rejected: None,
-            expert: false,
+            expert,
             mode: Mode::Replace,
+            search_page: false,
+            only_configured: false,
             search,
             candidates: Vec::new(),
             chosen: VecDeque::new(),
@@ -131,23 +133,23 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
     /// Runs the setup from its start to its result.
     pub(super) async fn run(mut self) -> Result<(), SetupError> {
         let configured = self.ui.ctx.reconfigure();
-        let restore = self.ui.ctx.values().get(SETUP_MODE) == Some(RESTORE);
-        let mut event = match (configured, restore) {
-            (false, true) => Event::Chose(MenuChoice::Backup),
-            _ => Event::Begin { configured },
-        };
+        let mut event = Event::Begin { configured };
         loop {
             event = match self.feed(event)? {
                 Step::Start => return Err(self.bug("the setup is at its start again")),
                 Step::Menu => self.menu().await?,
                 Step::Device => self.device().await?,
+                Step::Advanced => self.advanced().await?,
                 Step::Search => self.search().await?,
+                Step::Address => self.address().await?,
                 Step::Discover => self.discover().await?,
+                Step::NotFound => self.not_found().await?,
                 Step::Choice => self.choice().await?,
                 Step::Pair => self.pair().await?,
                 Step::Settings(index) => self.settings(index).await?,
                 Step::Action => self.action().await?,
                 Step::Backup => self.backup().await?,
+                Step::Restore => self.restore().await?,
                 #[cfg(feature = "logging")]
                 Step::LogLevel => self.log_level().await?,
                 #[cfg(not(feature = "logging"))]
@@ -185,9 +187,13 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
         match step {
             Step::Menu
             | Step::Device
+            | Step::Advanced
             | Step::Search
+            | Step::Address
+            | Step::NotFound
             | Step::Choice
             | Step::Backup
+            | Step::Restore
             | Step::LogLevel => Some(step.name().to_owned()),
             Step::Settings(index) => S::SETTINGS_PAGES.get(index).map(|page| settings_id(page)),
             _ => None,
@@ -225,20 +231,17 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
     /// on the device page.
     async fn menu(&mut self) -> Result<Event, SetupError> {
         let flow = self.flow;
-        let single = flow.single_device;
+        let (single, expert) = (flow.single_device, self.expert);
         let devices = flow.devices.all();
         let configured = !devices.is_empty();
-        // With or without the enhanced options: the user chooses them on this page.
-        let configurable = devices.iter().any(|device| {
-            self.configurable(device, false)
-                || flow.expert_options && self.configurable(device, true)
-        });
+        let configurable = devices.iter().any(|device| self.configurable(device));
         let library = [
             (CONFIGURE, configurable),
             (ADD, !single),
             (REMOVE, configured && !single),
             (RESET, configured || single),
-            (BACKUP_RESTORE, true),
+            (BACKUP, expert && configured),
+            (RESTORE, expert),
         ];
         let offered = |id: &str| library.iter().any(|(action, on)| *action == id && *on);
         let mut actions: Vec<(String, Text)> = library
@@ -246,10 +249,12 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
             .filter(|(_, offered)| *offered)
             .map(|(id, _)| ((*id).to_owned(), self.text(&format!("menu.{id}"))))
             .collect();
-        let own = own_actions(flow.setup.menu_actions(), configured);
+        let own = own_actions(flow.setup.menu_actions(), configured, expert);
         actions.extend(own.iter().map(|a| (a.id.clone(), a.label.clone())));
         #[cfg(feature = "logging")]
-        if flow.log.is_some() {
+        let log_level = expert && flow.log.is_some();
+        #[cfg(feature = "logging")]
+        if log_level {
             actions.push((LOG_LEVEL.to_owned(), self.text("menu.log_level")));
         }
         // Configure if a device has settings, else add a device, or set up the one device
@@ -264,9 +269,7 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
         let form = Form::new(self.text("menu.title"))
             .id(Step::Menu.name())
             .field(action);
-        let form = self.with_expert_checkbox(form);
         let input = self.show(form).await?;
-        self.expert = flow.expert_options && input.checked(EXPERT);
 
         let choice = match input.text(ACTION)? {
             ADD if offered(ADD) => {
@@ -277,25 +280,21 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
                 self.mode = Mode::Replace;
                 MenuChoice::Reset
             }
-            BACKUP_RESTORE => {
+            BACKUP if offered(BACKUP) => {
                 self.backup = self.backup_text()?;
                 MenuChoice::Backup
             }
+            RESTORE if offered(RESTORE) => MenuChoice::Restore,
             REMOVE if offered(REMOVE) => {
                 self.device_action = Some(DeviceAction::Remove);
                 MenuChoice::Device
             }
             CONFIGURE if offered(CONFIGURE) => {
-                // Only with the enhanced options there is something to configure.
-                if !devices.iter().any(|d| self.configurable(d, self.expert)) {
-                    self.rejected = Some(self.text("error.only_enhanced"));
-                    return Ok(Event::Rejected);
-                }
                 self.device_action = Some(DeviceAction::Configure);
                 MenuChoice::Device
             }
             #[cfg(feature = "logging")]
-            LOG_LEVEL if flow.log.is_some() => MenuChoice::LogLevel,
+            LOG_LEVEL if log_level => MenuChoice::LogLevel,
             id => {
                 let Some(action) = own.into_iter().find(|action| action.id == id) else {
                     return Err(SetupError::invalid_input(self.text("error.not_in_list")));
@@ -321,7 +320,7 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
         };
         let mut devices = flow.devices.all();
         if matches!(action, DeviceAction::Configure) {
-            devices.retain(|device| self.configurable(device, self.expert));
+            devices.retain(|device| self.configurable(device));
         }
         // A removal is confirmed on the page, also with one device.
         let remove = matches!(action, DeviceAction::Remove);
@@ -372,71 +371,95 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
         Ok(Event::Chose(choice))
     }
 
-    /// Whether a settings page has a form for the configured device, with or without the
-    /// enhanced options.
-    fn configurable(&self, device: &S::Device, expert: bool) -> bool {
-        let ctx = SettingsContext::new(false, expert);
+    /// Whether a settings page has a form for the configured device, in this setup.
+    fn configurable(&self, device: &S::Device) -> bool {
+        let ctx = SettingsContext::new(false, self.expert);
         first_form(&self.flow.setup, device, 0, &ctx).is_some()
     }
 
-    /// The form with the checkbox of the enhanced options, if the flow has them.
-    fn with_expert_checkbox(&self, form: Form) -> Form {
-        match self.flow.expert_options {
-            true => form.field(Field::checkbox(EXPERT, self.text("expert.options"), false)),
-            false => form,
-        }
+    /// The context of the pre-search page.
+    fn search_context(&self) -> SearchContext {
+        SearchContext::new(self.mode == Mode::Add, self.expert)
     }
 
-    /// The first page of a first setup with the checkbox of the enhanced options; in a later
-    /// setup the menu has it.
-    fn with_first_expert_checkbox(&self, form: Form) -> Form {
-        match self.ui.ctx.reconfigure() {
-            true => form,
-            false => self.with_expert_checkbox(form),
-        }
+    /// The pre-search form of the driver, without its fields with an id of the library.
+    fn search_form(&self, ctx: SearchContext) -> Option<Form> {
+        let form = self.flow.setup.search_form(&ctx)?;
+        Some(form.retain_fields(own_field))
     }
 
-    /// The choice of the enhanced options on the first page of a first setup.
-    fn take_first_expert(&mut self, input: &InputValues) {
-        if !self.ui.ctx.reconfigure() {
-            self.expert = self.flow.expert_options && input.checked(EXPERT);
-        }
-    }
-
-    /// The search page, or none.
-    async fn search(&mut self) -> Result<Event, SetupError> {
+    /// The advanced page: search the network, enter the address, or restore a backup. The
+    /// normal setup, and an advanced one with nothing to choose, searches at once.
+    async fn advanced(&mut self) -> Result<Event, SetupError> {
         let flow = self.flow;
-        let values = if flow.search_page {
-            let info = Field::label(
-                "info",
-                self.text("address.search"),
-                self.text("address.note"),
-            );
-            let address = Field::text(ADDRESS, self.text("address.label"));
-            let mut form = Form::new(self.text("address.title"))
-                .id(Step::Search.name())
-                .field(info)
-                .field(address);
-            for field in &flow.search_fields {
-                form = form.field(field.clone());
-            }
-            let form = self.with_first_expert_checkbox(form);
-            let input = self.show(form).await?;
-            self.take_first_expert(&input);
-            input
-        } else {
-            InputValues::default()
+        // Adding a device restores nothing: the menu has the restore.
+        let restore = self.mode != Mode::Add;
+        let mut modes = vec![(SEARCH, self.text("advanced.search"))];
+        if flow.address_entry {
+            modes.push((BY_ADDRESS, self.text("advanced.address")));
+        }
+        if restore {
+            modes.push((RESTORE, self.text("advanced.restore")));
+        }
+        if !self.expert || modes.len() == 1 {
+            return Ok(Event::Mode(SetupMode::Search));
+        }
+        let mode = Field::dropdown(MODE, self.text("advanced.mode"), modes).selected(SEARCH);
+        let form = Form::new(self.text("advanced.title"))
+            .id(Step::Advanced.name())
+            .field(mode);
+        let input = self.show(form).await?;
+        let mode = match input.text(MODE)? {
+            SEARCH => SetupMode::Search,
+            BY_ADDRESS if flow.address_entry => SetupMode::Address,
+            RESTORE if restore => SetupMode::Restore,
+            _ => return Err(SetupError::invalid_input(self.text("error.not_in_list"))),
         };
-        self.search = Search::new(&self.ui.ctx, values, self.expert);
+        Ok(Event::Mode(mode))
+    }
+
+    /// The pre-search page of the driver, or none.
+    async fn search(&mut self) -> Result<Event, SetupError> {
+        let form = self.search_form(self.search_context());
+        self.search_page = form.is_some();
+        let values = match form {
+            Some(form) => self.show(form.id(Step::Search.name())).await?,
+            None => InputValues::default(),
+        };
+        // A field `address` of the driver's page is its own: the normal path has no address.
+        self.search = Search::new(&self.ui.ctx, values, None, self.expert);
         Ok(Event::Searched)
     }
 
-    /// Asks the driver for the devices. Nothing found, or an address it rejects, is the
-    /// search page again.
+    /// The address of the device, with the fields of the driver's pre-search page.
+    async fn address(&mut self) -> Result<Event, SetupError> {
+        let info = Field::label(INFO, self.text("address.title"), self.text("address.note"));
+        let address = Field::text(ADDRESS, self.text("address.label"));
+        let mut form = Form::new(self.text("address.title"))
+            .id(Step::Address.name())
+            .field(info)
+            .field(address);
+        if let Some(fields) = self.search_form(self.search_context().for_address_page()) {
+            form = form.with_fields_of(fields);
+        }
+        let input = self.show(form).await?;
+        let address = input.get(ADDRESS).map(str::to_owned);
+        let search = Search::new(&self.ui.ctx, input, address.as_deref(), self.expert);
+        if search.address().is_none() {
+            self.rejected = Some(self.text("address.missing"));
+            return Ok(Event::Rejected);
+        }
+        self.search = search;
+        Ok(Event::Searched)
+    }
+
+    /// Asks the driver for the devices. Nothing found, or values it rejects, is the page
+    /// before again, or the page that nothing was found.
     async fn discover(&mut self) -> Result<Event, SetupError> {
         let flow = self.flow;
         let abort = self.ui.ctx.abort_signal();
         let found = unless_aborted(&abort, flow.setup.discover(&self.search)).await;
+        self.only_configured = false;
         let message = match found {
             Ok(mut candidates) if !candidates.is_empty() => {
                 let mut ids = HashSet::new();
@@ -450,8 +473,8 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
                     }
                     first
                 });
+                let mut configured = Vec::new();
                 if self.mode == Mode::Add {
-                    let mut configured = Vec::new();
                     candidates.retain(|candidate| match flow.devices.matching(&candidate.id) {
                         Some(device) => {
                             configured.push(device);
@@ -459,15 +482,19 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
                         }
                         None => true,
                     });
-                    if candidates.is_empty() {
-                        return Err(match configured.as_slice() {
-                            [device] => self.configured_as(device),
-                            _ => SetupError::already_configured(),
-                        });
-                    }
                 }
-                self.candidates = candidates;
-                return Ok(Event::Found);
+                if candidates.is_empty() {
+                    // All found devices are configured already: as when nothing is found, with
+                    // texts of their own.
+                    self.only_configured = true;
+                    match configured.as_slice() {
+                        [device] => self.configured_as_text(device),
+                        _ => self.text("error.all_configured"),
+                    }
+                } else {
+                    self.candidates = candidates;
+                    return Ok(Event::Found);
+                }
             }
             Ok(_) => self.text("error.none_found"),
             Err(error) if error.kind() == SetupErrorKind::InvalidInput => {
@@ -476,12 +503,31 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
             }
             Err(error) => return Err(error),
         };
-        // Without a search page there is nothing the user could correct.
-        if !flow.search_page {
-            return Err(SetupError::not_found(message));
-        }
         self.rejected = Some(message);
-        Ok(Event::SearchAgain)
+        Ok(if self.search.address().is_some() {
+            Event::AddressAgain
+        } else if self.search_page {
+            Event::SearchAgain
+        } else {
+            Event::NothingFound
+        })
+    }
+
+    /// Says that nothing was found and how to make the device findable, or that the devices
+    /// found are configured already; searches again when the user continues.
+    async fn not_found(&mut self) -> Result<Event, SetupError> {
+        let message = self.rejected.take();
+        let message = message.unwrap_or_else(|| self.text("error.none_found"));
+        let (title, note) = match self.only_configured {
+            true => ("configured.title", "configured.note"),
+            false => ("not_found.title", "not_found.note"),
+        };
+        let page = Confirmation::new(self.text(title))
+            .id(Step::NotFound.name())
+            .message(self.text(note))
+            .error(message);
+        self.ui.ctx.confirm(page).await?;
+        Ok(Event::Searched)
     }
 
     /// The choice of the found devices, or none for the one device at an entered address.
@@ -509,17 +555,10 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
                 .map(|c| (c.id.clone(), c.label.clone()));
             form = form.field(Field::dropdown(CHOICE, self.text("choice.label"), items));
         }
-        for field in &flow.choice_fields {
+        for field in flow.choice_fields.iter().filter(|f| own_field(&f.0.id)) {
             form = form.field(field.clone());
         }
-        // Without a search page, the first page of a first setup.
-        if !flow.search_page {
-            form = self.with_first_expert_checkbox(form);
-        }
         let input = self.show(form).await?;
-        if !flow.search_page {
-            self.take_first_expert(&input);
-        }
 
         let chosen: Vec<bool> = if many {
             let checked = |c: &Candidate<S::Found>| input.checked(&checkbox_id(&c.id));
@@ -590,11 +629,16 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
 
     /// The error for a device that is configured already, as the configured device.
     fn configured_as(&self, configured: &S::Device) -> SetupError {
-        let message = self.flow.texts.format(
+        let message = self.configured_as_text(configured);
+        SetupError::new(SetupErrorKind::AlreadyConfigured, message)
+    }
+
+    /// The message that a device is configured already as the configured device.
+    fn configured_as_text(&self, configured: &S::Device) -> Text {
+        self.flow.texts.format(
             "setup.devices.error.configured_as",
             &Args::new().with("name", configured.name()),
-        );
-        SetupError::new(SetupErrorKind::AlreadyConfigured, message)
+        )
     }
 
     /// The event after the device was paired or a settings page applied: the next settings
@@ -664,20 +708,33 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
         })
     }
 
-    /// Shows the devices as JSON, to copy as a backup. A list that comes back changed
-    /// replaces them; a text that is not a list of devices is refused on the same page.
+    /// Shows the devices as JSON, to copy as a backup. The text that comes back is ignored:
+    /// the restore page restores.
     async fn backup(&mut self) -> Result<Event, SetupError> {
-        // A restore at a first setup has no devices to show.
-        let (title, note) = match self.ui.ctx.reconfigure() {
-            true => ("backup.title", "backup.note"),
-            false => ("restore.title", "restore.note"),
-        };
-        let info = Field::label("info", self.text(title), self.text(note));
-        let config = Field::textarea(CONFIG, self.text("backup.config")).value(self.backup.clone());
-        let form = Form::new(self.text(title))
-            .id(Step::Backup.name())
+        let form = self.backup_form(Step::Backup, "backup.title", "backup.note", "backup.config");
+        self.show(form).await?;
+        Ok(Event::Finished { changed: false })
+    }
+
+    /// The page with the text of the backup or the restore.
+    fn backup_form(&self, step: Step, title: &str, note: &str, label: &str) -> Form {
+        let info = Field::label(INFO, self.text(title), self.text(note));
+        let config = Field::textarea(CONFIG, self.text(label)).value(self.backup.clone());
+        Form::new(self.text(title))
+            .id(step.name())
             .field(info)
-            .field(config);
+            .field(config)
+    }
+
+    /// An empty text field for a backup: the list pasted replaces the devices; a text that is
+    /// not a list of devices is refused on the same page.
+    async fn restore(&mut self) -> Result<Event, SetupError> {
+        let form = self.backup_form(
+            Step::Restore,
+            "restore.title",
+            "restore.note",
+            "restore.config",
+        );
         let input = self.show(form).await?;
         // The page is shown again with this text.
         self.backup = input.get(CONFIG).unwrap_or_default().to_owned();
@@ -719,14 +776,14 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
             &Args::new().with("level", log.default_level().to_string()),
         );
         let title = self.text("log_level.title");
-        let level = log.override_field(LOG_LEVEL, title.clone(), default);
-        let note = Field::label("info", title.clone(), self.text("log_level.note"));
+        let level = log.override_field(LOG_LEVEL_FIELD, title.clone(), default);
+        let note = Field::label(INFO, title.clone(), self.text("log_level.note"));
         let form = Form::new(title)
             .id(Step::LogLevel.name())
             .field(note)
             .field(level);
         let input = self.show(form).await?;
-        let level = crate::logging::parse_override(input.text(LOG_LEVEL)?)
+        let level = crate::logging::parse_override(input.text(LOG_LEVEL_FIELD)?)
             .map_err(|_| SetupError::invalid_input(self.text("error.not_in_list")))?;
         if self.ui.ctx.is_aborted() {
             return Err(SetupError::aborted());
@@ -798,6 +855,19 @@ fn settings_id(page: &str) -> String {
     format!("settings.{page}")
 }
 
+/// Whether a field of the driver on a page of the library keeps its place: an id with the
+/// prefix of the library's ids is left out.
+fn own_field(id: &str) -> bool {
+    let own = !id.starts_with(PREFIX);
+    if !own {
+        error!(
+            field = id,
+            "a field of the driver has an id with the prefix of the library's fields and is left out"
+        );
+    }
+    own
+}
+
 /// The id of the checkbox of a found device, with `select_many`.
 fn checkbox_id(device: &str) -> String {
     format!("{CHOICE}.{device}")
@@ -819,8 +889,9 @@ fn first_form<S: DeviceSetup>(
 }
 
 /// The own actions of the driver that the menu offers: without those with an id of the
-/// library, and without those for a device if none is configured.
-fn own_actions(mut actions: Vec<MenuAction>, configured: bool) -> Vec<MenuAction> {
+/// library, without those for a device if none is configured, and without the advanced ones
+/// in a normal setup.
+fn own_actions(mut actions: Vec<MenuAction>, configured: bool, expert: bool) -> Vec<MenuAction> {
     actions.retain(|action| {
         if LIBRARY_ACTIONS.contains(&action.id.as_str()) {
             error!(
@@ -829,7 +900,7 @@ fn own_actions(mut actions: Vec<MenuAction>, configured: bool) -> Vec<MenuAction
             );
             return false;
         }
-        configured || !action.for_device
+        (configured || !action.for_device) && (expert || !action.advanced)
     });
     actions
 }
@@ -932,7 +1003,7 @@ mod tests {
         // A page without a form is skipped, and after the last there is none.
         assert_eq!(first(&lamp(0), 2, true), None);
         assert_eq!(first(&lamp(2), 3, true), None);
-        // A page only with the enhanced options.
+        // A page only in the advanced setup.
         let expert = first_form(&LampSetup, &lamp(0), 2, &SettingsContext::new(false, true));
         assert_eq!(expert.map(|(index, _)| index), Some(3));
     }
@@ -945,14 +1016,20 @@ mod tests {
                 MenuAction::new("reset", "Mine"),
                 MenuAction::for_device("repair", "Pair again"),
                 MenuAction::for_device("configure", "Mine"),
+                MenuAction::new("restore", "Mine"),
+                MenuAction::new("resync", "Read again").advanced(),
             ]
         };
         let ids = |actions: Vec<MenuAction>| -> Vec<String> {
             actions.into_iter().map(|action| action.id).collect()
         };
-        assert_eq!(ids(own_actions(actions(), true)), ["info", "repair"]);
-        // An action for a device needs a configured one.
-        assert_eq!(ids(own_actions(actions(), false)), ["info"]);
+        assert_eq!(
+            ids(own_actions(actions(), true, true)),
+            ["info", "repair", "resync"]
+        );
+        // An action for a device needs a configured one; an advanced one the advanced setup.
+        assert_eq!(ids(own_actions(actions(), false, true)), ["info", "resync"]);
+        assert_eq!(ids(own_actions(actions(), true, false)), ["info", "repair"]);
     }
 
     /// A store in a directory of its own, removed at the end.

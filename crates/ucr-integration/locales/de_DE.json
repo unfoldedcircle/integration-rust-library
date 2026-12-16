@@ -3,21 +3,33 @@
     "devices": {
       "address": {
         "label": "Adresse",
-        "note": "Adresse leer lassen, um Geräte im Netzwerk zu suchen.",
-        "search": "Suche",
-        "title": "Einrichtungsmodus"
+        "missing": "Die Adresse des Geräts eingeben.",
+        "note": "Die IP-Adresse oder den Hostnamen des Geräts eingeben.",
+        "title": "Adresse des Geräts"
+      },
+      "advanced": {
+        "address": "Die Adresse eingeben",
+        "label": "Erweiterte Einrichtung",
+        "mode": "Einrichtung",
+        "restore": "Eine Sicherung wiederherstellen",
+        "search": "Im Netzwerk suchen",
+        "title": "Erweiterte Einrichtung"
       },
       "backup": {
         "config": "Konfigurierte Geräte",
-        "label": "Sicherung",
-        "note": "Den Text unten kopieren, um eine Sicherung der konfigurierten Geräte aufzubewahren. Um eine Sicherung wiederherzustellen, den Text durch sie ersetzen und fortfahren: Sie ersetzt alle konfigurierten Geräte.",
-        "title": "Sichern und wiederherstellen"
+        "note": "Den Text unten kopieren, um eine Sicherung der konfigurierten Geräte aufzubewahren.",
+        "title": "Sichern"
       },
       "choice": {
         "label": "Gerät",
         "title": "Gerät auswählen"
       },
+      "configured": {
+        "note": "Die gefundenen Geräte sind bereits eingerichtet. Das Gerät, das hinzugefügt werden soll, einschalten und Weiter wählen, um erneut zu suchen.",
+        "title": "Kein neues Gerät gefunden"
+      },
       "error": {
+        "all_configured": "Die gefundenen Geräte sind bereits konfiguriert.",
         "configured_as": "Dieses Gerät ist bereits als {name} eingerichtet.",
         "empty_id": "Ein Gerät in der Sicherung hat keine ID.",
         "id_twice": "Ein Gerät ist mehrfach in der Sicherung.",
@@ -27,16 +39,7 @@
         "not_in_list": "Diese Auswahl ist nicht in der Liste.",
         "not_stored": "Die Konfiguration konnte nicht gespeichert werden.",
         "not_valid": "Die Werte sind ungültig.",
-        "one_device": "Dieser Treiber hat ein Gerät: Die Sicherung hat mehr als eines.",
-        "only_enhanced": "Ohne die erweiterten Optionen gibt es nichts zu konfigurieren."
-      },
-      "expert": {
-        "options": "Erweiterte Optionen konfigurieren"
-      },
-      "first": {
-        "label": "Einrichtung",
-        "new": "Ein neues Gerät einrichten",
-        "restore": "Eine Sicherung wiederherstellen"
+        "one_device": "Dieser Treiber hat ein Gerät: Die Sicherung hat mehr als eines."
       },
       "log_level": {
         "default": "Standard ({level})",
@@ -46,15 +49,21 @@
       "menu": {
         "action": "Aktion",
         "add": "Neues Gerät hinzufügen",
-        "backup_restore": "Konfiguration sichern oder wiederherstellen",
+        "backup": "Konfiguration sichern",
         "configure": "Ein Gerät konfigurieren",
         "devices": "Konfigurierte Geräte",
         "log_level": "Log-Level ändern",
         "remove": "Ein Gerät entfernen",
         "reset": "Konfiguration zurücksetzen und neu einrichten",
+        "restore": "Eine Sicherung wiederherstellen",
         "title": "Konfigurationsmodus"
       },
+      "not_found": {
+        "note": "Das Gerät einschalten und sicherstellen, dass es im selben Netzwerk wie die Remote ist. Weiter wählen, um erneut zu suchen.",
+        "title": "Kein Gerät gefunden"
+      },
       "restore": {
+        "config": "Sicherung",
         "note": "Den Text einer Sicherung der Geräte dieses Treibers einfügen und fortfahren: Er wird zu den konfigurierten Geräten.",
         "title": "Eine Sicherung wiederherstellen"
       }
@@ -63,10 +72,6 @@
       "invalid_value": "Der Wert von {field} ist ungültig.",
       "missing_value": "Der Wert von {field} fehlt.",
       "unexpected": "Die Einrichtung ist unerwartet fehlgeschlagen."
-    },
-    "start": {
-      "text": "Wähle Weiter, um die Einrichtung zu starten.",
-      "title": "Einrichtung"
     }
   }
 }

@@ -1,6 +1,7 @@
-//! A standard setup flow for hubs that are linked with a button, as Philips Hue bridges are.
+//! A standard setup flow for hubs that are linked with a button, as many smart home hubs are.
 //! The hubs are imaginary: two are "found in the network", any other is reached by its IP
-//! address. The imaginary user presses the link button too late the first time.
+//! address in the advanced setup. The imaginary user presses the link button too late the first
+//! time.
 //!
 //! What it shows:
 //! - `select_many`: the user ticks several hubs, which are linked and configured one after
@@ -10,8 +11,8 @@
 //! - a settings page with a number, a dropdown and a checkbox;
 //! - own menu actions: `MenuAction::for_device` links a hub again, chosen on the device page,
 //!   and changes it; `MenuAction::new` needs no hub, shows no device page and changes nothing;
-//! - `with_log_level`: the log level as the last action of the menu of a later setup. The
-//!   menu also has the backup page of the library.
+//! - `with_log_level`: the log level as the last action of the menu of an advanced later
+//!   setup, which also offers the backup and the restore of the library.
 //!
 //! Run it with `cargo run --example setup_hub`, register it in the Remote as an external
 //! integration with the URL `ws://<address of this computer>:9103` and start its setup. The
@@ -225,8 +226,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .language("en_US", include_str!("locales/setup_hub/en_US.json"))
         .language("de_DE", include_str!("locales/setup_hub/de_DE.json"))
         .build()?;
-    // The first page of the setup only says what the example does: the Remote keeps it until
-    // the version of the driver changes.
+    // The intro page says what the example does: the Remote keeps it until the version of
+    // the driver changes.
     let intro = Field::label("info", texts.text("intro.label"), texts.text("intro.text"));
     let metadata = DriverMetadata::new(
         "setup-hub-example",
@@ -234,14 +235,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         env!("CARGO_PKG_VERSION"),
     )?
     // Its own port, so that several examples can run and be configured at once.
-    .with_port(9103)
-    .with_setup_form(Form::new(texts.text("intro.title")).field(intro));
+    .with_port(9103);
+    let intro = Form::new(texts.text("intro.title")).field(intro);
 
     let hubs = DeviceStore::<Hub>::open("hubs.json").await?;
     let flow = DeviceSetupFlow::new(HubSetup { texts }, hubs.clone())
         .select_many()
-        // The menu of a later setup also offers the log level, as its last action.
+        // The menu of an advanced later setup also offers the log level, as its last action.
         .with_log_level(log);
+    // The intro page: what the example does, and the checkbox of the advanced setup.
+    let metadata = metadata.with_setup_form(intro.field(flow.advanced_field()));
     let integration = Integration::builder(metadata).setup(flow).bind().await?;
     info!("listening on {}", integration.local_addr());
 

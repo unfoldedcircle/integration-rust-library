@@ -3,21 +3,33 @@
     "devices": {
       "address": {
         "label": "Adress",
-        "note": "Lämna adressen tom för att söka efter enheter i nätverket.",
-        "search": "Sök",
-        "title": "Installationsläge"
+        "missing": "Ange enhetens adress.",
+        "note": "Ange enhetens IP-adress eller värdnamn.",
+        "title": "Enhetens adress"
+      },
+      "advanced": {
+        "address": "Ange adressen",
+        "label": "Avancerad konfiguration",
+        "mode": "Konfiguration",
+        "restore": "Återställ en säkerhetskopia",
+        "search": "Sök i nätverket",
+        "title": "Avancerad konfiguration"
       },
       "backup": {
         "config": "Konfigurerade enheter",
-        "label": "Säkerhetskopia",
-        "note": "Kopiera texten nedan för att spara en säkerhetskopia av de konfigurerade enheterna. För att återställa en säkerhetskopia ersätter du texten med den och fortsätter: den ersätter alla konfigurerade enheter.",
-        "title": "Säkerhetskopiering och återställning"
+        "note": "Kopiera texten nedan för att spara en säkerhetskopia av de konfigurerade enheterna.",
+        "title": "Säkerhetskopiering"
       },
       "choice": {
         "label": "Enhet",
         "title": "Välj din enhet"
       },
+      "configured": {
+        "note": "De hittade enheterna är redan konfigurerade. Slå på enheten du vill lägga till och välj Nästa för att söka igen.",
+        "title": "Ingen ny enhet hittades"
+      },
       "error": {
+        "all_configured": "De hittade enheterna är redan konfigurerade.",
         "configured_as": "Den här enheten är redan konfigurerad som {name}.",
         "empty_id": "En enhet i säkerhetskopian saknar id.",
         "id_twice": "En enhet finns mer än en gång i säkerhetskopian.",
@@ -27,16 +39,7 @@
         "not_in_list": "Det här valet finns inte i listan.",
         "not_stored": "Konfigurationen kunde inte sparas.",
         "not_valid": "Värdena är inte giltiga.",
-        "one_device": "Den här drivrutinen har en enhet: säkerhetskopian har fler än en.",
-        "only_enhanced": "Utan de avancerade alternativen finns det inget att konfigurera."
-      },
-      "expert": {
-        "options": "Konfigurera avancerade alternativ"
-      },
-      "first": {
-        "label": "Konfiguration",
-        "new": "Konfigurera en ny enhet",
-        "restore": "Återställ en säkerhetskopia"
+        "one_device": "Den här drivrutinen har en enhet: säkerhetskopian har fler än en."
       },
       "log_level": {
         "default": "Standard ({level})",
@@ -46,15 +49,21 @@
       "menu": {
         "action": "Åtgärd",
         "add": "Lägg till en ny enhet",
-        "backup_restore": "Säkerhetskopiera eller återställ konfigurationen",
+        "backup": "Säkerhetskopiera konfigurationen",
         "configure": "Konfigurera en enhet",
         "devices": "Konfigurerade enheter",
         "log_level": "Ändra loggnivå",
         "remove": "Ta bort en enhet",
         "reset": "Återställ konfigurationen och konfigurera igen",
+        "restore": "Återställ en säkerhetskopia",
         "title": "Konfigurationsläge"
       },
+      "not_found": {
+        "note": "Slå på enheten och kontrollera att den är i samma nätverk som Remote. Välj Nästa för att söka igen.",
+        "title": "Ingen enhet hittades"
+      },
       "restore": {
+        "config": "Säkerhetskopia",
         "note": "Klistra in texten från en säkerhetskopia av den här drivrutinens enheter och fortsätt. Den blir de konfigurerade enheterna.",
         "title": "Återställ en säkerhetskopia"
       }
@@ -63,10 +72,6 @@
       "invalid_value": "Värdet för {field} är inte giltigt.",
       "missing_value": "Värdet för {field} saknas.",
       "unexpected": "Installationen misslyckades oväntat."
-    },
-    "start": {
-      "text": "Välj Nästa för att starta installationen.",
-      "title": "Installation"
     }
   }
 }
