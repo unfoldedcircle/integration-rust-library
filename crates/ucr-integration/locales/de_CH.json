@@ -72,6 +72,10 @@
       "invalid_value": "Dr Wärt vo {field} isch ungültig.",
       "missing_value": "Dr Wärt vo {field} fählt.",
       "unexpected": "Ds Setup isch unerwartet fählgschlage."
+    },
+    "log_level": {
+      "driver_debug": "Debug nume für dä Treiber",
+      "driver_trace": "Trace nume für dä Treiber"
     }
   }
 }

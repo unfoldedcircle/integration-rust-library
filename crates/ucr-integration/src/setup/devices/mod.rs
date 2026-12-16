@@ -463,7 +463,10 @@ impl<S: DeviceSetup> DeviceSetupFlow<S> {
     /// Offers the log level in the menu of an advanced later setup: the action `log_level`, the
     /// last one,
     /// shows a page where the user can override the default log level, or set it back (see
-    /// [`LogHandle::override_level`](crate::logging::LogHandle::override_level)).
+    /// [`LogHandle::override_field`](crate::logging::LogHandle::override_field)). With
+    /// [`LogHandle::with_driver_targets`](crate::logging::LogHandle::with_driver_targets), the
+    /// page also offers debug and trace for the driver only. A value the page did not offer
+    /// shows it again with an error.
     ///
     /// ```no_run
     /// # use ucr_integration::setup::{DeviceSetup, DeviceSetupFlow};

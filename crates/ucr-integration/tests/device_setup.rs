@@ -1544,7 +1544,7 @@ async fn the_log_level_is_overridden_and_set_back() {
     let file = ucr_integration::config::config_dir().join("log_level.json");
     let before = std::fs::read(&file).ok();
     let _ = std::fs::remove_file(&file);
-    let log = logging::init_with_level(Level::Info);
+    let log = logging::init_with_level(Level::Info).with_driver_targets(["device_setup"]);
     let setup = setup_with_flow(&[tv("1")], TvSetup::default(), |flow| {
         flow.with_log_level(log.clone())
     })
@@ -1561,9 +1561,9 @@ async fn the_log_level_is_overridden_and_set_back() {
 
     // The last action of the menu of the advanced setup; on its page the default is
     // selected.
-    let mut expert = async |level: &str| {
-        start_advanced(&mut remote, true).await;
-        let (_, menu) = page(&mut remote).await;
+    let open = async |remote: &mut RemoteSimulator| {
+        start_advanced(remote, true).await;
+        let (_, menu) = page(remote).await;
         assert_eq!(
             menu,
             json!({ "uc.action": [
@@ -1571,15 +1571,14 @@ async fn the_log_level_is_overridden_and_set_back() {
                 "log_level"
             ] })
         );
-        answer(&mut remote, json!({ "uc.action": "log_level" })).await;
-        let event = setup_event(&mut remote).await;
+        answer(remote, json!({ "uc.action": "log_level" })).await;
+        let event = setup_event(remote).await;
         assert_eq!(fields(&event).0, "Log level");
-        let field = event["require_user_action"]["input"]["settings"][1].clone();
-        answer(&mut remote, json!({ "uc.log_level": level })).await;
-        assert_eq!(result(&mut remote).await.to_string(), OK);
-        field
+        event["require_user_action"]["input"]["settings"][1].clone()
     };
-    let field = expert("debug").await;
+    let field = open(&mut remote).await;
+    answer(&mut remote, json!({ "uc.log_level": "debug" })).await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
     assert_eq!(field["id"], "uc.log_level");
     let dropdown = &field["field"]["dropdown"];
     assert_eq!(dropdown["value"], "default");
@@ -1587,15 +1586,43 @@ async fn the_log_level_is_overridden_and_set_back() {
     assert_eq!(log.level(), Level::Debug);
     let kept = std::fs::read_to_string(&file);
 
-    // Back to the default.
-    let field = expert("default").await;
+    // Debug for the driver only: the item of its targets, kept as a filter.
+    let field = open(&mut remote).await;
     assert_eq!(field["field"]["dropdown"]["value"], "debug");
+    let items = &field["field"]["dropdown"]["items"];
+    assert_eq!(items[6]["id"], "driver:debug");
+    assert_eq!(items[6]["label"]["en"], "Debug for this driver only");
+    // A value the page did not offer: the page again, and nothing changes.
+    answer(&mut remote, json!({ "uc.log_level": "other=trace" })).await;
+    assert_eq!(
+        rejected_page(&mut remote).await,
+        (
+            "Log level".to_owned(),
+            json!("This choice is not in the list.")
+        )
+    );
+    answer(&mut remote, json!({ "uc.log_level": "driver:debug" })).await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+    assert_eq!(
+        log.overridden_filter().map(|filter| filter.to_string()),
+        Some("device_setup=debug".to_owned())
+    );
     assert_eq!(log.level(), Level::Info);
+    let kept_filter = std::fs::read_to_string(&file);
+
+    // Back to the default.
+    let field = open(&mut remote).await;
+    assert_eq!(field["field"]["dropdown"]["value"], "driver:debug");
+    answer(&mut remote, json!({ "uc.log_level": "default" })).await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+    assert_eq!(log.level(), Level::Info);
+    assert_eq!(log.overridden_filter(), None);
     let gone = !file.exists();
     if let Some(before) = before {
         std::fs::write(&file, before).unwrap();
     }
     assert_eq!(kept.unwrap(), "\"debug\"");
+    assert_eq!(kept_filter.unwrap(), "\"driver:debug\"");
     assert!(gone);
     assert_eq!(setup.devices.all(), [tv("1")]);
 }

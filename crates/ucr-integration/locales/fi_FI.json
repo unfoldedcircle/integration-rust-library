@@ -72,6 +72,10 @@
       "invalid_value": "Kentän {field} arvo ei kelpaa.",
       "missing_value": "Kentän {field} arvo puuttuu.",
       "unexpected": "Asennus epäonnistui odottamatta."
+    },
+    "log_level": {
+      "driver_debug": "Debug vain tälle ajurille",
+      "driver_trace": "Trace vain tälle ajurille"
     }
   }
 }

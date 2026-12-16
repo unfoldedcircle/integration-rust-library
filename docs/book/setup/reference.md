@@ -11,7 +11,7 @@ that keeps the devices. Give it to `IntegrationBuilder::setup`. The options:
 | `choice_field(field)` | Adds a field to the choice page, below the choice. Its value is in `SetupUi::answers` while the driver pairs. With such a field, the choice page is also shown for the one device at an entered address. |
 | `select_many()` | A checkbox per found device, with the id `choice.<device id>`. The chosen devices are paired and configured in turn and stored in one write; if one fails, none is stored. None ticked shows the page again. No effect with `single_device`. |
 | `single_device()` | One device: no device page, and the menu has no `add` and no `remove`. `configure` and the own actions for a device get the stored device; a first setup, `reset` and a device returned by an own action without a device replace it. A backup with more than one device is refused. |
-| `with_log_level(log)` | Feature `logging`. The menu of an advanced later setup gets the action `log_level`, the last one, for a page where the user overrides the log level or sets it back (`logging::LogHandle::override_level`). |
+| `with_log_level(log)` | Feature `logging`. The menu of an advanced later setup gets the action `log_level`, the last one, for a page where the user overrides the log level or sets it back (`logging::LogHandle::override_field`), with debug and trace for the driver only when the handle has `with_driver_targets`. |
 | `with_texts(&catalog)` | Takes the texts of the pages from the catalog where it has their keys, and from the library otherwise. See [Texts and catalogs](#texts-and-catalogs). |
 
 `advanced_field()` returns the checkbox `uc.expert` of the advanced setup, with its label in every language of the library,

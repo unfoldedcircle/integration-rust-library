@@ -72,6 +72,10 @@
       "invalid_value": "Hodnota poľa {field} nie je platná.",
       "missing_value": "Hodnota poľa {field} chýba.",
       "unexpected": "Nastavenie neočakávane zlyhalo."
+    },
+    "log_level": {
+      "driver_debug": "Debug len pre tento ovládač",
+      "driver_trace": "Trace len pre tento ovládač"
     }
   }
 }

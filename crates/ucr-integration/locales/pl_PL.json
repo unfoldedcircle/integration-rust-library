@@ -72,6 +72,10 @@
       "invalid_value": "Wartość pola {field} jest nieprawidłowa.",
       "missing_value": "Brak wartości pola {field}.",
       "unexpected": "Konfiguracja nieoczekiwanie się nie powiodła."
+    },
+    "log_level": {
+      "driver_debug": "Debug tylko dla tego sterownika",
+      "driver_trace": "Trace tylko dla tego sterownika"
     }
   }
 }

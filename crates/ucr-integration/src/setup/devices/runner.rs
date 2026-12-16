@@ -783,12 +783,16 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
             .field(note)
             .field(level);
         let input = self.show(form).await?;
-        let level = crate::logging::parse_override(input.text(LOG_LEVEL_FIELD)?)
-            .map_err(|_| SetupError::invalid_input(self.text("error.not_in_list")))?;
+        // Only what the page offered: a filter of the Remote's own is refused.
+        let value = input.text(LOG_LEVEL_FIELD)?;
+        if !log.offers(value) {
+            self.rejected = Some(self.text("error.not_in_list"));
+            return Ok(Event::Rejected);
+        }
         if self.ui.ctx.is_aborted() {
             return Err(SetupError::aborted());
         }
-        log.override_level(level).await.map_err(|error| {
+        log.override_from_field(value).await.map_err(|error| {
             error!(%error, "the log level cannot be stored");
             SetupError::other(self.text("error.not_stored"))
         })?;

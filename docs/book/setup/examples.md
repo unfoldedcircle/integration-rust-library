@@ -335,6 +335,7 @@ configuration itself, with `config::ConfigStore` for example, and only if the se
 | `DeviceSetupFlow::select_many` | `setup_hub` |
 | `DeviceSetupFlow::with_texts`, `SetupUi::text`, `SetupUi::format` | `setup_media` (`with_texts` also `setup_tv`) |
 | `DeviceSetupFlow::with_log_level`, the log level action | `setup_hub`, `devices` |
+| `LogHandle::with_driver_targets`: debug for the driver only | `setup_hub` |
 | `SettingsContext::expert`, a page only in the advanced setup | `devices` |
 | The backup and the restore page | the menu of the advanced setup of every standard flow |
 | `DeviceSetup::Found` of its own type | `setup_media`, `setup_hub` |

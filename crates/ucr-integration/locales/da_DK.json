@@ -72,6 +72,10 @@
       "invalid_value": "Værdien af {field} er ikke gyldig.",
       "missing_value": "Værdien af {field} mangler.",
       "unexpected": "Opsætningen mislykkedes uventet."
+    },
+    "log_level": {
+      "driver_debug": "Debug kun for denne driver",
+      "driver_trace": "Trace kun for denne driver"
     }
   }
 }

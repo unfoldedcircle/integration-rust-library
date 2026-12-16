@@ -72,6 +72,10 @@
       "invalid_value": "The value of {field} is not valid.",
       "missing_value": "The value of {field} is missing.",
       "unexpected": "The setup failed unexpectedly."
+    },
+    "log_level": {
+      "driver_debug": "Debug for this driver only",
+      "driver_trace": "Trace for this driver only"
     }
   }
 }

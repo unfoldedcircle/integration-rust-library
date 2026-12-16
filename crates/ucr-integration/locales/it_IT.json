@@ -72,6 +72,10 @@
       "invalid_value": "Il valore di {field} non è valido.",
       "missing_value": "Il valore di {field} è mancante.",
       "unexpected": "La configurazione non è riuscita in modo imprevisto."
+    },
+    "log_level": {
+      "driver_debug": "Debug solo per questo driver",
+      "driver_trace": "Trace solo per questo driver"
     }
   }
 }

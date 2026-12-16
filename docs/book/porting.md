@@ -124,7 +124,7 @@ Don't carry these over from the old driver:
 | An address field or an expert mode on its first setup page | the advanced setup of the standard flow: the checkbox `uc.expert` on the intro page in `driver.json`, see [The pages of a setup](setup/pages.md) |
 | A page that waits for a button press on the device, with a loop that polls | `SetupUi::wait_for` in the standard flow, `SetupContext::wait_for` in an own flow |
 | Its own log setup for the systemd journal | `logging::init` |
-| A debug option in its setup | `DeviceSetupFlow::with_log_level`, or `LogHandle::override_level` in an own flow |
+| A debug option in its setup | `DeviceSetupFlow::with_log_level`, or `LogHandle::override_field` with `override_from_field` in an own flow; `LogHandle::with_driver_targets` for debug of the driver only |
 | A test client that plays the Remote | `RemoteSimulator` of the crate `ucr-integration-testing`, see [Testing a driver](testing.md) |
 
 ## Panics

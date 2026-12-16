@@ -72,6 +72,10 @@
       "invalid_value": "Värdet för {field} är inte giltigt.",
       "missing_value": "Värdet för {field} saknas.",
       "unexpected": "Installationen misslyckades oväntat."
+    },
+    "log_level": {
+      "driver_debug": "Debug endast för den här drivrutinen",
+      "driver_trace": "Trace endast för den här drivrutinen"
     }
   }
 }
