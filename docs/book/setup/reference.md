@@ -24,7 +24,9 @@ The backup is the list of devices as JSON, in the form the `DeviceStore` keeps t
 pasted back replaces all devices. A text that is not a list of devices, a device without an id, or an id twice is
 refused on the same page, and nothing changes. The backup contains what the devices store, credentials included. A
 first setup can restore a backup as well: with `restore` as the value of `setup_mode` on the first page
-(`restore_field()`), it shows the backup page empty, and the pasted list becomes the devices.
+(`restore_field()`, or the same dropdown in `setup_data_schema` of `driver.json`, see
+[The standard flow](standard-flow.md#what-the-user-sees)), it shows the backup page empty, and the pasted list becomes
+the devices.
 
 ## `DeviceSetup`
 
@@ -95,7 +97,7 @@ The pages of a conversation, in `pair` and `action`. It shows pages and does not
 | `ask(form)` | Shows a form and returns the values. |
 | `ask_again(message)` | Shows the form of the last `ask` again, unchanged, with the message, and returns the new values. The Remote keeps what the user entered. Without an `ask` before it in the same conversation, the setup fails with `Other` and an error in the log. |
 | `confirm(page)` | Shows a confirmation and returns when the user continues. To show it again with what went wrong, give it a `Confirmation::error`. A declined confirmation fails as aborted. |
-| `wait_for(page, work)` | Shows a confirmation while the work runs, and returns the value of the work when it is done, without waiting for the user. The next page or the result replaces the page. If the user continues first, the work goes on. Declined or aborted: the work is dropped, and it fails as aborted. No time limit of its own; the setup timeout applies. |
+| `wait_for(page, work)` | Shows a confirmation while the work runs, and returns the value of the work when it is done, without waiting for the user. The next page or the result replaces the page. If the user continues first, the work goes on. Declined or aborted: the work is dropped, and it fails as aborted. No time limit of its own; the setup timeout applies if one is set. |
 | `answers()` | The values entered before the conversation: of the first page, the search page and the choice page; a later page wins for the same id. In an action, the values of the first page. |
 | `expert()` | Whether the user chose the enhanced options (`with_expert_options`): the conversation may ask for more. |
 | `discovery()` | `discovery::Discovery`, to find devices in the network. |

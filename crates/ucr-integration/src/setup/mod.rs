@@ -340,7 +340,7 @@ impl SetupContext {
     /// ```
     ///
     /// If the user continues before the work is done, the Remote waits for the next page as
-    /// after any page. There is no time limit of its own; the setup timeout applies.
+    /// after any page. There is no time limit of its own; the setup timeout applies if one is set.
     ///
     /// Cancel safe, see [cancel safety](Self#cancel-safety).
     ///
