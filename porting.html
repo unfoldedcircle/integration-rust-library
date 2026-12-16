@@ -35,10 +35,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-a612f1da.js";
+            window.path_to_searchindex_js = "searchindex-8f80050c.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-897801d8.js"></script>
+        <script src="toc-2042b890.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -276,7 +276,8 @@ not know are ignored.</p>
 <tr><td>Its own mDNS daemon, to find devices</td><td><code>IntegrationHandle::discovery</code> (<a href="https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/docs/adr/0008-discovery-and-advertisement-go-through-providers.md">ADR 0008</a>)</td></tr>
 <tr><td>Its own JSON configuration file</td><td><code>config::ConfigStore</code>, or <code>config::DeviceStore</code> for a list of devices</td></tr>
 <tr><td>A setup with a menu to add, change and remove devices, and to back them up</td><td><code>setup::DeviceSetupFlow</code> with a <code>setup::DeviceSetup</code>: the driver writes how a device is found (<code>discover</code>) and paired (<code>pair</code>); see the <a href="setup/index.html">setup guide</a></td></tr>
-<tr><td>Settings pages after pairing, an extra field on the search or choice page, its own menu entries</td><td><code>DeviceSetup::SETTINGS_PAGES</code> with <code>settings_form</code> and <code>apply_settings</code>; <code>DeviceSetupFlow::search_field</code> and <code>choice_field</code>; <code>DeviceSetup::menu_actions</code> and <code>action</code></td></tr>
+<tr><td>Settings pages after pairing, a page before the search or a field on the choice page, its own menu entries</td><td><code>DeviceSetup::SETTINGS_PAGES</code> with <code>settings_form</code> and <code>apply_settings</code>; <code>DeviceSetup::search_form</code> and <code>DeviceSetupFlow::choice_field</code>; <code>DeviceSetup::menu_actions</code> and <code>action</code></td></tr>
+<tr><td>An address field or an expert mode on its first setup page</td><td>the advanced setup of the standard flow: the checkbox <code>uc.expert</code> on the intro page in <code>driver.json</code>, see <a href="setup/pages.html">The pages of a setup</a></td></tr>
 <tr><td>A page that waits for a button press on the device, with a loop that polls</td><td><code>SetupUi::wait_for</code> in the standard flow, <code>SetupContext::wait_for</code> in an own flow</td></tr>
 <tr><td>Its own log setup for the systemd journal</td><td><code>logging::init</code></td></tr>
 <tr><td>A debug option in its setup</td><td><code>DeviceSetupFlow::with_log_level</code>, or <code>LogHandle::override_level</code> in an own flow</td></tr>

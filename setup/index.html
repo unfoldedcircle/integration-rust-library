@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-a612f1da.js";
+            window.path_to_searchindex_js = "../searchindex-8f80050c.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-897801d8.js"></script>
+        <script src="../toc-2042b890.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -187,6 +187,7 @@ they compile, run and are kept up to date with the library.</p>
 <ul>
 <li><a href="#how-a-setup-runs-on-the-remote">How a setup runs on the Remote</a></li>
 <li><a href="#two-ways-to-write-a-setup">Two ways to write a setup</a></li>
+<li><a href="pages.html">The pages of a setup</a></li>
 <li><a href="standard-flow.html">The standard flow</a></li>
 <li><a href="examples.html">The examples</a></li>
 <li><a href="examples.html#feature-and-example">Feature and example</a></li>
@@ -194,11 +195,11 @@ they compile, run and are kept up to date with the library.</p>
 </ul>
 <h2 id="how-a-setup-runs-on-the-remote"><a class="header" href="#how-a-setup-runs-on-the-remote">How a setup runs on the Remote</a></h2>
 <ol>
-<li><strong>The first page</strong> is part of the driver metadata: <code>DriverMetadata::with_setup_form</code>, or <code>setup_data_schema</code> in
-<code>driver.json</code>. The Remote shows it before the driver is involved, and keeps it until the version of the driver
-changes. Make it a static page that says what the driver does and what the user needs for the setup. A driver
-with a setup flow but without this page gets a page of the library that says how to start the setup.</li>
-<li><strong>The user starts the setup.</strong> The Remote sends the values of the first page, whether the driver is set up already
+<li><strong>The intro page</strong> is <code>setup_data_schema</code> in <code>driver.json</code>. The Remote reads it when it installs the driver, shows
+it before the driver is involved, and keeps it until the version of the driver changes. Make it a static page that
+says what the driver does and what the user needs for the setup. A driver without it has no setup: its setup flow
+is not used, and it logs a warning. See <a href="pages.html#the-intro-page">The intro page</a>.</li>
+<li><strong>The user starts the setup.</strong> The Remote sends the values of the intro page, whether the driver is set up already
 (a reconfiguration), and the language of the user. The library starts the setup flow of the driver on a task of
 its own.</li>
 <li><strong>The flow shows pages.</strong> A page is a form with fields (<code>Form</code>) or a confirmation (<code>Confirmation</code>). Each question
@@ -232,8 +233,9 @@ the same Remote aborts the old one, and starts after the old flow has returned.<
 </div>
 <p>Both are given to <code>IntegrationBuilder::setup</code>. The standard flow is an own flow too: <code>DeviceSetupFlow</code> implements
 <code>SetupFlow</code>. <a href="https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/docs/adr/0006-a-setup-flow-is-one-asynchronous-function.md">ADR 0006</a> explains the decision.</p>
-<p>Start with the standard flow. It has the menu of a later setup, the search, the choice of a device, the backup and the
-storage, in every language of the library, and the driver cannot get them wrong.</p>
+<p>Start with the standard flow. It has the menu of a later setup, the search, the choice of a device, the advanced setup
+with the address, the backup and the restore, and the storage, in every language of the library, and the driver cannot
+get them wrong. <a href="pages.html">The pages of a setup</a> shows them.</p>
 
                     </main>
 
@@ -243,7 +245,7 @@ storage, in every language of the library, and the driver cannot get them wrong.
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="../setup/standard-flow.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="../setup/pages.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -257,7 +259,7 @@ storage, in every language of the library, and the driver cannot get them wrong.
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="../setup/standard-flow.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="../setup/pages.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>

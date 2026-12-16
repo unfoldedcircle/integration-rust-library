@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-a612f1da.js";
+            window.path_to_searchindex_js = "../searchindex-8f80050c.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-897801d8.js"></script>
+        <script src="../toc-2042b890.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -179,40 +179,32 @@
                     <main>
                         <h1 id="the-standard-flow"><a class="header" href="#the-standard-flow">The standard flow</a></h1>
 <h2 id="what-the-user-sees"><a class="header" href="#what-the-user-sees">What the user sees</a></h2>
-<p><strong>A first setup</strong>, after the first page. The first page of the library has the choice <code>setup_mode</code> between setting up a
-new device (<code>new</code>, selected) and restoring a backup (<code>restore</code>). A restore shows the backup page empty; the pasted list
-becomes the devices, without the steps below. A driver with a first page of its own adds <code>DeviceSetupFlow::restore_field</code>
-to it to offer the restore (<code>with_setup_form</code>). A first page in <code>setup_data_schema</code> of <code>driver.json</code> needs the same
-dropdown, written out; without it, a first setup never restores:</p>
-<pre><code class="language-json">{
-  "id": "setup_mode",
-  "label": { "en": "Setup" },
-  "field": {
-    "dropdown": {
-      "value": "new",
-      "items": [
-        { "id": "new", "label": { "en": "Set up a new device" } },
-        { "id": "restore", "label": { "en": "Restore a backup" } }
-      ]
-    }
-  }
-}
-</code></pre>
+<p><a href="pages.html">The pages of a setup</a> shows the pages as pictures. This section names each step, with the id of its page
+in parentheses.</p>
+<p><strong>A first setup</strong>, after the intro page:</p>
 <ol>
-<li><strong>Search</strong> (<code>search</code>): an address that may stay empty, and the fields the driver adds with <code>search_field</code>. Without
-a search page (<code>without_search_page</code>), the setup starts at the next step.</li>
-<li><strong>Discover</strong> (<code>discover</code>, no page): the driver finds the devices for the search. Nothing found, or an address the
-driver rejects, shows the search page again with the message.</li>
+<li><strong>Advanced</strong> (<code>advanced</code>): only in the advanced setup, a dropdown <code>uc.mode</code> with <code>search</code> (selected), <code>address</code>, unless
+the flow is <code>without_address_entry</code>, and <code>restore</code>. With one mode left, the page is skipped. <code>restore</code> shows the
+<strong>restore</strong> page (<code>restore</code>), with an empty text field; the pasted list becomes the devices, without the steps
+below.</li>
+<li><strong>Pre-search</strong> (<code>search</code>): the driver’s page from <code>search_form</code>, if it returns one: what the search needs, such as
+an account. Not shown on the address path.</li>
+<li><strong>Address</strong> (<code>address</code>): only for the mode <code>address</code>, the address, followed by the fields of the pre-search page.
+An empty address is refused on the page.</li>
+<li><strong>Discover</strong> (<code>discover</code>, no page): the driver finds the devices: in the network, or at the entered address.
+Nothing found, or an error of the kind <code>InvalidInput</code>, shows the address or the pre-search page again with the
+message. Without either, the page <strong>No device found</strong> (<code>not_found</code>) says how to make the device findable; its Next
+searches again. When adding a device finds only configured ones, the same page is titled “No new device found”.</li>
 <li><strong>Choice</strong> (<code>choice</code>): a dropdown of the found devices, or a checkbox per device with <code>select_many</code>, and the fields
-the driver adds with <code>choice_field</code>. Not shown for the one device at an entered address, unless the driver added a
-field to it.</li>
+the driver adds with <code>choice_field</code>. Also shown for one device found in the network, so the user sees which device
+is set up; not shown for the one device at an entered address, unless the driver added a field to it.</li>
 <li><strong>Pair</strong> (<code>pair</code>): the driver sets the chosen device up, with the pages it needs.</li>
 <li><strong>Settings</strong> (<code>settings.&lt;page&gt;</code>): the driver’s settings pages, in the order of <code>SETTINGS_PAGES</code>. A page without a
 form is skipped.</li>
 <li><strong>Store</strong> (<code>store</code>, no page): the library stores the device in place of all devices stored before.</li>
 </ol>
-<p>With <code>select_many</code>, steps 4 and 5 run for each chosen device, and all are stored together.</p>
-<p><strong>A later setup</strong> starts with the <strong>menu</strong> (<code>menu</code>): a dropdown of the actions (<code>action</code>). <code>configure</code> is selected
+<p>With <code>select_many</code>, steps 6 and 7 run for each chosen device, and all are stored together.</p>
+<p><strong>A later setup</strong> starts with the <strong>menu</strong> (<code>menu</code>): a dropdown of the actions (<code>uc.action</code>). <code>configure</code> is selected
 when it is offered, <code>add</code> otherwise, and <code>reset</code> for <code>single_device</code> without settings:</p>
 <div class="table-wrapper">
 <table>
@@ -221,26 +213,25 @@ when it is offered, <code>add</code> otherwise, and <code>reset</code> for <code
 </thead>
 <tbody>
 <tr><td><code>configure</code></td><td>a configured device has a settings form</td><td>asks for the device, then its settings pages, then store</td></tr>
-<tr><td><code>add</code></td><td>not <code>single_device</code></td><td>the steps of a first setup; the device is added to the others</td></tr>
+<tr><td><code>add</code></td><td>not <code>single_device</code></td><td>the steps of a first setup, without the restore; the device is added to the others</td></tr>
 <tr><td><code>remove</code></td><td>a device is configured, not <code>single_device</code></td><td>asks for the device, then removes it</td></tr>
 <tr><td><code>reset</code></td><td>a device is configured, or <code>single_device</code></td><td>the steps of a first setup; replaces all devices</td></tr>
-<tr><td><code>backup_restore</code></td><td>always</td><td>the devices as JSON text to copy; a list pasted back replaces them</td></tr>
-<tr><td>the driver’s own actions</td><td><code>menu_actions</code>; one made with <code>MenuAction::for_device</code> only when a device is configured</td><td>for <code>MenuAction::for_device</code>, asks for the device; then the driver’s conversation <code>action</code>, then store what it returns</td></tr>
+<tr><td><code>backup</code></td><td>advanced setup, a device is configured</td><td>the devices as JSON text to copy; changes nothing</td></tr>
+<tr><td><code>restore</code></td><td>advanced setup</td><td>an empty text field; a list pasted there replaces the devices</td></tr>
+<tr><td>the driver’s own actions</td><td><code>menu_actions</code>; one made with <code>MenuAction::for_device</code> only when a device is configured, one made <code>advanced()</code> only in the advanced setup</td><td>for <code>MenuAction::for_device</code>, asks for the device; then the driver’s conversation <code>action</code>, then store what it returns</td></tr>
 </tbody>
 </table>
 </div>
 <p>An action for a device asks for the device on the <strong>device page</strong> (<code>device</code>): a dropdown of the configured devices
-(<code>device</code>), titled with the label of the action. For <code>configure</code> it lists only the devices with a settings form. With
+(<code>uc.device</code>), titled with the label of the action. For <code>configure</code> it lists only the devices with a settings form. With
 one device to choose from, and always with <code>single_device</code>, the page is skipped, except for <code>remove</code>: the user confirms
 a removal on the page, also of the only device. The other actions need no device and
 show no device page. The Integration API cannot show a field depending on another one, so the menu cannot ask for a
 device only for some actions.</p>
-<p>With <code>with_log_level</code>, the menu has the action <code>log_level</code> as its last entry. It shows a page where the user overrides
-the log level of the driver or sets it back. It needs no device.</p>
-<p><strong>Enhanced options.</strong> With <code>with_expert_options</code>, a checkbox <code>expert</code> (“Configure enhanced options”) is on the first
-page of a first setup (the search page, or the choice page without one) and in the menu of a later setup. It doesn’t
-replace anything: the chosen action runs as without it, and the driver decides what more to show. The driver learns
-the choice in every call where it could show more:</p>
+<p>With <code>with_log_level</code>, the menu of the advanced setup has the action <code>log_level</code> as its last entry. It shows a page
+with the field <code>uc.log_level</code>, where the user overrides the log level of the driver or sets it back. It needs no device.</p>
+<p><strong>The advanced setup.</strong> The checkbox <code>uc.expert</code> on the intro page chooses it, for a first and a later setup. Besides the
+advanced page and the menu entries above, the driver learns the choice in every call where it could show more:</p>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -248,16 +239,17 @@ the choice in every call where it could show more:</p>
 </thead>
 <tbody>
 <tr><td><code>settings_form</code></td><td><code>SettingsContext::expert()</code>: return more fields, or a page only then</td></tr>
+<tr><td><code>search_form</code></td><td><code>SearchContext::expert()</code></td></tr>
 <tr><td><code>pair</code> and <code>action</code></td><td><code>SetupUi::expert()</code>: ask more in the conversation</td></tr>
 <tr><td><code>discover</code></td><td><code>Search::expert()</code></td></tr>
 </tbody>
 </table>
 </div>
-<p>In the menu it counts for <code>add</code>, <code>configure</code>, <code>reset</code> and the own actions; <code>remove</code> and <code>backup_restore</code> ignore it.
-<code>configure</code> is offered if a configured device has a settings form with or without the enhanced options. If the user
-chooses it without them and only the enhanced options have a form, the menu is shown again with a message.</p>
-<p>The steps are logged at debug level with their name and the id of their page: <code>menu</code>, <code>device</code>, <code>search</code>, <code>discover</code>,
-<code>choice</code>, <code>pair</code>, <code>settings.&lt;page&gt;</code>, <code>action</code>, <code>backup</code>, <code>log_level</code> and <code>store</code>.</p>
+<p><code>configure</code> is offered if a configured device has a settings form in this setup: a device with settings only in the
+advanced setup has nothing to configure in a normal one.</p>
+<p>The steps are logged at debug level with their name and the id of their page: <code>menu</code>, <code>device</code>, <code>advanced</code>, <code>search</code>,
+<code>address</code>, <code>discover</code>, <code>not_found</code>, <code>choice</code>, <code>pair</code>, <code>settings.&lt;page&gt;</code>, <code>action</code>, <code>backup</code>, <code>restore</code>, <code>log_level</code>
+and <code>store</code>. A step without a page, such as <code>advanced</code> in a normal setup, is logged as well.</p>
 <h2 id="three-kinds-of-page"><a class="header" href="#three-kinds-of-page">Three kinds of page</a></h2>
 <div class="table-wrapper">
 <table>
@@ -265,8 +257,8 @@ chooses it without them and only the enhanced options have a form, the menu is s
 <tr><th>Kind</th><th>Pages</th><th>Built by</th><th>Shown, shown again and aborted by</th></tr>
 </thead>
 <tbody>
-<tr><td>Library page</td><td>menu, device, search, choice, backup, log level</td><td>the library; the driver adds fields with <code>search_field</code> and <code>choice_field</code></td><td>the library</td></tr>
-<tr><td>Declared page</td><td>the settings pages, named in <code>SETTINGS_PAGES</code></td><td>the driver: <code>settings_form</code> returns the form, <code>apply_settings</code> takes the values</td><td>the library</td></tr>
+<tr><td>Library page</td><td>menu, device, advanced, address, no device found, choice, backup, restore, log level</td><td>the library; the driver adds fields with <code>choice_field</code></td><td>the library</td></tr>
+<tr><td>Declared page</td><td>the pre-search page, and the settings pages named in <code>SETTINGS_PAGES</code></td><td>the driver: <code>search_form</code> returns the pre-search form, whose values reach <code>discover</code>; <code>settings_form</code> returns a settings form, <code>apply_settings</code> takes the values</td><td>the library</td></tr>
 <tr><td>Conversation</td><td>the pages of <code>pair</code> and <code>action</code></td><td>the driver, through <code>SetupUi</code></td><td>the driver, through <code>SetupUi</code></td></tr>
 </tbody>
 </table>
@@ -280,12 +272,13 @@ confirmation on the device, a wait for the device.</p>
 and only if the setup was not aborted. The running driver learns of them from <code>DeviceStore::changes</code>, as
 <a href="https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/devices.rs"><code>devices.rs</code></a> shows.</li>
 <li><strong>The driver holds a <code>SetupUi</code> only in a conversation:</strong> in <code>pair</code> and <code>action</code>. <code>discover</code> gets a <code>Search</code> and shows
-no page. <code>settings_form</code> is a plain function without I/O; the library also calls it to know whether the menu offers
+no page. <code>search_form</code> and <code>settings_form</code> are plain functions without I/O; the library also calls it to know whether the menu offers
 <code>configure</code>. <code>apply_settings</code> shows no page.</li>
 <li><strong>The library drops the call when the setup is aborted:</strong> <code>discover</code>, <code>pair</code>, <code>apply_settings</code> and <code>action</code>. Do not
 catch the abort; end what has to end in a <code>Drop</code>.</li>
 <li><strong>Invalid input shows a page again where the library owns the page.</strong> An error of the kind <code>InvalidInput</code> from
-<code>discover</code> shows the search page again with its message, and from <code>apply_settings</code> the same settings page. Any other
+<code>discover</code> shows the pre-search or the address page again with its message, and from <code>apply_settings</code> the same
+settings page. Any other
 error ends the setup. In a conversation, the driver shows its page again itself, with <code>SetupUi::ask_again</code> or
 <code>Confirmation::error</code>.</li>
 <li><strong>The id of a device is its identity.</strong> <code>Candidate::new</code> takes the id the device will have when it is stored
@@ -294,16 +287,16 @@ devices that are configured already are left out of the choice, and a paired dev
 refused with an error that names it. A device with several ids, or one whose id changes with a firmware update,
 implements <code>DeviceConfig::matches</code> to know each of its ids. A device that <code>pair</code>, <code>apply_settings</code> or <code>action</code>
 returns with the id of another configured device is refused as already configured.</li>
-<li><strong>The values of earlier pages are kept.</strong> <code>Search::values</code> has the values of the first page and of the search page;
-<code>SetupUi::answers</code> also those of the choice page. A later page wins for the same id. In an action, <code>answers</code> has the
-values of the first page.</li>
+<li><strong>The values of earlier pages are kept.</strong> <code>Search::values</code> has the values of the intro page and of the pre-search or
+the address page; <code>SetupUi::answers</code> also those of the choice page. A later page wins for the same id. In an action,
+<code>answers</code> has the values of the intro page.</li>
 </ul>
 
                     </main>
 
                     <nav class="nav-wrapper" aria-label="Page navigation">
                         <!-- Mobile navigation buttons -->
-                            <a rel="prev" href="../setup/index.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                            <a rel="prev" href="../setup/pages.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
@@ -317,7 +310,7 @@ values of the first page.</li>
             </div>
 
             <nav class="nav-wide-wrapper" aria-label="Page navigation">
-                    <a rel="prev" href="../setup/index.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                    <a rel="prev" href="../setup/pages.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 

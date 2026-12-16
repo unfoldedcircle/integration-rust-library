@@ -35,10 +35,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-a612f1da.js";
+            window.path_to_searchindex_js = "searchindex-8f80050c.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-897801d8.js"></script>
+        <script src="toc-2042b890.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -213,8 +213,9 @@ messages:</p>
 </span>ucr_integration::logging::init();
 <span class="boring">}</span></code></pre>
 <p>The metadata is what the Remote shows of the driver: its id, name and version, an icon and a description. The example
-listens on a port of its own, and has a first page for the setup. The Remote keeps that page until the version of the
-driver changes, so it only says what the driver does:</p>
+listens on a port of its own, and has an intro page for the setup. The Remote keeps that page until the version of the
+driver changes, so it only says what the driver does. A driver that is installed on the Remote has the page in
+<code>driver.json</code> as well, see <a href="setup/pages.html#the-intro-page">The intro page</a>:</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
 </span>let metadata = DriverMetadata::new("minimal", "Minimal example", env!("CARGO_PKG_VERSION"))?

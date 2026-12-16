@@ -35,10 +35,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-a612f1da.js";
+            window.path_to_searchindex_js = "searchindex-8f80050c.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-897801d8.js"></script>
+        <script src="toc-2042b890.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -262,7 +262,8 @@ script gives the driver what the standard flow would:</p>
 <tr><th>Method</th><th>For</th></tr>
 </thead>
 <tbody>
-<tr><td><code>search(values)</code></td><td>the <code>Search</code> of <code>DeviceSetup::discover</code>, with the values of the search page; <code>address</code> is the address</td></tr>
+<tr><td><code>search(values)</code></td><td>the <code>Search</code> of <code>DeviceSetup::discover</code> on the normal path, with the values of the pre-search page and no address</td></tr>
+<tr><td><code>address_search(address, values)</code></td><td>the <code>Search</code> of the address page of the advanced setup, with the address the user entered</td></tr>
 <tr><td><code>ui()</code></td><td>the <code>SetupUi</code> of <code>DeviceSetup::pair</code> and <code>DeviceSetup::action</code></td></tr>
 <tr><td><code>context()</code></td><td>the <code>SetupContext</code> of a <code>SetupFlow</code> of its own</td></tr>
 </tbody>
@@ -275,9 +276,9 @@ script gives the driver what the standard flow would:</p>
 async fn pairing_asks_again_after_a_wrong_pin() {
     let tvs = TvSetup::default();
 
-    // `discover` with the address the user entered.
+    // `discover` with the address the user entered on the address page.
     let script = SetupScript::new();
-    let search = script.search([("address", "10.0.0.3")].into_iter().collect());
+    let search = script.address_search("10.0.0.3", Default::default());
     let found = tvs.discover(&amp;search).await.unwrap();
     assert_eq!(found.len(), 1);
 
@@ -311,8 +312,8 @@ async fn pairing_asks_again_after_a_wrong_pin() {
 </tbody>
 </table>
 </div>
-<p>And what the setup is: <code>reconfigure()</code>, <code>first_page(values)</code>, <code>answers(values)</code> (the values entered before a
-conversation, <code>SetupUi::answers</code>), <code>language("de")</code>, <code>expert()</code> for the enhanced options, and <code>texts(catalog)</code> for
+<p>And what the setup is: <code>reconfigure()</code>, <code>intro(values)</code> (the values of the intro page), <code>answers(values)</code> (the values entered before a
+conversation, <code>SetupUi::answers</code>), <code>language("de")</code>, <code>expert()</code> for the advanced setup, and <code>texts(catalog)</code> for
 <code>SetupUi::text</code>. <code>shown()</code> returns the pages shown so far, each with its <code>id</code>, <code>title</code>, <code>error</code>, <code>is_confirmation</code> and
 <code>fields</code>.</p>
 <p>Discovery finds nothing in a script, and <code>SetupContext::integration</code> is a handle to no running driver: its calls fail.
@@ -405,7 +406,7 @@ Remote, and answers pings.</p>
 </table>
 </div>
 <h3 id="a-setup-flow"><a class="header" href="#a-setup-flow">A setup flow</a></h3>
-<p><code>start_setup(reconfigure, first_page)</code> starts a setup as the Remote does after its first page, and returns a session
+<p><code>start_setup(reconfigure, intro)</code> starts a setup as the Remote does after its intro page, and returns a session
 that answers the pages. The driver’s page ids are not sent to the Remote, so the session knows a page by its English
 title. From
 <a href="https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/tests/setup.rs"><code>tests/setup.rs</code></a>:</p>

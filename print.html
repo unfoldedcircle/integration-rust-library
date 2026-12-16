@@ -36,10 +36,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-a612f1da.js";
+            window.path_to_searchindex_js = "searchindex-8f80050c.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-897801d8.js"></script>
+        <script src="toc-2042b890.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -247,8 +247,9 @@ messages:</p>
 </span>ucr_integration::logging::init();
 <span class="boring">}</span></code></pre>
 <p>The metadata is what the Remote shows of the driver: its id, name and version, an icon and a description. The example
-listens on a port of its own, and has a first page for the setup. The Remote keeps that page until the version of the
-driver changes, so it only says what the driver does:</p>
+listens on a port of its own, and has an intro page for the setup. The Remote keeps that page until the version of the
+driver changes, so it only says what the driver does. A driver that is installed on the Remote has the page in
+<code>driver.json</code> as well, see <a href="#the-intro-page">The intro page</a>:</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
 </span>let metadata = DriverMetadata::new("minimal", "Minimal example", env!("CARGO_PKG_VERSION"))?
@@ -1714,6 +1715,7 @@ they compile, run and are kept up to date with the library.</p>
 <ul>
 <li><a href="#how-a-setup-runs-on-the-remote">How a setup runs on the Remote</a></li>
 <li><a href="#two-ways-to-write-a-setup">Two ways to write a setup</a></li>
+<li><a href="#the-pages-of-a-setup">The pages of a setup</a></li>
 <li><a href="#the-standard-flow">The standard flow</a></li>
 <li><a href="#the-examples">The examples</a></li>
 <li><a href="#feature-and-example">Feature and example</a></li>
@@ -1721,11 +1723,11 @@ they compile, run and are kept up to date with the library.</p>
 </ul>
 <h2 id="how-a-setup-runs-on-the-remote"><a class="header" href="#how-a-setup-runs-on-the-remote">How a setup runs on the Remote</a></h2>
 <ol>
-<li><strong>The first page</strong> is part of the driver metadata: <code>DriverMetadata::with_setup_form</code>, or <code>setup_data_schema</code> in
-<code>driver.json</code>. The Remote shows it before the driver is involved, and keeps it until the version of the driver
-changes. Make it a static page that says what the driver does and what the user needs for the setup. A driver
-with a setup flow but without this page gets a page of the library that says how to start the setup.</li>
-<li><strong>The user starts the setup.</strong> The Remote sends the values of the first page, whether the driver is set up already
+<li><strong>The intro page</strong> is <code>setup_data_schema</code> in <code>driver.json</code>. The Remote reads it when it installs the driver, shows
+it before the driver is involved, and keeps it until the version of the driver changes. Make it a static page that
+says what the driver does and what the user needs for the setup. A driver without it has no setup: its setup flow
+is not used, and it logs a warning. See <a href="#the-intro-page">The intro page</a>.</li>
+<li><strong>The user starts the setup.</strong> The Remote sends the values of the intro page, whether the driver is set up already
 (a reconfiguration), and the language of the user. The library starts the setup flow of the driver on a task of
 its own.</li>
 <li><strong>The flow shows pages.</strong> A page is a form with fields (<code>Form</code>) or a confirmation (<code>Confirmation</code>). Each question
@@ -1759,45 +1761,138 @@ the same Remote aborts the old one, and starts after the old flow has returned.<
 </div>
 <p>Both are given to <code>IntegrationBuilder::setup</code>. The standard flow is an own flow too: <code>DeviceSetupFlow</code> implements
 <code>SetupFlow</code>. <a href="https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/docs/adr/0006-a-setup-flow-is-one-asynchronous-function.md">ADR 0006</a> explains the decision.</p>
-<p>Start with the standard flow. It has the menu of a later setup, the search, the choice of a device, the backup and the
-storage, in every language of the library, and the driver cannot get them wrong.</p>
+<p>Start with the standard flow. It has the menu of a later setup, the search, the choice of a device, the advanced setup
+with the address, the backup and the restore, and the storage, in every language of the library, and the driver cannot
+get them wrong. <a href="#the-pages-of-a-setup">The pages of a setup</a> shows them.</p>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="the-pages-of-a-setup"><a class="header" href="#the-pages-of-a-setup">The pages of a setup</a></h1>
+<p>This chapter shows which pages a user sees in a setup with the standard flow, who makes each page, and when it shows.
+The examples set up an imaginary Acme TV.</p>
+<h2 id="names"><a class="header" href="#names">Names</a></h2>
+<ul>
+<li><strong>Intro page:</strong> the page of <code>setup_data_schema</code> in the driver metadata. The Remote shows it at every setup, before the
+driver is involved, and keeps it until the driver version changes.</li>
+<li><strong>Pages of the flow:</strong> every page after it, which the driver sends while the setup runs. A <strong>library page [L]</strong> is
+built by the standard flow: the menu, the choice, the advanced page and so on. A <strong>driver page [D]</strong> is built by the
+driver’s <code>DeviceSetup</code>: the pre-search page, the pairing, the settings pages and its own actions.</li>
+<li><strong>Advanced setup:</strong> a setup in which the user ticked the checkbox <code>uc.expert</code> (“Advanced setup”) on the intro page.</li>
+</ul>
+<p>Legend of the pictures: <strong>[R]</strong> the Remote, from <code>setup_data_schema</code> · <strong>[L]</strong> library page · <strong>[D]</strong> driver page</p>
+<h2 id="the-intro-page"><a class="header" href="#the-intro-page">The intro page</a></h2>
+<p>The Remote reads the intro page from <code>driver.json</code> when it installs the driver archive or registers an external driver.
+Later it asks the driver for its metadata only when the driver version changed. So:</p>
+<ul>
+<li>The intro page belongs in <code>driver.json</code>. A page that only the code sets, with <code>DriverMetadata::with_setup_form</code>, is
+missing at the first setup. Read the metadata from <code>driver.json</code> with <code>DriverMetadata::from_json</code>, as the template
+does.</li>
+<li>Keep it to information: what the driver does, and what the user needs for the setup. The Remote shows the same page
+at every setup, also long after the driver changed.</li>
+<li>For the standard flow, add the checkbox <code>uc.expert</code>. Without it there is no advanced setup: no address, no backup,
+no restore. Binding logs a warning that names the missing field.</li>
+</ul>
+<pre><code class="language-json">"setup_data_schema": {
+  "title": { "en": "Acme TV" },
+  "settings": [
+    { "id": "info", "label": { "en": "Acme TV" },
+      "field": { "label": { "value": { "en": "Turn the TV on. It must be in the same network as the Remote." } } } },
+    { "id": "uc.expert", "label": { "en": "Advanced setup" },
+      "field": { "checkbox": { "value": false } } }
+  ]
+}
+</code></pre>
+<p><strong>A driver without setup</strong> has no <code>setup_data_schema</code>: the Remote installs it without a setup, as the Integration API
+defines. A setup flow registered without the intro page is not used, and the driver logs a warning when it binds. The
+template’s <code>package.sh</code> warns about a <code>driver.json</code> without it.</p>
+<h2 id="a-first-setup"><a class="header" href="#a-first-setup">A first setup</a></h2>
+<pre><code>[R] Intro                     [D] Pre-search page          (no page)          [L] Choose the device
+┌────────────────────────┐    ┌────────────────────────┐                      ┌────────────────────────┐
+│ Acme TV                │    │ Acme account           │                      │ Device                 │
+│ Turn the TV on. It     │ ─► │ E-mail   [           ] │ ─► discovery,     ─► │ [Living room      ▾]  │
+│ must be in the same    │    │ Password [           ] │    progress screen   └────────────────────────┘
+│ network as the Remote. │    └────────────────────────┘          │                       │
+│ ☐ Advanced setup       │     only if the driver               │ nothing found         ▼
+└────────────────────────┘     returns a form                    ▼                [D] Pairing ─► [D] Settings ─► Done
+                                                          [L] No device found
+                                                          ┌────────────────────────┐
+                                                          │ Turn the TV on and     │
+                                                          │ check that it is in    │
+                                                          │ the same network.      │
+                                                          │ Next searches again.   │
+                                                          └────────────────────────┘
+</code></pre>
+<ul>
+<li>No address field: the driver searches the network. A user who knows nothing of IP addresses sets the TV up.</li>
+<li>The pre-search page shows only when the driver’s <code>search_form</code> returns a form.</li>
+<li>With a pre-search page, “nothing found” shows the pre-search page again with the message instead of the help page,
+so the user can correct what the search needs.</li>
+<li>When the user adds a device and all found devices are configured already, a page like it, “No new device found”,
+says so and names the configured device if there is one. Its Next searches again too.</li>
+<li>With <code>select_many</code>, the choice has a checkbox per device; pairing and settings run per device.</li>
+</ul>
+<h2 id="a-first-setup-with-advanced-setup-ticked"><a class="header" href="#a-first-setup-with-advanced-setup-ticked">A first setup with “Advanced setup” ticked</a></h2>
+<pre><code>[R] Intro ☑ ─► [L] Advanced setup
+               ┌──────────────────────────────┐
+               │ Setup                        │
+               │ [Search the network      ▾] │ ─► the normal path, with the advanced settings pages
+               │   Enter the address          │ ─► [L] Address ─► (driver looks there) ─► [D] Pairing ─► ...
+               │   Restore a backup           │ ─► [L] Restore ─► Done
+               └──────────────────────────────┘
+
+[L] Address                          [L] Restore
+┌──────────────────────────────┐     ┌──────────────────────────────┐
+│ Address [ 192.0.2.20       ] │     │ Paste a backup of the        │
+│ + the pre-search fields      │     │ devices of this driver.      │
+│   of the driver, if any      │     │ [                          ] │
+└──────────────────────────────┘     └──────────────────────────────┘
+</code></pre>
+<p><code>Enter the address</code> is offered unless the driver can’t look a device up by its address (<code>without_address_entry</code>).
+Adding a device offers no restore. With only one mode left, the advanced page is skipped. The device at an entered
+address is paired without a choice; nothing found there shows the address page again with the message.</p>
+<h2 id="a-later-setup"><a class="header" href="#a-later-setup">A later setup</a></h2>
+<pre><code>[R] Intro ─► [L] Menu                                      ─► the chosen action
+             ┌──────────────────────────────────────────┐
+             │ [Configure a device                  ▾] │   normal:   Configure, Add, Remove, Reset,
+             └──────────────────────────────────────────┘             the driver's actions
+                                                            advanced: + Back up, Restore, Log level,
+                                                                        the driver's advanced actions
+ Configure ─► [L] Device ─► [D] Settings ─► Done          (no device page with one device)
+ Add       ─► the paths of a first setup; the new device is added
+ Remove    ─► [L] Device ─► Done                           (the device page also with one device)
+ Reset     ─► the paths of a first setup; the new device replaces all
+ Back up   ─► [L] Backup (the text to copy) ─► Done        (changes nothing)
+ Restore   ─► [L] Restore ─► Done
+</code></pre>
+<p>The Remote sends the values of the intro page with every setup, so the checkbox also decides the menu of a later
+setup. <a href="#the-standard-flow">The standard flow</a> has the details of each step.</p>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="the-standard-flow"><a class="header" href="#the-standard-flow">The standard flow</a></h1>
 <h2 id="what-the-user-sees"><a class="header" href="#what-the-user-sees">What the user sees</a></h2>
-<p><strong>A first setup</strong>, after the first page. The first page of the library has the choice <code>setup_mode</code> between setting up a
-new device (<code>new</code>, selected) and restoring a backup (<code>restore</code>). A restore shows the backup page empty; the pasted list
-becomes the devices, without the steps below. A driver with a first page of its own adds <code>DeviceSetupFlow::restore_field</code>
-to it to offer the restore (<code>with_setup_form</code>). A first page in <code>setup_data_schema</code> of <code>driver.json</code> needs the same
-dropdown, written out; without it, a first setup never restores:</p>
-<pre><code class="language-json">{
-  "id": "setup_mode",
-  "label": { "en": "Setup" },
-  "field": {
-    "dropdown": {
-      "value": "new",
-      "items": [
-        { "id": "new", "label": { "en": "Set up a new device" } },
-        { "id": "restore", "label": { "en": "Restore a backup" } }
-      ]
-    }
-  }
-}
-</code></pre>
+<p><a href="#the-pages-of-a-setup">The pages of a setup</a> shows the pages as pictures. This section names each step, with the id of its page
+in parentheses.</p>
+<p><strong>A first setup</strong>, after the intro page:</p>
 <ol>
-<li><strong>Search</strong> (<code>search</code>): an address that may stay empty, and the fields the driver adds with <code>search_field</code>. Without
-a search page (<code>without_search_page</code>), the setup starts at the next step.</li>
-<li><strong>Discover</strong> (<code>discover</code>, no page): the driver finds the devices for the search. Nothing found, or an address the
-driver rejects, shows the search page again with the message.</li>
+<li><strong>Advanced</strong> (<code>advanced</code>): only in the advanced setup, a dropdown <code>uc.mode</code> with <code>search</code> (selected), <code>address</code>, unless
+the flow is <code>without_address_entry</code>, and <code>restore</code>. With one mode left, the page is skipped. <code>restore</code> shows the
+<strong>restore</strong> page (<code>restore</code>), with an empty text field; the pasted list becomes the devices, without the steps
+below.</li>
+<li><strong>Pre-search</strong> (<code>search</code>): the driver’s page from <code>search_form</code>, if it returns one: what the search needs, such as
+an account. Not shown on the address path.</li>
+<li><strong>Address</strong> (<code>address</code>): only for the mode <code>address</code>, the address, followed by the fields of the pre-search page.
+An empty address is refused on the page.</li>
+<li><strong>Discover</strong> (<code>discover</code>, no page): the driver finds the devices: in the network, or at the entered address.
+Nothing found, or an error of the kind <code>InvalidInput</code>, shows the address or the pre-search page again with the
+message. Without either, the page <strong>No device found</strong> (<code>not_found</code>) says how to make the device findable; its Next
+searches again. When adding a device finds only configured ones, the same page is titled “No new device found”.</li>
 <li><strong>Choice</strong> (<code>choice</code>): a dropdown of the found devices, or a checkbox per device with <code>select_many</code>, and the fields
-the driver adds with <code>choice_field</code>. Not shown for the one device at an entered address, unless the driver added a
-field to it.</li>
+the driver adds with <code>choice_field</code>. Also shown for one device found in the network, so the user sees which device
+is set up; not shown for the one device at an entered address, unless the driver added a field to it.</li>
 <li><strong>Pair</strong> (<code>pair</code>): the driver sets the chosen device up, with the pages it needs.</li>
 <li><strong>Settings</strong> (<code>settings.&lt;page&gt;</code>): the driver’s settings pages, in the order of <code>SETTINGS_PAGES</code>. A page without a
 form is skipped.</li>
 <li><strong>Store</strong> (<code>store</code>, no page): the library stores the device in place of all devices stored before.</li>
 </ol>
-<p>With <code>select_many</code>, steps 4 and 5 run for each chosen device, and all are stored together.</p>
-<p><strong>A later setup</strong> starts with the <strong>menu</strong> (<code>menu</code>): a dropdown of the actions (<code>action</code>). <code>configure</code> is selected
+<p>With <code>select_many</code>, steps 6 and 7 run for each chosen device, and all are stored together.</p>
+<p><strong>A later setup</strong> starts with the <strong>menu</strong> (<code>menu</code>): a dropdown of the actions (<code>uc.action</code>). <code>configure</code> is selected
 when it is offered, <code>add</code> otherwise, and <code>reset</code> for <code>single_device</code> without settings:</p>
 <div class="table-wrapper">
 <table>
@@ -1806,26 +1901,25 @@ when it is offered, <code>add</code> otherwise, and <code>reset</code> for <code
 </thead>
 <tbody>
 <tr><td><code>configure</code></td><td>a configured device has a settings form</td><td>asks for the device, then its settings pages, then store</td></tr>
-<tr><td><code>add</code></td><td>not <code>single_device</code></td><td>the steps of a first setup; the device is added to the others</td></tr>
+<tr><td><code>add</code></td><td>not <code>single_device</code></td><td>the steps of a first setup, without the restore; the device is added to the others</td></tr>
 <tr><td><code>remove</code></td><td>a device is configured, not <code>single_device</code></td><td>asks for the device, then removes it</td></tr>
 <tr><td><code>reset</code></td><td>a device is configured, or <code>single_device</code></td><td>the steps of a first setup; replaces all devices</td></tr>
-<tr><td><code>backup_restore</code></td><td>always</td><td>the devices as JSON text to copy; a list pasted back replaces them</td></tr>
-<tr><td>the driver’s own actions</td><td><code>menu_actions</code>; one made with <code>MenuAction::for_device</code> only when a device is configured</td><td>for <code>MenuAction::for_device</code>, asks for the device; then the driver’s conversation <code>action</code>, then store what it returns</td></tr>
+<tr><td><code>backup</code></td><td>advanced setup, a device is configured</td><td>the devices as JSON text to copy; changes nothing</td></tr>
+<tr><td><code>restore</code></td><td>advanced setup</td><td>an empty text field; a list pasted there replaces the devices</td></tr>
+<tr><td>the driver’s own actions</td><td><code>menu_actions</code>; one made with <code>MenuAction::for_device</code> only when a device is configured, one made <code>advanced()</code> only in the advanced setup</td><td>for <code>MenuAction::for_device</code>, asks for the device; then the driver’s conversation <code>action</code>, then store what it returns</td></tr>
 </tbody>
 </table>
 </div>
 <p>An action for a device asks for the device on the <strong>device page</strong> (<code>device</code>): a dropdown of the configured devices
-(<code>device</code>), titled with the label of the action. For <code>configure</code> it lists only the devices with a settings form. With
+(<code>uc.device</code>), titled with the label of the action. For <code>configure</code> it lists only the devices with a settings form. With
 one device to choose from, and always with <code>single_device</code>, the page is skipped, except for <code>remove</code>: the user confirms
 a removal on the page, also of the only device. The other actions need no device and
 show no device page. The Integration API cannot show a field depending on another one, so the menu cannot ask for a
 device only for some actions.</p>
-<p>With <code>with_log_level</code>, the menu has the action <code>log_level</code> as its last entry. It shows a page where the user overrides
-the log level of the driver or sets it back. It needs no device.</p>
-<p><strong>Enhanced options.</strong> With <code>with_expert_options</code>, a checkbox <code>expert</code> (“Configure enhanced options”) is on the first
-page of a first setup (the search page, or the choice page without one) and in the menu of a later setup. It doesn’t
-replace anything: the chosen action runs as without it, and the driver decides what more to show. The driver learns
-the choice in every call where it could show more:</p>
+<p>With <code>with_log_level</code>, the menu of the advanced setup has the action <code>log_level</code> as its last entry. It shows a page
+with the field <code>uc.log_level</code>, where the user overrides the log level of the driver or sets it back. It needs no device.</p>
+<p><strong>The advanced setup.</strong> The checkbox <code>uc.expert</code> on the intro page chooses it, for a first and a later setup. Besides the
+advanced page and the menu entries above, the driver learns the choice in every call where it could show more:</p>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -1833,16 +1927,17 @@ the choice in every call where it could show more:</p>
 </thead>
 <tbody>
 <tr><td><code>settings_form</code></td><td><code>SettingsContext::expert()</code>: return more fields, or a page only then</td></tr>
+<tr><td><code>search_form</code></td><td><code>SearchContext::expert()</code></td></tr>
 <tr><td><code>pair</code> and <code>action</code></td><td><code>SetupUi::expert()</code>: ask more in the conversation</td></tr>
 <tr><td><code>discover</code></td><td><code>Search::expert()</code></td></tr>
 </tbody>
 </table>
 </div>
-<p>In the menu it counts for <code>add</code>, <code>configure</code>, <code>reset</code> and the own actions; <code>remove</code> and <code>backup_restore</code> ignore it.
-<code>configure</code> is offered if a configured device has a settings form with or without the enhanced options. If the user
-chooses it without them and only the enhanced options have a form, the menu is shown again with a message.</p>
-<p>The steps are logged at debug level with their name and the id of their page: <code>menu</code>, <code>device</code>, <code>search</code>, <code>discover</code>,
-<code>choice</code>, <code>pair</code>, <code>settings.&lt;page&gt;</code>, <code>action</code>, <code>backup</code>, <code>log_level</code> and <code>store</code>.</p>
+<p><code>configure</code> is offered if a configured device has a settings form in this setup: a device with settings only in the
+advanced setup has nothing to configure in a normal one.</p>
+<p>The steps are logged at debug level with their name and the id of their page: <code>menu</code>, <code>device</code>, <code>advanced</code>, <code>search</code>,
+<code>address</code>, <code>discover</code>, <code>not_found</code>, <code>choice</code>, <code>pair</code>, <code>settings.&lt;page&gt;</code>, <code>action</code>, <code>backup</code>, <code>restore</code>, <code>log_level</code>
+and <code>store</code>. A step without a page, such as <code>advanced</code> in a normal setup, is logged as well.</p>
 <h2 id="three-kinds-of-page"><a class="header" href="#three-kinds-of-page">Three kinds of page</a></h2>
 <div class="table-wrapper">
 <table>
@@ -1850,8 +1945,8 @@ chooses it without them and only the enhanced options have a form, the menu is s
 <tr><th>Kind</th><th>Pages</th><th>Built by</th><th>Shown, shown again and aborted by</th></tr>
 </thead>
 <tbody>
-<tr><td>Library page</td><td>menu, device, search, choice, backup, log level</td><td>the library; the driver adds fields with <code>search_field</code> and <code>choice_field</code></td><td>the library</td></tr>
-<tr><td>Declared page</td><td>the settings pages, named in <code>SETTINGS_PAGES</code></td><td>the driver: <code>settings_form</code> returns the form, <code>apply_settings</code> takes the values</td><td>the library</td></tr>
+<tr><td>Library page</td><td>menu, device, advanced, address, no device found, choice, backup, restore, log level</td><td>the library; the driver adds fields with <code>choice_field</code></td><td>the library</td></tr>
+<tr><td>Declared page</td><td>the pre-search page, and the settings pages named in <code>SETTINGS_PAGES</code></td><td>the driver: <code>search_form</code> returns the pre-search form, whose values reach <code>discover</code>; <code>settings_form</code> returns a settings form, <code>apply_settings</code> takes the values</td><td>the library</td></tr>
 <tr><td>Conversation</td><td>the pages of <code>pair</code> and <code>action</code></td><td>the driver, through <code>SetupUi</code></td><td>the driver, through <code>SetupUi</code></td></tr>
 </tbody>
 </table>
@@ -1865,12 +1960,13 @@ confirmation on the device, a wait for the device.</p>
 and only if the setup was not aborted. The running driver learns of them from <code>DeviceStore::changes</code>, as
 <a href="https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/devices.rs"><code>devices.rs</code></a> shows.</li>
 <li><strong>The driver holds a <code>SetupUi</code> only in a conversation:</strong> in <code>pair</code> and <code>action</code>. <code>discover</code> gets a <code>Search</code> and shows
-no page. <code>settings_form</code> is a plain function without I/O; the library also calls it to know whether the menu offers
+no page. <code>search_form</code> and <code>settings_form</code> are plain functions without I/O; the library also calls it to know whether the menu offers
 <code>configure</code>. <code>apply_settings</code> shows no page.</li>
 <li><strong>The library drops the call when the setup is aborted:</strong> <code>discover</code>, <code>pair</code>, <code>apply_settings</code> and <code>action</code>. Do not
 catch the abort; end what has to end in a <code>Drop</code>.</li>
 <li><strong>Invalid input shows a page again where the library owns the page.</strong> An error of the kind <code>InvalidInput</code> from
-<code>discover</code> shows the search page again with its message, and from <code>apply_settings</code> the same settings page. Any other
+<code>discover</code> shows the pre-search or the address page again with its message, and from <code>apply_settings</code> the same
+settings page. Any other
 error ends the setup. In a conversation, the driver shows its page again itself, with <code>SetupUi::ask_again</code> or
 <code>Confirmation::error</code>.</li>
 <li><strong>The id of a device is its identity.</strong> <code>Candidate::new</code> takes the id the device will have when it is stored
@@ -1879,15 +1975,15 @@ devices that are configured already are left out of the choice, and a paired dev
 refused with an error that names it. A device with several ids, or one whose id changes with a firmware update,
 implements <code>DeviceConfig::matches</code> to know each of its ids. A device that <code>pair</code>, <code>apply_settings</code> or <code>action</code>
 returns with the id of another configured device is refused as already configured.</li>
-<li><strong>The values of earlier pages are kept.</strong> <code>Search::values</code> has the values of the first page and of the search page;
-<code>SetupUi::answers</code> also those of the choice page. A later page wins for the same id. In an action, <code>answers</code> has the
-values of the first page.</li>
+<li><strong>The values of earlier pages are kept.</strong> <code>Search::values</code> has the values of the intro page and of the pre-search or
+the address page; <code>SetupUi::answers</code> also those of the choice page. A later page wins for the same id. In an action,
+<code>answers</code> has the values of the intro page.</li>
 </ul>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="the-examples"><a class="header" href="#the-examples">The examples</a></h1>
 <p>Each example simulates its devices in the process: no hardware is needed. Run one, register it in the Remote as an
 external integration with the URL <code>ws://&lt;address of this computer&gt;:&lt;port&gt;</code>, and start its setup. Each has its own port,
-so several can run at once. Its first page says what it shows, and its texts are in
+so several can run at once. Its intro page says what it shows and has the checkbox of the advanced setup, and its texts are in
 <a href="https://github.com/unfoldedcircle/integration-rust-sdk/tree/main/crates/ucr-integration/examples/locales"><code>examples/locales</code></a>, in English and German.</p>
 <div class="table-wrapper">
 <table>
@@ -1895,7 +1991,7 @@ so several can run at once. Its first page says what it shows, and its texts are
 <tr><th>Example</th><th>Port</th><th>Shows</th></tr>
 </thead>
 <tbody>
-<tr><td><a href="https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/setup_tv.rs"><code>setup_tv</code></a></td><td>9101</td><td>the smallest standard flow: one device, an address, no pairing, one settings page</td></tr>
+<tr><td><a href="https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/setup_tv.rs"><code>setup_tv</code></a></td><td>9101</td><td>the smallest standard flow: one device, a pre-search page, no pairing, one settings page</td></tr>
 <tr><td><a href="https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/setup_media.rs"><code>setup_media</code></a></td><td>9102</td><td>a pairing that is a conversation, a choice field, an own action for a device</td></tr>
 <tr><td><a href="https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/setup_hub.rs"><code>setup_hub</code></a></td><td>9103</td><td>several devices at once, a page that moves on by itself, own actions, backup and log level pages</td></tr>
 <tr><td><a href="https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/setup_receiver.rs"><code>setup_receiver</code></a></td><td>9104</td><td>several settings pages with validation, <code>configure</code>, unit tests of the declared pages</td></tr>
@@ -1907,43 +2003,49 @@ so several can run at once. Its first page says what it shows, and its texts are
 <pre><code class="language-shell">cargo run --example setup_tv
 </code></pre>
 <h2 id="setup_tv-the-smallest-standard-flow"><a class="header" href="#setup_tv-the-smallest-standard-flow"><code>setup_tv</code>: the smallest standard flow</a></h2>
-<p>A TV with an IP address and a pre-shared key, one per driver. The TV answers at any IPv4 address; its key is <code>0000</code>.</p>
+<p>A TV with a pre-shared key, one per driver. The imaginary TV is found in the network at 192.0.2.10; in the advanced
+setup it answers at any IPv4 address the user enters. Its key is <code>0000</code>.</p>
 <p>The flow has one device (<code>single_device</code>): the menu of a later setup has no <code>add</code> and no <code>remove</code>, no device page
-follows an action, and a new setup replaces the TV. The search page gets an own field for the key, and the catalog of the
-example words the note of the search page for TVs:</p>
+follows an action, and a new setup replaces the TV. The catalog of the example words the note of the address page for
+TVs:</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
-</span>let key = Field::password("key", texts.text("search.key")).pattern("^[0-9]{4}$");
-let setup = TvSetup {
-    texts: texts.clone(),
-};
-let flow = DeviceSetupFlow::new(setup, tvs.clone())
+</span>let flow = DeviceSetupFlow::new(setup, tvs.clone())
     .single_device()
-    .search_field(key)
-    // The catalog has its own note for the address of the search page,
-    // `setup.devices.address.note`.
+    // The catalog has its own note for the address page, `setup.devices.address.note`.
     .with_texts(&amp;texts);
 <span class="boring">}</span></code></pre>
-<p><code>discover</code> gets what the user entered. It rejects an address that is not one, and a wrong key, with an error of
-invalid input: the library shows the search page again with the message, and the user corrects it. Without an address
-it finds nothing, and the library shows the search page again with “No device was found.”:</p>
+<p>The search needs the key, so the driver has a pre-search page. On the address page of the advanced setup, its field
+follows the address:</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
-</span>let Some(address) = search.address() else {
-    return Ok(Vec::new());
+</span>fn search_form(&amp;self, _ctx: &amp;SearchContext) -&gt; Option&lt;Form&gt; {
+    let texts = &amp;self.texts;
+    let key = Field::password("key", texts.text("search.key")).pattern("^[0-9]{4}$");
+    Some(Form::new(texts.text("search.title")).field(key))
+}
+<span class="boring">}</span></code></pre>
+<p><code>discover</code> gets what the user entered. It rejects an address that is not one, and a wrong key, with an error of
+invalid input: the library shows the address or the pre-search page again with the message, and the user corrects it:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>// An error of invalid input shows the address or the pre-search page again with its
+// message.
+let address: Ipv4Addr = match search.address() {
+    Some(address) =&gt; address
+        .parse()
+        .map_err(|_| SetupError::invalid_input(self.texts.text("error.not_an_address")))?,
+    // A real driver searches the network with `search.discovery()`.
+    None =&gt; Ipv4Addr::new(192, 0, 2, 10),
 };
-// An error of invalid input shows the search page again with its message.
-let address: Ipv4Addr = address
-    .parse()
-    .map_err(|_| SetupError::invalid_input(self.texts.text("error.not_an_address")))?;
-// The value of the own field of the search page. A real driver asks the TV with it.
+// The value of the pre-search page. A real driver asks the TV with it.
 if search.values().get("key") != Some(KEY) {
     return Err(SetupError::invalid_input(
         self.texts.text("error.wrong_key"),
     ));
 }
 <span class="boring">}</span></code></pre>
-<p>One device at an entered address needs no choice page. The TV needs no pairing: <code>pair</code> returns it at once. The one
+<p>The TV found in the network is shown on the choice page; one at an entered address needs no choice page. The TV needs no pairing: <code>pair</code> returns it at once. The one
 settings page is the default of <code>SETTINGS_PAGES</code>, <code>settings</code>; it follows the pairing, and the menu offers it as
 <code>configure</code>:</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
@@ -1965,14 +2067,15 @@ fn settings_form(&amp;self, _page: &amp;str, tv: &amp;Tv, _ctx: &amp;SettingsCon
 }
 <span class="boring">}</span></code></pre>
 <h2 id="setup_media-a-pairing-that-is-a-conversation"><a class="header" href="#setup_media-a-pairing-that-is-a-conversation"><code>setup_media</code>: a pairing that is a conversation</a></h2>
-<p>Media players that pair like an Apple TV. Two are found in the network; the PIN is <code>1234</code>, and the imaginary user
-forgets to allow the Remote the first time.</p>
-<p>There is no search page: the setup starts with the choice of the found players. The choice page has an own checkbox,
-which <code>pair</code> reads from <code>SetupUi::answers</code>:</p>
+<p>Media players that pair with a PIN and a confirmation on their screen, as the imaginary Foobar TV does. Two are found
+in the network; the PIN is <code>1234</code>, and the imaginary user forgets to allow the Remote the first time.</p>
+<p>The players are only found in the network, so the advanced setup offers no address (<code>without_address_entry</code>). The
+setup starts with the choice of the found players. The choice page has an own checkbox, which <code>pair</code> reads from
+<code>SetupUi::answers</code>:</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
 </span>let flow = DeviceSetupFlow::new(setup, players.clone())
-    .without_search_page()
+    .without_address_entry()
     .choice_field(global_volume)
     // `SetupUi::text` reads the texts of the conversation from it.
     .with_texts(&amp;texts);
@@ -2044,15 +2147,15 @@ chooses the player on the device page. The library stores the player it returns 
 }
 <span class="boring">}</span></code></pre>
 <h2 id="setup_hub-several-hubs-a-page-that-moves-on-by-itself"><a class="header" href="#setup_hub-several-hubs-a-page-that-moves-on-by-itself"><code>setup_hub</code>: several hubs, a page that moves on by itself</a></h2>
-<p>Hubs that are linked with a button, as Philips Hue bridges are. Two are found in the network, any other by its IP
-address. The imaginary user presses the link button too late the first time.</p>
+<p>Hubs that are linked with a button on the hub, as the imaginary Acme Hub is. Two are found in the network, any other
+by its IP address in the advanced setup. The imaginary user presses the link button too late the first time.</p>
 <p>The user can tick several hubs (<code>select_many</code>): each is linked and configured in turn, and all are stored in one
-write. If one fails, none is stored. The menu also offers the log level (<code>with_log_level</code>):</p>
+write. If one fails, none is stored. The menu of the advanced setup also offers the log level (<code>with_log_level</code>):</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
 </span>let flow = DeviceSetupFlow::new(HubSetup { texts }, hubs.clone())
     .select_many()
-    // The menu of a later setup also offers the log level, as its last action.
+    // The menu of an advanced later setup also offers the log level, as its last action.
     .with_log_level(log);
 <span class="boring">}</span></code></pre>
 <p>Linking shows a page with a picture of the button while the driver asks the hub for a key. The page moves on by itself
@@ -2088,7 +2191,7 @@ without a hub, which shows no device page and changes nothing:</p>
 <p>An action returns the device to store, or <code>None</code> to store nothing. An action without a device that returns one adds
 it, or replaces the device with its id.</p>
 <h2 id="setup_receiver-several-settings-pages"><a class="header" href="#setup_receiver-several-settings-pages"><code>setup_receiver</code>: several settings pages</a></h2>
-<p>AV receivers that need no pairing. Two are found in the network, any other by its IP address. Their settings are two
+<p>AV receivers that need no pairing. Two are found in the network, any other by its IP address in the advanced setup. Their settings are two
 declared pages:</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
@@ -2178,18 +2281,19 @@ configuration itself, with <code>config::ConfigStore</code> for example, and onl
 <tr><th>Feature</th><th>Example</th></tr>
 </thead>
 <tbody>
-<tr><td>A static first page, <code>DriverMetadata::with_setup_form</code></td><td>all</td></tr>
+<tr><td>A static intro page, <code>DriverMetadata::with_setup_form</code></td><td>all</td></tr>
+<tr><td>The checkbox of the advanced setup, <code>DeviceSetupFlow::advanced_field</code></td><td>every standard flow</td></tr>
 <tr><td><code>DeviceSetupFlow::single_device</code></td><td><code>setup_tv</code></td></tr>
-<tr><td>The search page with an address, <code>Search::address</code></td><td><code>setup_tv</code>, <code>setup_hub</code>, <code>setup_receiver</code></td></tr>
-<tr><td><code>DeviceSetupFlow::search_field</code>, <code>Search::values</code></td><td><code>setup_tv</code></td></tr>
-<tr><td>Nothing found, or a rejected address: the search page again</td><td><code>setup_tv</code></td></tr>
-<tr><td><code>DeviceSetupFlow::without_search_page</code></td><td><code>setup_media</code></td></tr>
+<tr><td>The address page of the advanced setup, <code>Search::address</code></td><td><code>setup_tv</code>, <code>setup_hub</code>, <code>setup_receiver</code>, <code>devices</code></td></tr>
+<tr><td>A pre-search page, <code>DeviceSetup::search_form</code>, <code>Search::values</code></td><td><code>setup_tv</code></td></tr>
+<tr><td>A rejected address or key: the address or the pre-search page again</td><td><code>setup_tv</code></td></tr>
+<tr><td><code>DeviceSetupFlow::without_address_entry</code></td><td><code>setup_media</code></td></tr>
 <tr><td><code>DeviceSetupFlow::choice_field</code>, <code>SetupUi::answers</code></td><td><code>setup_media</code></td></tr>
 <tr><td><code>DeviceSetupFlow::select_many</code></td><td><code>setup_hub</code></td></tr>
 <tr><td><code>DeviceSetupFlow::with_texts</code>, <code>SetupUi::text</code>, <code>SetupUi::format</code></td><td><code>setup_media</code> (<code>with_texts</code> also <code>setup_tv</code>)</td></tr>
 <tr><td><code>DeviceSetupFlow::with_log_level</code>, the log level action</td><td><code>setup_hub</code>, <code>devices</code></td></tr>
-<tr><td><code>DeviceSetupFlow::with_expert_options</code>, <code>SettingsContext::expert</code>, a page only with the enhanced options</td><td><code>devices</code></td></tr>
-<tr><td>The backup page</td><td>the menu of every standard flow</td></tr>
+<tr><td><code>SettingsContext::expert</code>, a page only in the advanced setup</td><td><code>devices</code></td></tr>
+<tr><td>The backup and the restore page</td><td>the menu of the advanced setup of every standard flow</td></tr>
 <tr><td><code>DeviceSetup::Found</code> of its own type</td><td><code>setup_media</code>, <code>setup_hub</code></td></tr>
 <tr><td><code>pair</code> without pages</td><td><code>setup_tv</code>, <code>setup_receiver</code></td></tr>
 <tr><td><code>SetupUi::ask</code>, <code>SetupUi::ask_again</code></td><td><code>setup_media</code></td></tr>
@@ -2227,27 +2331,29 @@ that keeps the devices. Give it to <code>IntegrationBuilder::setup</code>. The o
 <tr><th>Option</th><th>What it does</th></tr>
 </thead>
 <tbody>
-<tr><td><code>search_field(field)</code></td><td>Adds a field to the search page, below the address. Its value is in <code>Search::values</code> and in <code>SetupUi::answers</code>.</td></tr>
-<tr><td><code>without_search_page()</code></td><td>No search page: <code>discover</code> searches the network at once, and the first page is the choice. Nothing found fails the setup as not found.</td></tr>
+<tr><td><code>without_address_entry()</code></td><td>The advanced setup offers no address: for a driver that can’t look a device up by its address.</td></tr>
 <tr><td><code>choice_field(field)</code></td><td>Adds a field to the choice page, below the choice. Its value is in <code>SetupUi::answers</code> while the driver pairs. With such a field, the choice page is also shown for the one device at an entered address.</td></tr>
 <tr><td><code>select_many()</code></td><td>A checkbox per found device, with the id <code>choice.&lt;device id&gt;</code>. The chosen devices are paired and configured in turn and stored in one write; if one fails, none is stored. None ticked shows the page again. No effect with <code>single_device</code>.</td></tr>
 <tr><td><code>single_device()</code></td><td>One device: no device page, and the menu has no <code>add</code> and no <code>remove</code>. <code>configure</code> and the own actions for a device get the stored device; a first setup, <code>reset</code> and a device returned by an own action without a device replace it. A backup with more than one device is refused.</td></tr>
-<tr><td><code>with_expert_options()</code></td><td>A checkbox <code>expert</code> for enhanced options on the first page of a first setup and in the menu. The chosen action still runs; the driver shows more where <code>SettingsContext::expert</code>, <code>SetupUi::expert</code> or <code>Search::expert</code> is <code>true</code>. See <a href="#what-the-user-sees">What the user sees</a>.</td></tr>
-<tr><td><code>with_log_level(log)</code></td><td>Feature <code>logging</code>. The menu of a later setup gets the action <code>log_level</code>, the last one, for a page where the user overrides the log level or sets it back (<code>logging::LogHandle::override_level</code>).</td></tr>
+<tr><td><code>with_log_level(log)</code></td><td>Feature <code>logging</code>. The menu of an advanced later setup gets the action <code>log_level</code>, the last one, for a page where the user overrides the log level or sets it back (<code>logging::LogHandle::override_level</code>).</td></tr>
 <tr><td><code>with_texts(&amp;catalog)</code></td><td>Takes the texts of the pages from the catalog where it has their keys, and from the library otherwise. See <a href="#texts-and-catalogs">Texts and catalogs</a>.</td></tr>
 </tbody>
 </table>
 </div>
-<p>The fields of the library pages have the ids of the setups of existing drivers: <code>action</code> in the menu, <code>expert</code> for
-the checkbox of the enhanced options, <code>device</code> on the device page, <code>address</code> on the search page, <code>choice</code> for the found devices, and <code>config</code> on the
-backup page.</p>
-<p>The backup is the list of devices as JSON, in the form the <code>DeviceStore</code> keeps them, in a text field to copy. A list
-pasted back replaces all devices. A text that is not a list of devices, a device without an id, or an id twice is
-refused on the same page, and nothing changes. The backup contains what the devices store, credentials included. A
-first setup can restore a backup as well: with <code>restore</code> as the value of <code>setup_mode</code> on the first page
-(<code>restore_field()</code>, or the same dropdown in <code>setup_data_schema</code> of <code>driver.json</code>, see
-<a href="#what-the-user-sees">The standard flow</a>), it shows the backup page empty, and the pasted list becomes
-the devices.</p>
+<p><code>advanced_field()</code> returns the checkbox <code>uc.expert</code> of the advanced setup, with its label in every language of the library,
+for an intro page built with <code>DriverMetadata::with_setup_form</code>. The intro page in <code>driver.json</code> needs the same
+checkbox written out, see <a href="#the-intro-page">The intro page</a>.</p>
+<p>The ids of the fields of the library start with <code>uc.</code>, so they can’t clash with the driver’s on the same page; the
+module <code>field_ids</code> has them for tests: <code>uc.expert</code> on the intro page, <code>uc.mode</code> on the advanced page (<code>search</code>,
+<code>address</code>, <code>restore</code>), <code>uc.action</code> in the menu, <code>uc.device</code> on the device page, <code>uc.address</code> on the address page,
+<code>uc.choice</code> for the found devices (<code>uc.choice.&lt;device id&gt;</code> for a checkbox each), <code>uc.config</code> on the backup and the
+restore page, <code>uc.log_level</code>, and <code>uc.info</code> for the note at the top of a page. A field of the driver whose id starts with <code>uc.</code> is left out of the pre-search page
+and the choice page, with an error in the log.</p>
+<p>The backup is the list of devices as JSON, in the form the <code>DeviceStore</code> keeps them, in a text field to copy; it
+changes nothing. The restore page has the same field, empty: a list pasted there replaces all devices. A text that is
+not a list of devices, a device without an id, or an id twice is refused on the same page, and nothing changes. The
+backup contains what the devices store, credentials included. Both are in the advanced setup only; a first setup
+restores with the mode <code>restore</code> of the advanced page.</p>
 <h2 id="devicesetup"><a class="header" href="#devicesetup"><code>DeviceSetup</code></a></h2>
 <p>The part of the setup that differs from driver to driver.</p>
 <div class="table-wrapper">
@@ -2259,11 +2365,12 @@ the devices.</p>
 <tr><td><code>type Device</code></td><td>required</td><td>A configured device, as it is stored. Implements <code>config::DeviceConfig</code>: <code>Serialize</code>, <code>Deserialize</code>, <code>Clone</code>, <code>PartialEq</code>, an <code>id</code>, a <code>name</code>, and optionally <code>matches</code>, for a device with several ids.</td></tr>
 <tr><td><code>type Found</code></td><td>required</td><td>What <code>discover</code> knows of a device and <code>pair</code> needs. Often <code>Device</code> itself.</td></tr>
 <tr><td><code>const SETTINGS_PAGES</code></td><td>optional</td><td>The names of the settings pages, in their order. Each name is given to <code>settings_form</code> and <code>apply_settings</code>, and the page has the id <code>settings.&lt;name&gt;</code>. Default: <code>["settings"]</code>.</td></tr>
-<tr><td><code>discover(&amp;self, &amp;Search)</code></td><td>required, no page</td><td>The devices for what the user entered: the device at <code>Search::address</code>, or without one the devices in the network. Returns <code>Candidate</code>s. Nothing found, or an error of the kind <code>InvalidInput</code>, shows the search page again with the message; without a search page the setup fails as not found. Other errors end the setup.</td></tr>
+<tr><td><code>search_form(&amp;self, &amp;SearchContext)</code></td><td>optional, declared page</td><td>The pre-search page: what the search needs, such as an account or a region. Its values are in <code>Search::values</code>. In the advanced setup its fields follow the address on the address page. A field <code>address</code> of its own stays the driver’s: <code>Search::address</code> is <code>None</code> on the normal path. On the address page, <code>SearchContext::address_page</code> is <code>true</code>: leave out a field there that duplicates the address. Default: <code>None</code>, no page.</td></tr>
+<tr><td><code>discover(&amp;self, &amp;Search)</code></td><td>required, no page</td><td>The devices for what the user entered: the device at <code>Search::address</code>, or without one the devices in the network. Returns <code>Candidate</code>s. Nothing found, or an error of the kind <code>InvalidInput</code>, shows the pre-search page or the address page again with the message; without either, a page says that nothing was found, and its Next searches again. Other errors end the setup.</td></tr>
 <tr><td><code>pair(&amp;self, &amp;mut SetupUi, Found)</code></td><td>required, conversation</td><td>Sets the chosen device up and returns it as it is stored. A device that needs no pairing is returned at once. In a first setup or a reset, the configured devices are replaced only after the last step, so the running driver is still connected to them meanwhile: a device that accepts one connection only may need the driver to let go of it first.</td></tr>
-<tr><td><code>settings_form(&amp;self, page, &amp;Device, &amp;SettingsContext)</code></td><td>optional, declared page</td><td>The form of the settings page for the device, or <code>None</code> to skip it. <code>SettingsContext::is_new()</code> is <code>true</code> after the pairing and <code>false</code> from the menu; <code>SettingsContext::expert()</code> is <code>true</code> when the user chose the enhanced options. Without I/O. Default: <code>None</code> for every page, so no settings pages and no <code>configure</code>.</td></tr>
+<tr><td><code>settings_form(&amp;self, page, &amp;Device, &amp;SettingsContext)</code></td><td>optional, declared page</td><td>The form of the settings page for the device, or <code>None</code> to skip it. <code>SettingsContext::is_new()</code> is <code>true</code> after the pairing and <code>false</code> from the menu; <code>SettingsContext::expert()</code> is <code>true</code> in the advanced setup. Without I/O. Default: <code>None</code> for every page, so no settings pages and no <code>configure</code>.</td></tr>
 <tr><td><code>apply_settings(&amp;self, page, Device, &amp;InputValues)</code></td><td>optional, declared page</td><td>Returns the device with the values of the page. An error of the kind <code>InvalidInput</code>, also from <code>InputValues::parse</code>, shows the same page again with the message. Other errors end the setup. Default: the device unchanged.</td></tr>
-<tr><td><code>menu_actions(&amp;self)</code></td><td>optional</td><td>The driver’s own entries in the menu, after those of the library. An id of the library (<code>add</code>, <code>configure</code>, <code>remove</code>, <code>reset</code>, <code>backup_restore</code>) is left out, with an error in the log. Default: none.</td></tr>
+<tr><td><code>menu_actions(&amp;self)</code></td><td>optional</td><td>The driver’s own entries in the menu, after those of the library. An id of the library (<code>configure</code>, <code>add</code>, <code>remove</code>, <code>reset</code>, <code>backup</code>, <code>restore</code>, <code>log_level</code>) is left out, with an error in the log. Default: none.</td></tr>
 <tr><td><code>action(&amp;self, &amp;mut SetupUi, action, Option&lt;Device&gt;)</code></td><td>optional, conversation</td><td>Runs the own action with the id <code>action</code>. <code>device</code> is the device the user chose for an action made with <code>MenuAction::for_device</code>. Returns the device to store, or <code>None</code> to change nothing. Default: not supported.</td></tr>
 <tr><td><code>merge(&amp;self, &amp;Device, Device)</code></td><td>optional</td><td>The device to store in place of a stored one after the settings pages of a configured device or an own action, from the device as it is stored at that moment and the device of the setup. Keeps what the running driver stored meanwhile. Without I/O. Default: the device of the setup.</td></tr>
 </tbody>
@@ -2302,8 +2409,23 @@ unwinding; built with <code>panic = "abort"</code>, the driver ends instead.</p>
 </thead>
 <tbody>
 <tr><td><code>is_new()</code></td><td><code>true</code> after the pairing, <code>false</code> when the user configures the device from the menu.</td></tr>
-<tr><td><code>expert()</code></td><td>Whether the user chose the enhanced options (<code>with_expert_options</code>).</td></tr>
+<tr><td><code>expert()</code></td><td>Whether this is the advanced setup, ticked on the intro page.</td></tr>
 <tr><td><code>SettingsContext::new(is_new, expert)</code></td><td>A context for a unit test of <code>settings_form</code>.</td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="searchcontext"><a class="header" href="#searchcontext"><code>SearchContext</code></a></h2>
+<p>What the pre-search page is built for, given to <code>search_form</code>.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method</th><th>Returns</th></tr>
+</thead>
+<tbody>
+<tr><td><code>adding()</code></td><td><code>true</code> when the user adds a device to the configured ones, <code>false</code> in a first setup or a reset.</td></tr>
+<tr><td><code>expert()</code></td><td>Whether this is the advanced setup.</td></tr>
+<tr><td><code>address_page()</code></td><td><code>true</code> for the address page of the advanced setup, <code>false</code> for the pre-search page.</td></tr>
+<tr><td><code>SearchContext::new(adding, expert)</code></td><td>A context for a unit test of <code>search_form</code>; <code>.for_address_page()</code> for the address page.</td></tr>
 </tbody>
 </table>
 </div>
@@ -2312,18 +2434,18 @@ unwinding; built with <code>panic = "abort"</code>, the driver ends instead.</p>
 stored: it tells whether the device is configured already. <code>label</code> is the text the user chooses it by. <code>found</code> is given
 to <code>pair</code>.</p>
 <h2 id="search"><a class="header" href="#search"><code>Search</code></a></h2>
-<p>What the user entered on the search page, for <code>discover</code>.</p>
+<p>What the user entered for the search, for <code>discover</code>.</p>
 <div class="table-wrapper">
 <table>
 <thead>
 <tr><th>Method</th><th>Returns</th></tr>
 </thead>
 <tbody>
-<tr><td><code>address()</code></td><td>The address without spaces around it, or <code>None</code> if the user left it empty: then search the network. Always <code>None</code> without a search page.</td></tr>
-<tr><td><code>values()</code></td><td>All values of the search page, those of <code>search_field</code> included, and of the first page. A value of the search page wins over one of the first page with the same id.</td></tr>
+<tr><td><code>address()</code></td><td>The address the user entered on the address page of the advanced setup, without spaces around it, or <code>None</code>: then search the network.</td></tr>
+<tr><td><code>values()</code></td><td>The values of the pre-search page or the address page, and of the intro page. A later page wins for the same id.</td></tr>
 <tr><td><code>discovery()</code></td><td><code>discovery::Discovery</code>, to search the network with mDNS.</td></tr>
 <tr><td><code>language()</code></td><td>The language of the user, such as <code>en</code> or <code>de_CH</code>, if the Remote told it.</td></tr>
-<tr><td><code>expert()</code></td><td>Whether the user chose the enhanced options (<code>with_expert_options</code>).</td></tr>
+<tr><td><code>expert()</code></td><td>Whether this is the advanced setup.</td></tr>
 </tbody>
 </table>
 </div>
@@ -2339,8 +2461,8 @@ to <code>pair</code>.</p>
 <tr><td><code>ask_again(message)</code></td><td>Shows the form of the last <code>ask</code> again, unchanged, with the message, and returns the new values. The Remote keeps what the user entered. Without an <code>ask</code> before it in the same conversation, the setup fails with <code>Other</code> and an error in the log.</td></tr>
 <tr><td><code>confirm(page)</code></td><td>Shows a confirmation and returns when the user continues. To show it again with what went wrong, give it a <code>Confirmation::error</code>. A declined confirmation fails as aborted.</td></tr>
 <tr><td><code>wait_for(page, work)</code></td><td>Shows a confirmation while the work runs, and returns the value of the work when it is done, without waiting for the user. The next page or the result replaces the page. If the user continues first, the work goes on. Declined or aborted: the work is dropped, and it fails as aborted. No time limit of its own; the setup timeout applies if one is set.</td></tr>
-<tr><td><code>answers()</code></td><td>The values entered before the conversation: of the first page, the search page and the choice page; a later page wins for the same id. In an action, the values of the first page.</td></tr>
-<tr><td><code>expert()</code></td><td>Whether the user chose the enhanced options (<code>with_expert_options</code>): the conversation may ask for more.</td></tr>
+<tr><td><code>answers()</code></td><td>The values entered before the conversation: of the intro page, the pre-search or the address page and the choice page; a later page wins for the same id. In an action, the values of the intro page.</td></tr>
+<tr><td><code>expert()</code></td><td>Whether this is the advanced setup: the conversation may ask for more.</td></tr>
 <tr><td><code>discovery()</code></td><td><code>discovery::Discovery</code>, to find devices in the network.</td></tr>
 <tr><td><code>language()</code></td><td>The language of the user, if the Remote told it.</td></tr>
 <tr><td><code>text(key)</code></td><td>The text of a key of the catalog given with <code>with_texts</code>, or else of the library, in every language that has it.</td></tr>
@@ -2361,7 +2483,7 @@ to <code>pair</code>.</p>
 </tbody>
 </table>
 </div>
-<p>The id is the value of the field <code>action</code> of the menu, and is given to <code>DeviceSetup::action</code>.</p>
+<p><code>.advanced()</code> on either offers the action only in the menu of the advanced setup. The id is the value of the field <code>uc.action</code> of the menu, and is given to <code>DeviceSetup::action</code>.</p>
 <h2 id="setupflow-and-setupcontext"><a class="header" href="#setupflow-and-setupcontext"><code>SetupFlow</code> and <code>SetupContext</code></a></h2>
 <p>A <code>SetupFlow</code> has one method, <code>run(&amp;self, ctx: SetupContext)</code>. A function or closure
 <code>Fn(SetupContext) -&gt; impl Future&lt;Output = Result&lt;(), SetupError&gt;&gt;</code> is a flow; <code>DeviceSetupFlow</code> is one too.</p>
@@ -2371,7 +2493,7 @@ to <code>pair</code>.</p>
 <tr><th>Method of <code>SetupContext</code></th><th>What it does</th></tr>
 </thead>
 <tbody>
-<tr><td><code>values()</code></td><td>The values of the first page.</td></tr>
+<tr><td><code>values()</code></td><td>The values of the intro page.</td></tr>
 <tr><td><code>reconfigure()</code></td><td>Whether the driver is set up already and the user wants to change its configuration.</td></tr>
 <tr><td><code>language()</code></td><td>The language of the user, if the Remote told it.</td></tr>
 <tr><td><code>ask(form)</code></td><td>Shows a form and returns the values.</td></tr>
@@ -2461,7 +2583,7 @@ them.</p>
 <tr><td><code>SetupError::connection_refused(message)</code></td><td><code>ConnectionRefused</code></td><td>It was found but cannot be reached.</td></tr>
 <tr><td><code>SetupError::authorization(message)</code></td><td><code>AuthorizationError</code></td><td>It rejected the credentials or the pairing.</td></tr>
 <tr><td><code>SetupError::timeout(message)</code></td><td><code>Timeout</code></td><td>It did not answer in time.</td></tr>
-<tr><td><code>SetupError::invalid_input(message)</code></td><td><code>InvalidInput</code></td><td>What the user entered cannot be used. In the standard flow it shows the search page or a settings page again; in a conversation or an own flow, use <code>ask_again</code> to let the user correct it.</td></tr>
+<tr><td><code>SetupError::invalid_input(message)</code></td><td><code>InvalidInput</code></td><td>What the user entered cannot be used. In the standard flow it shows the pre-search, the address or a settings page again; in a conversation or an own flow, use <code>ask_again</code> to let the user correct it.</td></tr>
 <tr><td><code>SetupError::already_configured()</code></td><td><code>AlreadyConfigured</code></td><td>The device is configured already.</td></tr>
 <tr><td><code>SetupError::not_supported()</code></td><td><code>NotSupported</code></td><td>The driver does not support what was asked for.</td></tr>
 <tr><td><code>SetupError::aborted()</code></td><td><code>Aborted</code></td><td>The setup was aborted. The questions return it; return it with <code>?</code>.</td></tr>
@@ -2634,7 +2756,8 @@ not know are ignored.</p>
 <tr><td>Its own mDNS daemon, to find devices</td><td><code>IntegrationHandle::discovery</code> (<a href="https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/docs/adr/0008-discovery-and-advertisement-go-through-providers.md">ADR 0008</a>)</td></tr>
 <tr><td>Its own JSON configuration file</td><td><code>config::ConfigStore</code>, or <code>config::DeviceStore</code> for a list of devices</td></tr>
 <tr><td>A setup with a menu to add, change and remove devices, and to back them up</td><td><code>setup::DeviceSetupFlow</code> with a <code>setup::DeviceSetup</code>: the driver writes how a device is found (<code>discover</code>) and paired (<code>pair</code>); see the <a href="#writing-the-setup-of-a-driver">setup guide</a></td></tr>
-<tr><td>Settings pages after pairing, an extra field on the search or choice page, its own menu entries</td><td><code>DeviceSetup::SETTINGS_PAGES</code> with <code>settings_form</code> and <code>apply_settings</code>; <code>DeviceSetupFlow::search_field</code> and <code>choice_field</code>; <code>DeviceSetup::menu_actions</code> and <code>action</code></td></tr>
+<tr><td>Settings pages after pairing, a page before the search or a field on the choice page, its own menu entries</td><td><code>DeviceSetup::SETTINGS_PAGES</code> with <code>settings_form</code> and <code>apply_settings</code>; <code>DeviceSetup::search_form</code> and <code>DeviceSetupFlow::choice_field</code>; <code>DeviceSetup::menu_actions</code> and <code>action</code></td></tr>
+<tr><td>An address field or an expert mode on its first setup page</td><td>the advanced setup of the standard flow: the checkbox <code>uc.expert</code> on the intro page in <code>driver.json</code>, see <a href="#the-pages-of-a-setup">The pages of a setup</a></td></tr>
 <tr><td>A page that waits for a button press on the device, with a loop that polls</td><td><code>SetupUi::wait_for</code> in the standard flow, <code>SetupContext::wait_for</code> in an own flow</td></tr>
 <tr><td>Its own log setup for the systemd journal</td><td><code>logging::init</code></td></tr>
 <tr><td>A debug option in its setup</td><td><code>DeviceSetupFlow::with_log_level</code>, or <code>LogHandle::override_level</code> in an own flow</td></tr>
@@ -2739,7 +2862,8 @@ script gives the driver what the standard flow would:</p>
 <tr><th>Method</th><th>For</th></tr>
 </thead>
 <tbody>
-<tr><td><code>search(values)</code></td><td>the <code>Search</code> of <code>DeviceSetup::discover</code>, with the values of the search page; <code>address</code> is the address</td></tr>
+<tr><td><code>search(values)</code></td><td>the <code>Search</code> of <code>DeviceSetup::discover</code> on the normal path, with the values of the pre-search page and no address</td></tr>
+<tr><td><code>address_search(address, values)</code></td><td>the <code>Search</code> of the address page of the advanced setup, with the address the user entered</td></tr>
 <tr><td><code>ui()</code></td><td>the <code>SetupUi</code> of <code>DeviceSetup::pair</code> and <code>DeviceSetup::action</code></td></tr>
 <tr><td><code>context()</code></td><td>the <code>SetupContext</code> of a <code>SetupFlow</code> of its own</td></tr>
 </tbody>
@@ -2752,9 +2876,9 @@ script gives the driver what the standard flow would:</p>
 async fn pairing_asks_again_after_a_wrong_pin() {
     let tvs = TvSetup::default();
 
-    // `discover` with the address the user entered.
+    // `discover` with the address the user entered on the address page.
     let script = SetupScript::new();
-    let search = script.search([("address", "10.0.0.3")].into_iter().collect());
+    let search = script.address_search("10.0.0.3", Default::default());
     let found = tvs.discover(&amp;search).await.unwrap();
     assert_eq!(found.len(), 1);
 
@@ -2788,8 +2912,8 @@ async fn pairing_asks_again_after_a_wrong_pin() {
 </tbody>
 </table>
 </div>
-<p>And what the setup is: <code>reconfigure()</code>, <code>first_page(values)</code>, <code>answers(values)</code> (the values entered before a
-conversation, <code>SetupUi::answers</code>), <code>language("de")</code>, <code>expert()</code> for the enhanced options, and <code>texts(catalog)</code> for
+<p>And what the setup is: <code>reconfigure()</code>, <code>intro(values)</code> (the values of the intro page), <code>answers(values)</code> (the values entered before a
+conversation, <code>SetupUi::answers</code>), <code>language("de")</code>, <code>expert()</code> for the advanced setup, and <code>texts(catalog)</code> for
 <code>SetupUi::text</code>. <code>shown()</code> returns the pages shown so far, each with its <code>id</code>, <code>title</code>, <code>error</code>, <code>is_confirmation</code> and
 <code>fields</code>.</p>
 <p>Discovery finds nothing in a script, and <code>SetupContext::integration</code> is a handle to no running driver: its calls fail.
@@ -2882,7 +3006,7 @@ Remote, and answers pings.</p>
 </table>
 </div>
 <h3 id="a-setup-flow"><a class="header" href="#a-setup-flow">A setup flow</a></h3>
-<p><code>start_setup(reconfigure, first_page)</code> starts a setup as the Remote does after its first page, and returns a session
+<p><code>start_setup(reconfigure, intro)</code> starts a setup as the Remote does after its intro page, and returns a session
 that answers the pages. The driver’s page ids are not sent to the Remote, so the session knows a page by its English
 title. From
 <a href="https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/tests/setup.rs"><code>tests/setup.rs</code></a>:</p>
