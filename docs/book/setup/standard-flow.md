@@ -5,7 +5,24 @@
 **A first setup**, after the first page. The first page of the library has the choice `setup_mode` between setting up a
 new device (`new`, selected) and restoring a backup (`restore`). A restore shows the backup page empty; the pasted list
 becomes the devices, without the steps below. A driver with a first page of its own adds `DeviceSetupFlow::restore_field`
-to it to offer the restore.
+to it to offer the restore (`with_setup_form`). A first page in `setup_data_schema` of `driver.json` needs the same
+dropdown, written out; without it, a first setup never restores:
+
+```json
+{
+  "id": "setup_mode",
+  "label": { "en": "Setup" },
+  "field": {
+    "dropdown": {
+      "value": "new",
+      "items": [
+        { "id": "new", "label": { "en": "Set up a new device" } },
+        { "id": "restore", "label": { "en": "Restore a backup" } }
+      ]
+    }
+  }
+}
+```
 
 1. **Search** (`search`): an address that may stay empty, and the fields the driver adds with `search_field`. Without
    a search page (`without_search_page`), the setup starts at the next step.

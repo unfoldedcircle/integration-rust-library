@@ -45,8 +45,6 @@ _Changes in the next release_
   setup and in the menu. The chosen action still runs; the driver shows more where `SettingsContext::expert`
   (in `settings_form`), `SetupUi::expert` (in `pair` and `action`) or `Search::expert` (in `discover`) is `true`.
   `DeviceSetup::settings_form` takes a `SettingsContext` with `is_new` and `expert` instead of `is_new: bool`.
-- A dropdown of a setup page without a selected item is sent with its first item as the value, so every UI shows an
-  item selected.
 - `SetupContext::abort_signal()` returns an `AbortSignal`, which waits for or checks the abort of the setup while the
   context is lent to another call, such as a pairing; `SetupContext::is_aborted()`. The docs of `SetupContext` say
   how its questions are cancel safe, and when a late answer can still count for the next page.
@@ -220,6 +218,8 @@ _Changes in the next release_
 
 ### Changed
 
+- A dropdown of a setup page without a selected item is sent with its first item as the value, so every UI shows an
+  item selected.
 - An entity without a state is sent with `state: UNKNOWN` after a standby and on a new subscription, as after a change
   of its device's connection. A Remote kept showing it as unavailable when its device came back while the Remote was in
   standby or not subscribed. A new subscription to such an entity now sends an `entity_change`; before, it sent none.

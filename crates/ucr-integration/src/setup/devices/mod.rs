@@ -431,7 +431,9 @@ impl<S: DeviceSetup> DeviceSetupFlow<S> {
     /// a first setup. The first page of the library has it; a driver with a first page of its
     /// own ([`DriverMetadata::with_setup_form`](crate::DriverMetadata::with_setup_form)) adds
     /// it there to offer the restore. Its id is `setup_mode`, with the items `new`, selected,
-    /// and `restore`.
+    /// and `restore`. A first page in `setup_data_schema` of `driver.json`
+    /// ([`DriverMetadata::from_json`](crate::DriverMetadata::from_json)) has this dropdown with
+    /// the same id and items to offer it; without it, a first setup never restores.
     pub fn restore_field(&self) -> Field {
         let text = |key: &str| self.texts.text(&format!("setup.devices.first.{key}"));
         let items = [
