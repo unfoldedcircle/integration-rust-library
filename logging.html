@@ -35,7 +35,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-ddf3a75e.js";
+            window.path_to_searchindex_js = "searchindex-81f531ae.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-2042b890.js"></script>
@@ -281,11 +281,15 @@ line, so a message with line breaks is written on one line, with spaces in place
 <tbody>
 <tr><td><code>error</code></td><td><code>&lt;3&gt;</code></td><td>3, error</td></tr>
 <tr><td><code>warn</code></td><td><code>&lt;4&gt;</code></td><td>4, warning</td></tr>
-<tr><td><code>info</code></td><td><code>&lt;6&gt;</code></td><td>6, informational</td></tr>
-<tr><td><code>debug</code>, <code>trace</code></td><td><code>&lt;7&gt;</code></td><td>7, debug</td></tr>
+<tr><td><code>info</code></td><td><code>&lt;5&gt;</code></td><td>5, notice</td></tr>
+<tr><td><code>debug</code>, <code>trace</code></td><td><code>&lt;6&gt;</code></td><td>6, informational</td></tr>
 </tbody>
 </table>
 </div>
+<p>Info and debug are one priority higher than syslog defines them: the journal of the Remote does not store priority 7,
+so debug lines would be missing from the log export. A reader still tells info from debug by the priority. This is a
+workaround until the Remote stores the debug level of drivers
+(<a href="https://github.com/unfoldedcircle/integration-rust-sdk/issues/160">#160</a>).</p>
 <p><strong>The feature <code>journald</code>.</strong> With it, <code>logging::init</code> sends each record to the journal over its socket instead of
 writing a line. It does so only when the standard output or the standard error of the process is the stream that
 <code>JOURNAL_STREAM</code> names, and the journal answers. A record then keeps its fields, which <code>journalctl</code> can filter by with
