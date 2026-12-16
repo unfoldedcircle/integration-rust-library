@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 use crate::{RemoteSimulator, SimulatorError};
 
 impl RemoteSimulator {
-    /// Starts the setup of the driver, as the Remote does after its first setup page, and
-    /// returns the session to answer the pages. `first_page` are the values of that first page,
+    /// Starts the setup of the driver, as the Remote does after its intro page, and returns
+    /// the session to answer the pages. `intro` are the values of that intro page,
     /// such as `json!({ "token": "abc" })`, or `json!({})`.
     ///
     /// ```no_run
@@ -14,9 +14,12 @@ impl RemoteSimulator {
     /// use ucr_integration_testing::{RemoteSimulator, SetupResult};
     ///
     /// # async fn example(remote: &mut RemoteSimulator) -> Result<(), ucr_integration_testing::SimulatorError> {
-    /// let mut setup = remote.start_setup(false, json!({})).await?;
-    /// setup.expect_page("Setup mode").await?;
-    /// setup.answer(json!({ "address": "10.0.0.5" })).await?;
+    /// // The advanced setup of the standard flow, with the address of the device.
+    /// let mut setup = remote.start_setup(false, json!({ "uc.expert": "true" })).await?;
+    /// setup.expect_page("Advanced setup").await?;
+    /// setup.answer(json!({ "uc.mode": "address" })).await?;
+    /// setup.expect_page("Address of the device").await?;
+    /// setup.answer(json!({ "uc.address": "10.0.0.5" })).await?;
     /// let pin = setup.expect_page("Pairing").await?;
     /// assert_eq!(pin.field_ids(), ["pin"]);
     /// setup.answer(json!({ "pin": "1234" })).await?;
@@ -32,9 +35,9 @@ impl RemoteSimulator {
     pub async fn start_setup(
         &mut self,
         reconfigure: bool,
-        first_page: Value,
+        intro: Value,
     ) -> Result<SetupSession<'_>, SimulatorError> {
-        let data = json!({ "reconfigure": reconfigure, "setup_data": first_page });
+        let data = json!({ "reconfigure": reconfigure, "setup_data": intro });
         let response = self.request("setup_driver", Some(data)).await?;
         if response["code"] != 200 {
             return Err(SimulatorError::Unexpected(format!(

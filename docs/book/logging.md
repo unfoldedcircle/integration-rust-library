@@ -187,7 +187,7 @@ let log = ucr_integration::logging::init();
 let flow = DeviceSetupFlow::new(tv_setup, devices).with_log_level(log);
 ```
 
-The menu of a later setup then has the action `log_level` ("Change the log level") as its last entry. Its page has a
+The menu of an advanced later setup then has the action `log_level` ("Change the log level") as its last entry. Its page has a
 note and a dropdown: "Default (info)", with the default level in brackets, the five levels, and with
 `with_driver_targets` the two items for the driver only. The choice is an override: it stays until the user sets it
 back to the default. A value the page didn't offer shows the page again with an error. The page needs no device. The examples

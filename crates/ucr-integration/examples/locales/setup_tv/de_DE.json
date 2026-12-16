@@ -5,11 +5,12 @@
   },
   "intro": {
     "label": "Über dieses Beispiel",
-    "text": "Das kleinste Standard-Setup mit einem erfundenen Fernseher: eine beliebige IPv4-Adresse und den Schlüssel 0000 eingeben. Eine Einstellungsseite folgt. Ein späteres Setup konfiguriert den Fernseher, richtet ihn neu ein oder sichert ihn.",
+    "text": "Das kleinste Standard-Setup mit einem erfundenen Fernseher, gefunden unter 192.0.2.10 mit dem Schlüssel 0000. Eine Einstellungsseite folgt. Ein späteres Setup konfiguriert den Fernseher oder richtet ihn neu ein. Für eine andere IPv4-Adresse die erweiterte Einrichtung ankreuzen.",
     "title": "Setup-Beispiel Fernseher"
   },
   "search": {
-    "key": "Pre-Shared Key"
+    "key": "Pre-Shared Key",
+    "title": "Schlüssel des TV"
   },
   "settings": {
     "name": "Name",
@@ -19,7 +20,7 @@
   "setup": {
     "devices": {
       "address": {
-        "note": "IP-Adresse und Pre-Shared Key des Fernsehers eingeben. Der Fernseher wird im Netzwerk nicht gefunden."
+        "note": "Die IP-Adresse des TV eingeben. Der Pre-Shared Key folgt unten."
       }
     }
   }

@@ -3,21 +3,33 @@
     "devices": {
       "address": {
         "label": "Indirizzo",
-        "note": "Lascia vuoto l'indirizzo per cercare i dispositivi nella rete.",
-        "search": "Cerca",
-        "title": "Modalità di installazione"
+        "missing": "Inserisci l'indirizzo del dispositivo.",
+        "note": "Inserisci l'indirizzo IP o il nome host del dispositivo.",
+        "title": "Indirizzo del dispositivo"
+      },
+      "advanced": {
+        "address": "Inserisci l'indirizzo",
+        "label": "Configurazione avanzata",
+        "mode": "Configurazione",
+        "restore": "Ripristina un backup",
+        "search": "Cerca nella rete",
+        "title": "Configurazione avanzata"
       },
       "backup": {
         "config": "Dispositivi configurati",
-        "label": "Backup",
-        "note": "Copia il testo qui sotto per conservare un backup dei dispositivi configurati. Per ripristinare un backup, sostituisci il testo con il backup e continua: sostituisce tutti i dispositivi configurati.",
-        "title": "Backup e ripristino"
+        "note": "Copia il testo qui sotto per conservare un backup dei dispositivi configurati.",
+        "title": "Backup"
       },
       "choice": {
         "label": "Dispositivo",
         "title": "Seleziona il tuo dispositivo"
       },
+      "configured": {
+        "note": "I dispositivi trovati sono già configurati. Accendi il dispositivo da aggiungere e seleziona Avanti per cercare di nuovo.",
+        "title": "Nessun nuovo dispositivo trovato"
+      },
       "error": {
+        "all_configured": "I dispositivi trovati sono già configurati.",
         "configured_as": "Questo dispositivo è già configurato come {name}.",
         "empty_id": "Un dispositivo nel backup non ha un ID.",
         "id_twice": "Un dispositivo compare più di una volta nel backup.",
@@ -27,16 +39,7 @@
         "not_in_list": "Questa scelta non è nell'elenco.",
         "not_stored": "Non è stato possibile salvare la configurazione.",
         "not_valid": "I valori non sono validi.",
-        "one_device": "Questo driver ha un solo dispositivo: il backup ne contiene più di uno.",
-        "only_enhanced": "Senza le opzioni avanzate non c'è nulla da configurare."
-      },
-      "expert": {
-        "options": "Configura le opzioni avanzate"
-      },
-      "first": {
-        "label": "Configurazione",
-        "new": "Configura un nuovo dispositivo",
-        "restore": "Ripristina un backup"
+        "one_device": "Questo driver ha un solo dispositivo: il backup ne contiene più di uno."
       },
       "log_level": {
         "default": "Predefinito ({level})",
@@ -46,15 +49,21 @@
       "menu": {
         "action": "Azione",
         "add": "Aggiungi un nuovo dispositivo",
-        "backup_restore": "Esegui il backup o ripristina la configurazione",
+        "backup": "Esegui il backup della configurazione",
         "configure": "Configura un dispositivo",
         "devices": "Dispositivi configurati",
         "log_level": "Cambia il livello di log",
         "remove": "Rimuovi un dispositivo",
         "reset": "Ripristina la configurazione e configura di nuovo",
+        "restore": "Ripristina un backup",
         "title": "Modalità di configurazione"
       },
+      "not_found": {
+        "note": "Accendi il dispositivo e assicurati che sia nella stessa rete del Remote. Seleziona Avanti per cercare di nuovo.",
+        "title": "Nessun dispositivo trovato"
+      },
       "restore": {
+        "config": "Backup",
         "note": "Incolla il testo di un backup dei dispositivi di questo driver e continua. Diventa l'elenco dei dispositivi configurati.",
         "title": "Ripristina un backup"
       }
@@ -67,10 +76,6 @@
     "log_level": {
       "driver_debug": "Debug solo per questo driver",
       "driver_trace": "Trace solo per questo driver"
-    },
-    "start": {
-      "text": "Seleziona Avanti per avviare la configurazione.",
-      "title": "Configurazione"
     }
   }
 }

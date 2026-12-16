@@ -3,21 +3,33 @@
     "devices": {
       "address": {
         "label": "Adrässe",
-        "note": "Adrässe läär la, um nach Grät im Netzwerk z sueche.",
-        "search": "Sueche",
-        "title": "Setup-Modus"
+        "missing": "Gib d Adrässe vom Grät ii.",
+        "note": "Gib d IP-Adrässe oder dr Hostname vom Grät ii.",
+        "title": "Adrässe vom Grät"
+      },
+      "advanced": {
+        "address": "D Adrässe iigä",
+        "label": "Erwiterti Iirichtig",
+        "mode": "Iirichtig",
+        "restore": "E Sicherig widerherstelle",
+        "search": "Im Netzwerk sueche",
+        "title": "Erwiterti Iirichtig"
       },
       "backup": {
         "config": "Konfigurierti Grät",
-        "label": "Sicherig",
-        "note": "Kopier dr Text unde, zum e Sicherig vo de konfigurierte Grät z bhalte. Zum e Sicherig widerherzstelle, ersetz dr Text dur si und fahr wiiter: si ersetzt alli konfigurierte Grät.",
-        "title": "Sichere und widerherstelle"
+        "note": "Kopier dr Text unde, zum e Sicherig vo de konfigurierte Grät z bhalte.",
+        "title": "Sichere"
       },
       "choice": {
         "label": "Grät",
         "title": "Wähl dis Grät us"
       },
+      "configured": {
+        "note": "Di gfundene Grät sind scho konfiguriert. Schalt s Grät ii, wo du wotsch hinzuefüege, und wähl Wiiter, zum nomal z sueche.",
+        "title": "Kes neus Grät gfunde"
+      },
       "error": {
+        "all_configured": "Di gfundene Grät sind scho konfiguriert.",
         "configured_as": "Das Grät isch scho als {name} igrichtet.",
         "empty_id": "Es Grät i dr Sicherig het kei ID.",
         "id_twice": "Es Grät isch meh als eimal i dr Sicherig.",
@@ -27,16 +39,7 @@
         "not_in_list": "Die Uswahl isch nid i dr Lischte.",
         "not_stored": "D Konfiguration het nid chönne gspicheret wärde.",
         "not_valid": "D Wärt sind ungültig.",
-        "one_device": "Dä Treiber het eis Grät: D Sicherig het meh als eis.",
-        "only_enhanced": "Ohni di erwiterte Optione git's nüt z konfiguriere."
-      },
-      "expert": {
-        "options": "Erwiterti Optione konfiguriere"
-      },
-      "first": {
-        "label": "Iirichtig",
-        "new": "Es nöis Grät iirichte",
-        "restore": "E Sicherig widerherstelle"
+        "one_device": "Dä Treiber het eis Grät: D Sicherig het meh als eis."
       },
       "log_level": {
         "default": "Standard ({level})",
@@ -46,15 +49,21 @@
       "menu": {
         "action": "Aktion",
         "add": "Nöis Grät hinzuefüege",
-        "backup_restore": "Konfiguration sichere oder widerherstelle",
+        "backup": "Konfiguration sichere",
         "configure": "Es Grät konfiguriere",
         "devices": "Konfigurierti Grät",
         "log_level": "Log-Level ändere",
         "remove": "Es Grät entferne",
         "reset": "Konfiguration zrüggsetze und nöi yrichte",
+        "restore": "E Sicherig widerherstelle",
         "title": "Konfigurationsmodus"
       },
+      "not_found": {
+        "note": "Schalt s Grät ii und lueg, dass es im glyche Netzwerk wie d Remote isch. Wähl Wiiter, zum nomal z sueche.",
+        "title": "Kes Grät gfunde"
+      },
       "restore": {
+        "config": "Sicherig",
         "note": "Füeg dr Text vo nere Sicherig vo de Grät vo däm Treiber ii und fahr wiiter: Er wird zu de konfigurierte Grät.",
         "title": "E Sicherig widerherstelle"
       }
@@ -67,10 +76,6 @@
     "log_level": {
       "driver_debug": "Debug nume für dä Treiber",
       "driver_trace": "Trace nume für dä Treiber"
-    },
-    "start": {
-      "text": "Wähl Wiiter, zum ds Setup z starte.",
-      "title": "Setup"
     }
   }
 }

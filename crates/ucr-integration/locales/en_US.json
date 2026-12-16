@@ -3,21 +3,33 @@
     "devices": {
       "address": {
         "label": "Address",
-        "note": "Leave the address empty to search for devices in the network.",
-        "search": "Search",
-        "title": "Setup mode"
+        "missing": "Enter the address of the device.",
+        "note": "Enter the IP address or the host name of the device.",
+        "title": "Address of the device"
+      },
+      "advanced": {
+        "address": "Enter the address",
+        "label": "Advanced setup",
+        "mode": "Setup",
+        "restore": "Restore a backup",
+        "search": "Search the network",
+        "title": "Advanced setup"
       },
       "backup": {
         "config": "Configured devices",
-        "label": "Backup",
-        "note": "Copy the text below to keep a backup of the configured devices. To restore a backup, replace the text with it and continue: it replaces all configured devices.",
-        "title": "Backup and restore"
+        "note": "Copy the text below to keep a backup of the configured devices.",
+        "title": "Backup"
       },
       "choice": {
         "label": "Device",
         "title": "Select your device"
       },
+      "configured": {
+        "note": "The devices found are set up already. Turn on the device you want to add and select Next to search again.",
+        "title": "No new device found"
+      },
       "error": {
+        "all_configured": "The devices found are configured already.",
         "configured_as": "This device is configured already as {name}.",
         "empty_id": "A device in the backup has no id.",
         "id_twice": "A device is in the backup more than once.",
@@ -27,16 +39,7 @@
         "not_in_list": "This choice is not in the list.",
         "not_stored": "The configuration could not be stored.",
         "not_valid": "The values are not valid.",
-        "one_device": "This driver has one device: the backup has more than one.",
-        "only_enhanced": "There is nothing to configure without the enhanced options."
-      },
-      "expert": {
-        "options": "Configure enhanced options"
-      },
-      "first": {
-        "label": "Setup",
-        "new": "Set up a new device",
-        "restore": "Restore a backup"
+        "one_device": "This driver has one device: the backup has more than one."
       },
       "log_level": {
         "default": "Default ({level})",
@@ -46,15 +49,21 @@
       "menu": {
         "action": "Action",
         "add": "Add a new device",
-        "backup_restore": "Back up or restore the configuration",
+        "backup": "Back up the configuration",
         "configure": "Configure a device",
         "devices": "Configured devices",
         "log_level": "Change the log level",
         "remove": "Remove a device",
         "reset": "Reset the configuration and set up again",
+        "restore": "Restore a backup",
         "title": "Configuration mode"
       },
+      "not_found": {
+        "note": "Turn the device on and make sure it is in the same network as the Remote. Select Next to search again.",
+        "title": "No device found"
+      },
       "restore": {
+        "config": "Backup",
         "note": "Paste the text of a backup of the devices of this driver and continue. It becomes the configured devices.",
         "title": "Restore a backup"
       }
@@ -67,10 +76,6 @@
     "log_level": {
       "driver_debug": "Debug for this driver only",
       "driver_trace": "Trace for this driver only"
-    },
-    "start": {
-      "text": "Select Next to start the setup.",
-      "title": "Setup"
     }
   }
 }

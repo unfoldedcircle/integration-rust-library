@@ -11,7 +11,9 @@ use crate::Text;
 use crate::discovery::Discovery;
 use crate::i18n::{Args, Catalog};
 
-/// What the user entered on the search page, for [`DeviceSetup::discover`](super::DeviceSetup::discover).
+/// What the user entered before the search, for
+/// [`DeviceSetup::discover`](super::DeviceSetup::discover): the values of the intro page and the
+/// pre-search page, and the address on the address page of the advanced setup.
 pub struct Search {
     address: Option<String>,
     values: InputValues,
@@ -30,12 +32,18 @@ impl std::fmt::Debug for Search {
 }
 
 impl Search {
-    /// The search with the values of the search page, or without a search page none. The
-    /// values of the first page come first.
-    pub(crate) fn new(ctx: &SetupContext, values: InputValues, expert: bool) -> Self {
-        let address = values.get("address").unwrap_or_default().trim();
+    /// The search with the values of the pre-search or the address page, or none, and the
+    /// address of the address page, or none on the normal path. The values of the intro page
+    /// come first.
+    pub(crate) fn new(
+        ctx: &SetupContext,
+        values: InputValues,
+        address: Option<&str>,
+        expert: bool,
+    ) -> Self {
+        let address = address.map(str::trim).filter(|address| !address.is_empty());
         Self {
-            address: (!address.is_empty()).then(|| address.to_owned()),
+            address: address.map(str::to_owned),
             values: merged(ctx.values(), &values),
             discovery: ctx.discovery(),
             language: ctx.language().map(str::to_owned),
@@ -43,23 +51,24 @@ impl Search {
         }
     }
 
-    /// Whether the user chose the enhanced options, see
-    /// [`DeviceSetupFlow::with_expert_options`](super::DeviceSetupFlow::with_expert_options).
+    /// Whether the user chose the advanced setup on the intro page, see
+    /// [`DeviceSetupFlow::advanced_field`](super::DeviceSetupFlow::advanced_field).
     pub fn expert(&self) -> bool {
         self.expert
     }
 
-    /// The address the user entered, without spaces around it, or `None` if the user left it
-    /// empty: then search the network. Always `None` without a search page.
+    /// The address the user entered on the address page of the advanced setup, without spaces
+    /// around it: look the device up there. `None` when the user chose to search the network,
+    /// the normal setup.
     pub fn address(&self) -> Option<&str> {
         self.address.as_deref()
     }
 
-    /// All values of the search page, those of the fields added with
-    /// [`DeviceSetupFlow::search_field`](super::DeviceSetupFlow::search_field) included, and
-    /// of the first page, which the Remote shows from the driver metadata (see
-    /// [`SetupContext::values`]). A value of the search page wins over one of the first page
-    /// with the same id.
+    /// All values of the pre-search page
+    /// ([`DeviceSetup::search_form`](super::DeviceSetup::search_form)) or the address page, and
+    /// of the intro page, which the Remote shows from the driver metadata (see
+    /// [`SetupContext::values`]). A value of the later page wins over one of the intro page with
+    /// the same id.
     pub fn values(&self) -> &InputValues {
         &self.values
     }
@@ -87,11 +96,11 @@ pub struct SetupUi {
     pub(super) ctx: SetupContext,
     /// The texts of the driver laid over those of the library.
     texts: Catalog,
-    /// The values of the search page and the choice page.
+    /// The values of the intro, the pre-search or address, and the choice page.
     answers: InputValues,
     /// The form asked last in this conversation.
     last_form: Option<Form>,
-    /// Whether the user chose the enhanced options.
+    /// Whether the user chose the advanced setup.
     expert: bool,
 }
 
@@ -167,19 +176,18 @@ impl SetupUi {
         self.ctx.wait_for(page, work).await
     }
 
-    /// The values the user entered before the conversation: of the first page, which the
-    /// Remote shows from the driver metadata (see [`SetupContext::values`]), of the search page
-    /// and of the choice page, with the fields added with
-    /// [`DeviceSetupFlow::search_field`](super::DeviceSetupFlow::search_field) and
+    /// The values the user entered before the conversation: of the intro page, which the Remote
+    /// shows from the driver metadata (see [`SetupContext::values`]), of the pre-search or the
+    /// address page, and of the choice page with the fields added with
     /// [`choice_field`](super::DeviceSetupFlow::choice_field). A value of a later page wins over
-    /// one of an earlier page with the same id. In an action, the values of the first page.
+    /// one of an earlier page with the same id. In an action, the values of the intro page.
     pub fn answers(&self) -> &InputValues {
         &self.answers
     }
 
-    /// Whether the user chose the enhanced options, see
-    /// [`DeviceSetupFlow::with_expert_options`](super::DeviceSetupFlow::with_expert_options):
-    /// the conversation may ask for more.
+    /// Whether the user chose the advanced setup on the intro page, see
+    /// [`DeviceSetupFlow::advanced_field`](super::DeviceSetupFlow::advanced_field): the
+    /// conversation may ask for more.
     pub fn expert(&self) -> bool {
         self.expert
     }
@@ -226,9 +234,53 @@ impl SettingsContext {
         self.is_new
     }
 
-    /// Whether the user chose the enhanced options, see
-    /// [`DeviceSetupFlow::with_expert_options`](super::DeviceSetupFlow::with_expert_options):
-    /// the page may have more fields, or be shown only then.
+    /// Whether the user chose the advanced setup on the intro page, see
+    /// [`DeviceSetupFlow::advanced_field`](super::DeviceSetupFlow::advanced_field): the page may
+    /// have more fields, or be shown only then.
+    pub fn expert(&self) -> bool {
+        self.expert
+    }
+}
+
+/// What the pre-search page is built for, given to
+/// [`DeviceSetup::search_form`](super::DeviceSetup::search_form).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SearchContext {
+    pub(super) adding: bool,
+    pub(super) expert: bool,
+    pub(super) address_page: bool,
+}
+
+impl SearchContext {
+    /// The context of a pre-search page in a test of a driver's `search_form`.
+    pub fn new(adding: bool, expert: bool) -> Self {
+        Self {
+            adding,
+            expert,
+            address_page: false,
+        }
+    }
+
+    /// The context of the address page of the advanced setup, which shows the fields after
+    /// the library's address.
+    #[must_use]
+    pub fn for_address_page(mut self) -> Self {
+        self.address_page = true;
+        self
+    }
+
+    /// `true` for the address page of the advanced setup, `false` for the pre-search page.
+    pub fn address_page(&self) -> bool {
+        self.address_page
+    }
+
+    /// `true` when the user adds a device to the configured ones, `false` in a first setup and a
+    /// reset, which replace them.
+    pub fn adding(&self) -> bool {
+        self.adding
+    }
+
+    /// Whether the user chose the advanced setup on the intro page.
     pub fn expert(&self) -> bool {
         self.expert
     }
@@ -252,22 +304,25 @@ pub(super) fn merged(first: &InputValues, second: &InputValues) -> InputValues {
 ///
 /// let info = MenuAction::new("hub_info", "Show the hub information");
 /// let repair = MenuAction::for_device("repair", "Pair a device again");
+/// let resync = MenuAction::for_device("resync", "Read the inputs again").advanced();
 /// ```
 #[derive(Debug, Clone)]
 pub struct MenuAction {
     pub(super) id: String,
     pub(super) label: Text,
     pub(super) for_device: bool,
+    pub(super) advanced: bool,
 }
 
 impl MenuAction {
     /// An action that needs no device, such as showing the information of a hub. The id is
-    /// the value of the field `action`.
+    /// the value of the field [`field_ids::ACTION`](super::field_ids::ACTION).
     pub fn new(id: impl Into<String>, label: impl Into<Text>) -> Self {
         Self {
             id: id.into(),
             label: label.into(),
             for_device: false,
+            advanced: false,
         }
     }
 
@@ -279,6 +334,20 @@ impl MenuAction {
             for_device: true,
             ..Self::new(id, label)
         }
+    }
+
+    /// Offers the action only in the menu of the advanced setup, which the user chooses on the
+    /// intro page. By default an action is in the menu of every setup.
+    ///
+    /// ```
+    /// use ucr_integration::setup::MenuAction;
+    ///
+    /// let resync = MenuAction::for_device("resync", "Read the inputs again").advanced();
+    /// ```
+    #[must_use]
+    pub fn advanced(mut self) -> Self {
+        self.advanced = true;
+        self
     }
 }
 
@@ -309,5 +378,7 @@ mod tests {
         assert_eq!(action.id, "repair");
         assert!(action.for_device);
         assert!(!MenuAction::new("info", "Info").for_device);
+        assert!(!action.advanced);
+        assert!(MenuAction::new("info", "Info").advanced().advanced);
     }
 }

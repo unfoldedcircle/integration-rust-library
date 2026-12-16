@@ -1,10 +1,12 @@
-//! A standard setup flow whose pairing is a conversation, as for an Apple TV: the user enters
-//! a PIN the player shows, allows the Remote on the player's screen, and waits while the
-//! player stores the pairing. The players are imaginary: two are "found in the network", the
+//! A standard setup flow whose pairing is a conversation, as for many streaming players: the
+//! user enters a PIN the player shows, allows the Remote on the player's screen, and waits while
+//! the player stores the pairing. The players are imaginary: two are "found in the network", the
 //! PIN is `1234`, and the imaginary user forgets to allow the Remote the first time.
 //!
 //! What it shows:
-//! - `without_search_page`: the setup starts with the choice of the found players;
+//! - `without_address_entry`: the players are only found in the network, so the advanced
+//!   setup does not offer to enter an address; the setup starts with the choice of the found
+//!   players;
 //! - `choice_field`: an own checkbox on the choice page, read in `pair` with
 //!   `SetupUi::answers`;
 //! - a `Found` type of its own, which `pair` turns into the stored device;
@@ -232,8 +234,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .language("en_US", include_str!("locales/setup_media/en_US.json"))
         .language("de_DE", include_str!("locales/setup_media/de_DE.json"))
         .build()?;
-    // The first page of the setup only says what the example does: the Remote keeps it until
-    // the version of the driver changes.
+    // The intro page says what the example does: the Remote keeps it until the version of
+    // the driver changes.
     let intro = Field::label("info", texts.text("intro.label"), texts.text("intro.text"));
     let metadata = DriverMetadata::new(
         "setup-media-example",
@@ -241,8 +243,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         env!("CARGO_PKG_VERSION"),
     )?
     // Its own port, so that several examples can run and be configured at once.
-    .with_port(9102)
-    .with_setup_form(Form::new(texts.text("intro.title")).field(intro));
+    .with_port(9102);
+    let intro = Form::new(texts.text("intro.title")).field(intro);
 
     let players = DeviceStore::<Player>::open("media_players.json").await?;
     let global_volume = Field::checkbox("global_volume", texts.text("choice.global_volume"), true);
@@ -250,10 +252,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         texts: texts.clone(),
     };
     let flow = DeviceSetupFlow::new(setup, players.clone())
-        .without_search_page()
+        .without_address_entry()
         .choice_field(global_volume)
         // `SetupUi::text` reads the texts of the conversation from it.
         .with_texts(&texts);
+    // The intro page: what the example does, and the checkbox of the advanced setup.
+    let metadata = metadata.with_setup_form(intro.field(flow.advanced_field()));
     let integration = Integration::builder(metadata).setup(flow).bind().await?;
     info!("listening on {}", integration.local_addr());
 

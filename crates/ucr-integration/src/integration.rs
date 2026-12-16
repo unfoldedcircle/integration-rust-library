@@ -10,7 +10,7 @@ use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::{CancellationToken, DropGuard};
-use tracing::error;
+use tracing::{error, warn};
 
 use crate::device::{DeviceHandle, Use};
 use crate::discovery::{Discovery, MdnsProvider};
@@ -94,7 +94,7 @@ impl Integration {
             mdns: None,
             discovery: None,
             setup: None,
-            first_page_fields: Vec::new(),
+            intro_fields: Vec::new(),
             setup_timeout: None,
             command_timeout: Duration::from_secs(10),
             config: Config {
@@ -273,8 +273,8 @@ pub struct IntegrationBuilder {
     // `None`: the providers of the library.
     discovery: Option<Arc<dyn MdnsProvider>>,
     setup: Option<ErasedFlow>,
-    // The fields of the flow for the first page of the library.
-    first_page_fields: Vec<setup::Field>,
+    // The ids of the fields the flow reads from the intro page.
+    intro_fields: Vec<String>,
     setup_timeout: Option<Duration>,
     command_timeout: Duration,
     config: Config,
@@ -407,9 +407,11 @@ impl IntegrationBuilder {
     /// Remote. See [`SetupFlow`].
     ///
     /// Without a flow a setup completes at once, which suits a driver that needs no
-    /// configuration. A driver with a flow should give the metadata a first page with
-    /// [`DriverMetadata::with_setup_form`]; without one it gets a page of the library that
-    /// only says how to start the setup.
+    /// configuration. The Remote starts a flow only for a driver whose metadata has an intro
+    /// page, `setup_data_schema` in `driver.json`, which the Remote reads when it installs the
+    /// driver: without one the driver has no setup, as the Integration API defines, and the
+    /// flow is not used. [`bind`](Self::bind) logs a warning then, and one for each field the
+    /// flow reads that the intro page lacks ([`SetupFlow::intro_fields`]).
     ///
     /// ```no_run
     /// use ucr_integration::setup::{SetupContext, SetupError};
@@ -428,7 +430,7 @@ impl IntegrationBuilder {
     /// ```
     #[must_use]
     pub fn setup(mut self, flow: impl SetupFlow) -> Self {
-        self.first_page_fields = flow.first_page_fields();
+        self.intro_fields = flow.intro_fields();
         self.setup = Some(setup::erase(flow));
         self
     }
@@ -559,11 +561,30 @@ impl IntegrationBuilder {
         };
 
         let (commands, commands_rx) = mpsc::channel(COMMAND_QUEUE);
-        // The Remote starts a setup flow only for a driver with a first page.
-        if self.setup.is_some() && !self.metadata.has_setup_form() {
-            self.metadata = self
-                .metadata
-                .with_default_setup_form(self.first_page_fields);
+        // The Remote starts a setup flow only for a driver with an intro page.
+        if self.setup.is_some() {
+            match self.metadata.setup_field_ids() {
+                None => {
+                    warn!(
+                        "the setup flow is not used: the driver metadata has no intro page \
+                         (setup_data_schema), so the Remote sets the driver up without a setup"
+                    );
+                    self.setup = None;
+                }
+                Some(ids) => {
+                    let missing = self
+                        .intro_fields
+                        .iter()
+                        .filter(|id| !ids.iter().any(|i| i == *id));
+                    for field in missing {
+                        warn!(
+                            field,
+                            "the intro page (setup_data_schema) lacks a field the setup flow \
+                             reads"
+                        );
+                    }
+                }
+            }
         }
         let metadata = Arc::new(self.metadata);
         let mut core = Core::new(metadata.clone(), self.config.token.clone());

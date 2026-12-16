@@ -3,21 +3,33 @@
     "devices": {
       "address": {
         "label": "Osoite",
-        "note": "Jätä osoite tyhjäksi, jos haluat etsiä laitteita verkosta.",
-        "search": "Haku",
-        "title": "Asennustila"
+        "missing": "Syötä laitteen osoite.",
+        "note": "Syötä laitteen IP-osoite tai isäntänimi.",
+        "title": "Laitteen osoite"
+      },
+      "advanced": {
+        "address": "Syötä osoite",
+        "label": "Lisäasetukset",
+        "mode": "Asennus",
+        "restore": "Palauta varmuuskopio",
+        "search": "Hae verkosta",
+        "title": "Lisäasetukset"
       },
       "backup": {
         "config": "Määritetyt laitteet",
-        "label": "Varmuuskopio",
-        "note": "Kopioi alla oleva teksti säilyttääksesi varmuuskopion määritetyistä laitteista. Palauta varmuuskopio korvaamalla teksti sillä ja jatkamalla: se korvaa kaikki määritetyt laitteet.",
-        "title": "Varmuuskopiointi ja palautus"
+        "note": "Kopioi alla oleva teksti säilyttääksesi varmuuskopion määritetyistä laitteista.",
+        "title": "Varmuuskopiointi"
       },
       "choice": {
         "label": "Laite",
         "title": "Valitse laitteesi"
       },
+      "configured": {
+        "note": "Löydetyt laitteet on jo määritetty. Kytke lisättävä laite päälle ja valitse Seuraava hakeaksesi uudelleen.",
+        "title": "Uutta laitetta ei löytynyt"
+      },
       "error": {
+        "all_configured": "Löydetyt laitteet on jo määritetty.",
         "configured_as": "Tämä laite on jo määritetty nimellä {name}.",
         "empty_id": "Varmuuskopiossa olevalla laitteella ei ole tunnusta.",
         "id_twice": "Laite on varmuuskopiossa useammin kuin kerran.",
@@ -27,16 +39,7 @@
         "not_in_list": "Tämä valinta ei ole luettelossa.",
         "not_stored": "Määritystä ei voitu tallentaa.",
         "not_valid": "Arvot eivät ole kelvollisia.",
-        "one_device": "Tällä ajurilla on yksi laite: varmuuskopiossa on useampi kuin yksi.",
-        "only_enhanced": "Ilman lisäasetuksia ei ole mitään määritettävää."
-      },
-      "expert": {
-        "options": "Määritä lisäasetukset"
-      },
-      "first": {
-        "label": "Asennus",
-        "new": "Määritä uusi laite",
-        "restore": "Palauta varmuuskopio"
+        "one_device": "Tällä ajurilla on yksi laite: varmuuskopiossa on useampi kuin yksi."
       },
       "log_level": {
         "default": "Oletus ({level})",
@@ -46,15 +49,21 @@
       "menu": {
         "action": "Toiminto",
         "add": "Lisää uusi laite",
-        "backup_restore": "Varmuuskopioi tai palauta määritys",
+        "backup": "Varmuuskopioi määritys",
         "configure": "Määritä laite",
         "devices": "Määritetyt laitteet",
         "log_level": "Muuta lokitasoa",
         "remove": "Poista laite",
         "reset": "Nollaa määritys ja aloita alusta",
+        "restore": "Palauta varmuuskopio",
         "title": "Määritystila"
       },
+      "not_found": {
+        "note": "Kytke laite päälle ja varmista, että se on samassa verkossa kuin Remote. Valitse Seuraava hakeaksesi uudelleen.",
+        "title": "Laitetta ei löytynyt"
+      },
       "restore": {
+        "config": "Varmuuskopio",
         "note": "Liitä tämän ajurin laitteiden varmuuskopion teksti ja jatka. Siitä tulevat määritetyt laitteet.",
         "title": "Palauta varmuuskopio"
       }
@@ -67,10 +76,6 @@
     "log_level": {
       "driver_debug": "Debug vain tälle ajurille",
       "driver_trace": "Trace vain tälle ajurille"
-    },
-    "start": {
-      "text": "Aloita asennus valitsemalla Seuraava.",
-      "title": "Asennus"
     }
   }
 }
