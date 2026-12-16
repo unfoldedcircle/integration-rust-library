@@ -7,7 +7,7 @@ in parentheses.
 
 **A first setup**, after the intro page:
 
-1. **Advanced** (`advanced`): only in the advanced setup, a dropdown `mode` with `search` (selected), `address`, unless
+1. **Advanced** (`advanced`): only in the advanced setup, a dropdown `uc.mode` with `search` (selected), `address`, unless
    the flow is `without_address_entry`, and `restore`. With one mode left, the page is skipped. `restore` shows the
    **restore** page (`restore`), with an empty text field; the pasted list becomes the devices, without the steps
    below.
@@ -29,7 +29,7 @@ in parentheses.
 
 With `select_many`, steps 6 and 7 run for each chosen device, and all are stored together.
 
-**A later setup** starts with the **menu** (`menu`): a dropdown of the actions (`action`). `configure` is selected
+**A later setup** starts with the **menu** (`menu`): a dropdown of the actions (`uc.action`). `configure` is selected
 when it is offered, `add` otherwise, and `reset` for `single_device` without settings:
 
 | Action | Offered when | What it does |
@@ -43,14 +43,14 @@ when it is offered, `add` otherwise, and `reset` for `single_device` without set
 | the driver's own actions | `menu_actions`; one made with `MenuAction::for_device` only when a device is configured, one made `advanced()` only in the advanced setup | for `MenuAction::for_device`, asks for the device; then the driver's conversation `action`, then store what it returns |
 
 An action for a device asks for the device on the **device page** (`device`): a dropdown of the configured devices
-(`device`), titled with the label of the action. For `configure` it lists only the devices with a settings form. With
+(`uc.device`), titled with the label of the action. For `configure` it lists only the devices with a settings form. With
 one device to choose from, and always with `single_device`, the page is skipped, except for `remove`: the user confirms
 a removal on the page, also of the only device. The other actions need no device and
 show no device page. The Integration API cannot show a field depending on another one, so the menu cannot ask for a
 device only for some actions.
 
 With `with_log_level`, the menu of the advanced setup has the action `log_level` as its last entry. It shows a page
-where the user overrides the log level of the driver or sets it back. It needs no device.
+with the field `uc.log_level`, where the user overrides the log level of the driver or sets it back. It needs no device.
 
 **The advanced setup.** The checkbox `uc.expert` on the intro page chooses it, for a first and a later setup. Besides the
 advanced page and the menu entries above, the driver learns the choice in every call where it could show more:

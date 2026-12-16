@@ -62,7 +62,7 @@ all stored devices in one write. The normal path SHALL NOT show an address field
 - **THEN** the stored device is removed and the new one added, only after the pairing
 
 ### Requirement: A reconfiguration offers a menu
-A reconfiguration SHALL show the actions in a field `action`: `configure` if a configured device
+A reconfiguration SHALL show the actions in a field `uc.action`: `configure` if a configured device
 has settings pages, `add`, `remove`, `reset`, the driver's actions, and in the advanced setup also
 `backup`, `restore`, the log level and the driver's advanced actions. `configure` SHALL be selected when offered, `add`
 otherwise. `remove` SHALL remove the chosen device, `add` and `reset` SHALL continue as a first
@@ -104,7 +104,7 @@ pairs a matching device or changes one into the id of another configured device.
 - **THEN** the page for nothing found names the configured device, and the list is unchanged
 
 ### Requirement: The configured devices can be backed up
-The action `backup` of the advanced setup SHALL show a page with a text field `config` that holds
+The action `backup` of the advanced setup SHALL show a page with a text field `uc.config` that holds
 the configured devices as JSON, in the form the driver stores them, and SHALL be offered only
 when a device is configured. The text sent back SHALL change nothing, and the setup SHALL
 complete.
@@ -114,7 +114,7 @@ complete.
 - **THEN** the page showed the configured devices as JSON, the list is unchanged and the setup is complete
 
 ### Requirement: A backup can be restored
-The action `restore` of the advanced setup SHALL show a page with an empty text field `config`. A
+The action `restore` of the advanced setup SHALL show a page with an empty text field `uc.config`. A
 list of devices of the driver sent back SHALL replace all configured devices and complete the
 setup. A text that is not such a list, or that has an id more than once, SHALL be refused on the
 same page, which keeps the text, and SHALL change nothing.
@@ -133,7 +133,7 @@ same page, which keeps the text, and SHALL change nothing.
 
 ### Requirement: The menu can offer the log level
 A driver SHALL be able to have the menu of an advanced reconfiguration offer the log level as its
-last action, `log_level`. It SHALL show a page with a field `log_level` to override the default
+last action, `log_level`. It SHALL show a page with a field `uc.log_level` to override the default
 log level or set it back, apply the choice and complete the setup, without a device page.
 
 #### Scenario: Debug for a while
