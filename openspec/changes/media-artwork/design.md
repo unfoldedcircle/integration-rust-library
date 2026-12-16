@@ -109,6 +109,12 @@ impl ArtworkStore {
     pub fn for_player(&self, player: &EntityHandle<MediaPlayer>) -> PlayerArtwork;
     pub async fn fetch(&self, request: impl Into<ImageRequest>) -> Result<Image, ArtworkError>; // (D)
     pub fn preferred_sizes(&self) -> PreferredSizes;
+    /// The artwork of a key (for a URL without a key, the URL) if it is cached. Never downloads.
+    pub async fn cached(&self, key: &str) -> Option<Artwork>;
+    /// The same store for the artwork of one device. Replaces the scope of a scoped store.
+    pub fn scoped(&self, scope: impl Into<String>) -> ArtworkStore;
+    /// Removes the images of the scope, or all images if the store has none.
+    pub async fn clear(&self) -> Result<(), ArtworkError>;
 }
 
 /// Where an image comes from.
@@ -167,7 +173,7 @@ pub struct PreferredSizes {
 
 #[derive(Debug, Clone, thiserror::Error)]
 #[non_exhaustive]
-pub enum ArtworkError { InvalidUrl, Download(String), Status(u16), Timeout, TooLarge, UnsupportedFormat, Decode(String) }
+pub enum ArtworkError { InvalidUrl, Download(String), Status(u16), Timeout, TooLarge, UnsupportedFormat, Decode(String), Storage(String) }
 
 pub fn absolute_url(base: &str, url: &str) -> Option<String>;
 
@@ -187,6 +193,13 @@ if let Some(url) = absolute_url(&hub_address, &picture) { update = update.image_
 // The device pushes bytes.
 let cover = integration.handle().artwork().load(bytes).await?;
 player.update(MediaPlayerUpdate::new().title("So What").artwork(&cover)).await?;
+
+// An item that was shown before: title and cover in one update.
+let artwork = integration.handle().artwork().scoped("device-1");
+if let Some(cover) = artwork.cached("track-1").await { update = update.artwork(&cover); }
+
+// The user removed the device.
+artwork.clear().await?;
 
 // The usual case in an event loop: return at once, the latest track wins.
 let covers = artwork.for_player(&player);
@@ -279,6 +292,10 @@ library changes its size. The cost: an image that changes behind one URL needs `
 documentation of `load` says so. For a source with fallbacks the name covers all keys in order. Each
 source is cached on its own, so a fallback never takes the place of the source before it.
 
+In a scope, the hash of the scope comes first: `<scope>-<key>`. So `clear` finds the files of a scope after
+a restart, when the keys are no longer known. Removing by a prefix of the key was rejected for that
+reason: the prefix cannot be seen in a hash, and keys on disk could contain tokens.
+
 Alternative: the hash of the content. Rejected: it is not known before loading, and needs an index from
 source to content on disk.
 
@@ -295,13 +312,33 @@ Without a usable directory, or with size 0, the same index holds the bytes, up t
 The store also remembers the 1000 most recently used sources with a URL. With them it loads deferred
 artwork, and artwork that was removed from the cache while a Remote still has its URL.
 
-### 7. Image work is bounded and off the runtime
+**Artwork in use is never removed to make room.** Bytes cannot be loaded again, and the Remote UI does
+not ask again for an unchanged URL, so the image would stay away until the next item. The engine keeps
+the attributes of all entities, so it knows the references in use. When an entity is added, updated or
+removed, it reports the names that changed as an effect, and the store counts them under a short lock,
+without I/O. Files and remembered sources with a count are skipped when room is made. The limits can be
+exceeded by that, by at most the sizes of one artwork per media player. `clear` removes artwork in use
+as well: a driver removes the entities of a device first.
+
+### 7. What is synchronous
+
+`defer`, `PlayerArtwork::show`, `PlayerArtwork::clear`, `scoped` and the setters do no I/O: they change
+memory or hand the work to a task, and their documentation says so. Everything that can touch a file or
+the network is `async`, `cached` included, although it is usually answered from the index: the first call
+reads the directory, and with base64 the image is read.
+
+`cached` is for devices that push bytes, where the driver has only the key when an item starts. For a URL
+`defer` already gives artwork for the same update. The Remote UI shows a new title at once and loads the
+image afterwards, so the previous image can still be visible for a moment; what the lookup saves is
+asking the device for the image again.
+
+### 8. Image work is bounded and off the runtime
 
 One image is decoded at a time, on a blocking thread. The limits of the `image` crate are set before
 decoding. Scaling uses its Lanczos3 filter, JPEG output quality 85. The orientation of a photo is applied.
 A JPEG or PNG that fits is kept byte for byte, which is what a device that scales by itself sends.
 
-### 8. Download with `reqwest`, in its own feature
+### 9. Download with `reqwest`, in its own feature
 
 `rustls-no-provider` uses the provider the driver installed (ADR 0007) and the certificates of the
 operating system. A missing provider is checked first and reported as an error, because `reqwest` would
@@ -311,7 +348,7 @@ library follows redirects itself and drops all headers of the driver there.
 
 A separate feature, because drivers that get bytes need neither an HTTP client nor TLS.
 
-### 9. `PlayerArtwork` is a small task
+### 10. `PlayerArtwork` is a small task
 
 `for_player` starts a task that reads the latest source from a `watch` channel. A new source or `clear`
 drops the running load. Other users of the same source are not affected: a load shared by several
@@ -328,9 +365,9 @@ A driver that sets `image_url` itself calls `clear` first, so that a late result
 | Downloads at a time | 4 | wait |
 | Source image | 4096 px per side, 64 MiB decoded | error |
 | Decoding at a time | 1 | wait |
-| Cache on disk | 100 MB, `UC_ARTWORK_CACHE_SIZE_MB` | least recently used removed |
-| Cache in memory, if there is none on disk | 8 MiB | least recently used removed |
-| Remembered sources | 1000 | least recently used forgotten; its URL gives 404 if it is not cached |
+| Cache on disk | 100 MB, `UC_ARTWORK_CACHE_SIZE_MB` | least recently used removed, except artwork in use |
+| Cache in memory, if there is none on disk | 8 MiB | least recently used removed, except artwork in use |
+| Remembered sources | 1000 | least recently used forgotten, except artwork in use; its URL gives 404 if it is not cached |
 | Remembered failures | 256, 60 s each | oldest forgotten |
 | Request head | 8 KiB, 10 s | connection dropped |
 | Served requests at a time | 8, 30 s each | 503; dropped |
@@ -360,16 +397,21 @@ Worst case in memory: about 32 MiB of downloads and 64 MiB for decoding. Usual c
 **Trade-offs**
 
 - [Images are readable without the token of the driver] → A Remote downloads them without it. Names are
-  hashes and nothing is listed. Someone who knows the exact key can check whether it is cached. The
-  documentation says that artwork is not secret.
+  hashes and nothing is listed.
+  - A driver that runs on the Remote listens on 127.0.0.1, so only the device itself can reach them.
+  - A driver on a server or in a container listens on the network. Someone there who knows or guesses a
+    key can read that image. The harm is small, and the documentation says that artwork is not secret.
+  - A random value of the installation in the name was rejected: it has to be stored, and without a
+    writable directory every restart would change all URLs. A driver that wants it puts one into the
+    scope.
 - [Thumbnails from a listener with a self-signed certificate may not show] → Documented. The plain
   listener or a trusted certificate avoids it.
 - [A host name ending in `.local` in the `Host` header may not resolve in the UI although the Remote
   connected with it] → To be checked on a Remote (task 6.3). If it fails, use the local address for such
   names. `base_url` is the way out until then.
 - [A wrong `base_url` hides all artwork] → The driver logs the base it uses at the start.
-- [An image removed from the cache that came as bytes cannot be loaded again] → It gives 404. It takes over
-  a thousand newer images at the default size.
+- [The thumbnail of a media item that came as bytes cannot be loaded again once it is removed] → It gives
+  404 until the user browses again. It takes over a thousand newer images at the default size.
 - [More code in the binary] → Both features are off by default.
 
 ## Migration Plan

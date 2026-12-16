@@ -91,8 +91,8 @@ download it once.
 - **THEN** the image is downloaded twice and the two artworks are different
 
 ### Requirement: The cache has a maximum size
-The cached images SHALL take at most the configured size, 100 MB by default. When an image exceeds it,
-the images that were not used for the longest time SHALL be removed first, never the new one. With the
+Cached images that no entity reports SHALL be removed when the cache is over the configured size,
+100 MB by default. Those not used for the longest time SHALL go first, and never the new one. With the
 size 0, or when the directory cannot be written, the driver SHALL keep at most 8 MiB of images in memory
 and nothing on disk; the latter SHALL be logged once as a warning.
 
@@ -103,6 +103,48 @@ and nothing on disk; the latter SHALL be logged once as a warning.
 #### Scenario: A read-only directory
 - **WHEN** the data directory cannot be written
 - **THEN** loading still returns artwork that a Remote can show
+
+### Requirement: Artwork in use stays available
+While an entity reports artwork, the driver SHALL NOT remove its image to make room, on disk or in
+memory, and SHALL NOT forget its source, also when a limit is exceeded by that. This does not apply to
+the thumbnails of media items.
+
+#### Scenario: A long pause
+- **WHEN** a player reports artwork loaded from bytes and the cache is then filled with 5000 thumbnails
+- **THEN** a Remote that requests the URL of the player's artwork receives the image
+
+#### Scenario: The next track
+- **WHEN** the player reports other artwork
+- **THEN** the image of the previous one can be removed to make room
+
+### Requirement: Artwork can be kept apart by scope
+A driver SHALL be able to load artwork in a named scope, such as one per device. The same key in two
+scopes SHALL be two artworks, also after a restart.
+
+#### Scenario: The same key on two devices
+- **WHEN** a driver loads different bytes with the key `track-1` in the scopes `device-1` and `device-2`
+- **THEN** a Remote gets a different image for each
+
+### Requirement: Artwork can be removed
+A driver SHALL be able to remove all images of a scope, or all images, also those loaded before a
+restart and those an entity still reports. Loads that are running there SHALL end without keeping an
+image, and remembered sources and failures SHALL be forgotten. Other scopes SHALL NOT be affected.
+
+#### Scenario: The user removes a device
+- **WHEN** a driver restarts and removes the images of the scope `device-1`
+- **THEN** no image of `device-1` is left on disk and those of `device-2` are still served
+
+### Requirement: Cached artwork can be looked up
+A driver SHALL be able to get the artwork of a key that is in the cache, without the image or its
+source. The lookup SHALL NOT download anything, and SHALL return nothing when the image is not cached.
+
+#### Scenario: An item shown before
+- **WHEN** a driver loaded bytes with the key `track-1` and looks up `track-1` when the item plays again
+- **THEN** it gets the artwork and can report it in one update with the title
+
+#### Scenario: A new item
+- **WHEN** a driver looks up a key it never loaded
+- **THEN** it gets nothing
 
 ### Requirement: A failed source is not requested again at once
 After a source failed to load, loading it again within 60 seconds SHALL return the same error without a
@@ -144,7 +186,7 @@ cleared. The artwork SHALL still be reported if it loads later. A failure SHALL 
 ### Requirement: Artwork can be loaded when a Remote asks for it
 A driver SHALL be able to get artwork for a source without loading it, and report it at once. The
 source SHALL be loaded when a Remote requests the image. The driver SHALL remember the 1000 most
-recently used sources.
+recently used sources, and those of artwork in use.
 
 #### Scenario: A page of albums
 - **WHEN** a media browser returns 50 items with deferred artwork

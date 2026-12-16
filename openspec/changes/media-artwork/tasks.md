@@ -12,10 +12,10 @@ needs phase 4. Every phase that adds public items adds their rustdoc with compil
 ## 2. Images, sources and cache (`src/artwork/`, `src/env.rs`)
 
 - [ ] 2.1 `artwork/image.rs`: `Image`, `ImageFormat`, `ImageSize`, `PreferredSizes`, `ArtworkError`; unit tests for format detection, `fit` (aspect ratio, never larger, unchanged bytes, orientation), WebP with and without transparency, GIF, an image that claims 50000 x 50000 pixels, truncated data, base64 and data URI
-- [ ] 2.2 `artwork/source.rs`: `ArtworkSource` with `with_key` and `or`, the names, `absolute_url`; unit tests for stable and different names, fallback names, and `absolute_url` with paths, absolute URLs, a path without a leading slash, `//host` and other schemes
-- [ ] 2.3 `artwork/cache.rs`: files with index, removal of the least recently used, memory cache; unit tests for a restart, the limit, size 0, a read-only directory, leftovers and a damaged file
+- [ ] 2.2 `artwork/source.rs`: `ArtworkSource` with `with_key` and `or`, the names with scopes, `absolute_url`; unit tests for stable and different names, the same key in two scopes, fallback names, and `absolute_url` with paths, absolute URLs, a path without a leading slash, `//host` and other schemes
+- [ ] 2.3 `artwork/cache.rs`: files with index, removal of the least recently used, counts of artwork in use, removal of a scope, memory cache; unit tests for a restart, the limit, artwork in use over the limit on disk and in memory, a scope removed after a restart, size 0, a read-only directory, leftovers and a damaged file
 - [ ] 2.4 `artwork/download.rs` (feature `artwork-download`): `ImageRequest` and the two clients; tests against a local server for size, time, status, redirects with and without headers, a self-signed certificate, a missing crypto provider, and no secrets in the error text
-- [ ] 2.5 `artwork/mod.rs`: `ArtworkStore` with `load`, `defer`, `fetch` and `preferred_sizes`, one download per source, remembered sources and failures, fallbacks; unit tests for each, with a paused clock where time matters
+- [ ] 2.5 `artwork/mod.rs`: `ArtworkStore` with `load`, `defer`, `cached`, `scoped`, `clear`, `fetch` and `preferred_sizes`, one download per source, remembered sources and failures, fallbacks; unit tests for each, `clear` during a load and `cached` without a request included, with a paused clock where time matters
 - [ ] 2.6 `src/env.rs`: `UC_ARTWORK_CACHE_SIZE_MB` and `UC_ARTWORK_BASE_URL`; unit tests for not set, empty and invalid values, the size `0`, and a base with a port, a path, a slash at the end, user information and a query
 
 ## 3. HTTP on the WebSocket port (`src/transport.rs`, `src/transport/`)
@@ -29,8 +29,9 @@ needs phase 4. Every phase that adds public items adds their rustdoc with compil
 
 - [ ] 4.1 `Artwork`, `MediaPlayerUpdate::artwork`, `MediaItem::artwork`, `ArtworkConfig`, `ArtworkDelivery`; unit tests for one size, all sizes, base64, base64 with all sizes, base64 of deferred and of too large artwork
 - [ ] 4.2 The engine completes references per session in `entity_change`, `entity_states`, the new subscription, the end of standby, and browse and search answers; unit tests for each with two sessions on different addresses, and for strings of the driver that stay as they are
-- [ ] 4.3 `IntegrationBuilder::artwork` and `IntegrationHandle::artwork`, `ArtworkConfig::base_url`, the variables in the table of `bind`, and the end of all loads at shutdown; unit tests for the order of environment, code and default, and for a set base with two sessions
-- [ ] 4.4 `tests/artwork.rs` with the Remote simulator: load, report and download over HTTP and HTTPS; a restart with the same URL; a deferred browse page; `contract.rs` checks the messages against the schemas
+- [ ] 4.3 The engine reports the artwork in use when an entity is added, updated, cleared or removed, also with its device; unit tests for each, for two entities with the same artwork, and for a deferred source that stays remembered
+- [ ] 4.4 `IntegrationBuilder::artwork` and `IntegrationHandle::artwork`, `ArtworkConfig::base_url`, the variables in the table of `bind`, and the end of all loads at shutdown; unit tests for the order of environment, code and default, and for a set base with two sessions
+- [ ] 4.5 `tests/artwork.rs` with the Remote simulator: load, report and download over HTTP and HTTPS; a restart with the same URL; a deferred browse page; the image of a player after the cache was filled; `contract.rs` checks the messages against the schemas
 
 ## 5. The artwork of a player (`src/artwork/player.rs`)
 
@@ -38,7 +39,7 @@ needs phase 4. Every phase that adds public items adds their rustdoc with compil
 
 ## 6. Documentation and integration
 
-- [ ] 6.1 `docs/book/artwork.md` with its entry in `SUMMARY.md`: which way to choose (pass the URL through first), keys, deferred artwork, base64, the address in the URL and when to set `base_url`, what is public, and the crypto provider; links from `media-players.md`, `porting.md` and `packaging.md`
+- [ ] 6.1 `docs/book/artwork.md` with its entry in `SUMMARY.md`: which way to choose (pass the URL through first), keys, a scope per device and its removal, which calls are synchronous, deferred artwork, base64, the address in the URL and when to set `base_url`, what is public, and the crypto provider; links from `media-players.md`, `porting.md` and `packaging.md`
 - [ ] 6.2 Example `artwork` (feature `artwork-download`) with imaginary products, and deferred artwork in the example `media_browse` or a reason in the pull request why not; both build and run against the Remote simulator
 - [ ] 6.3 Check on a Remote: a driver installed on it, one in a container with a mapped port, one reached by a `.local` name, and thumbnails from a listener with a self-signed certificate; results go into `design.md`
 - [ ] 6.4 Run the verification lines of `openspec/config.yaml`, also with `--features artwork` alone, and `openspec validate --changes --strict`; all pass

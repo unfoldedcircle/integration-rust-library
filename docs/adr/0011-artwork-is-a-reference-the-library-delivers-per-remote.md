@@ -48,5 +48,7 @@ Alternatives considered:
 **Negative / costs**
 
 - The listener tells HTTP requests from WebSocket requests, so the transport has one more step.
-- The images are readable without the token of the driver by anyone who knows their URL.
+- The images are readable without the token of the driver by anyone who knows their URL
+  and can reach the driver: only the device itself for a driver on the Remote, the network for one on a
+  server.
 - A driver cannot read the URL, for example to use it elsewhere.

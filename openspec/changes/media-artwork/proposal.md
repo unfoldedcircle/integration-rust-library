@@ -28,6 +28,9 @@ changes or replaces a URL or a data URI that a driver sets with them.
   URLs: base64 images are never sent more than once per update.
 - **Cache** in the data directory, 100 MB by default, limited by the new environment variable
   `UC_ARTWORK_CACHE_SIZE_MB`.
+  An image that an entity reports is never removed to make room.
+- **One store per device**: `artwork.scoped(device_id)` keeps the images and keys of devices apart, and its
+  `clear` removes the images of a removed device.
 - **Building blocks** for drivers that process images themselves: `fetch` (download only, optionally
   accepting invalid certificates) and `Image` (format, dimensions, scaling, base64).
 
@@ -40,6 +43,8 @@ them:
   Remote asks for it, so a browse page of 100 items answers immediately.
 - **Fallbacks**: `source.or(other)`, such as the cover, then the app icon, then a bundled image.
 - **Cache keys**: `with_key` for devices whose image URL never changes although the image does.
+- **Lookup**: `cached(key)` gets artwork that was loaded before, without a download, to report it in one
+  update with the title.
 - **Remembered failures**: a source that failed is not requested again for a minute.
 - **`absolute_url(base, url)`**: completes a server-relative path and leaves an absolute URL alone.
 
