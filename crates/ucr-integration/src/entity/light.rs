@@ -184,6 +184,20 @@ pub enum LightCommand {
     Toggle,
 }
 
+impl LightCommand {
+    /// The command id of the Integration API, as a Remote sends it, such as `on`: for log
+    /// lines and error texts, also of a command the driver does not support. The name stays
+    /// valid after the command is taken apart.
+    pub fn name(&self) -> &'static str {
+        use uc_api::LightCommand as Wire;
+        match self {
+            Self::On { .. } => Wire::On.as_ref(),
+            Self::Off => Wire::Off.as_ref(),
+            Self::Toggle => Wire::Toggle.as_ref(),
+        }
+    }
+}
+
 impl sealed::Sealed for Light {}
 
 impl EntityKind for Light {
