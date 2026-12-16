@@ -29,7 +29,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use tracing::level_filters::LevelFilter;
 use tracing::{Event, Subscriber};
-use tracing_subscriber::filter::Targets;
+use tracing_subscriber::filter::{ParseError, Targets};
 use tracing_subscriber::fmt::format::{Format, Writer};
 use tracing_subscriber::fmt::{FmtContext, FormatEvent, FormatFields, MakeWriter};
 use tracing_subscriber::layer::SubscriberExt;
@@ -280,7 +280,8 @@ pub fn parse_override(value: &str) -> Result<Option<Level>, UnknownLevel> {
 /// the level changes. Without a level for it in `RUST_LOG`, `mdns_sd` logs at most at info,
 /// whatever the level of the driver: below it floods the output. It is read in the form of [`Targets`]: a level, and `target=level`
 /// entries, separated by commas; the span and field filters of `EnvFilter` are not supported.
-/// A value that cannot be read, such as an unknown level, is ignored with a warning.
+/// Empty entries are left out, and an empty `RUST_LOG` counts as not set. A value that cannot be
+/// read, such as an unknown level, is ignored with a warning.
 ///
 /// The output goes to standard output. If systemd sends it to the journal, as on the Remote,
 /// every line starts with the priority of its level (`<3>` for an error, for example) and has
@@ -330,7 +331,7 @@ fn stored_level(file: &std::path::Path) -> Result<Option<Level>, String> {
 /// If the process has a log output already.
 pub fn init_with_level(level: Level) -> LogHandle {
     let rust_log = std::env::var(FILTER_VARIABLE).ok();
-    let (targets, unread) = match rust_log.as_deref().map(str::parse::<Targets>) {
+    let (targets, unread) = match rust_log.as_deref().and_then(parse_filter) {
         Some(Ok(targets)) => (targets, None),
         Some(Err(error)) => (Targets::new(), Some(error)),
         None => (Targets::new(), None),
@@ -351,6 +352,17 @@ pub fn init_with_level(level: Level) -> LogHandle {
         Err(error) => tracing::warn!(%error, "the chosen log level is ignored"),
     }
     log
+}
+
+/// The levels of a value of `RUST_LOG`, without its empty entries, or `None` if it has none:
+/// `Targets` reads an empty value, or one that ends with a comma, as the level error.
+fn parse_filter(value: &str) -> Option<Result<Targets, ParseError>> {
+    let entries: Vec<&str> = value
+        .split(',')
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+        .collect();
+    (!entries.is_empty()).then(|| entries.join(",").parse())
 }
 
 /// The filter of the output, and the default level: that of `targets` if it has one, else
@@ -471,7 +483,8 @@ mod journald {
 }
 
 /// Writes a line as systemd expects it on the output of a service: with the priority of the
-/// line in front.
+/// line in front. Each line becomes an entry of its own, so a record with line breaks is written
+/// on one line, with spaces in place of the breaks.
 struct Journal<F>(F);
 
 impl<S, N, F> FormatEvent<S, N> for Journal<F>
@@ -494,7 +507,12 @@ where
             tracing::Level::DEBUG | tracing::Level::TRACE => "<7>",
         };
         writer.write_str(priority)?;
-        self.0.format_event(ctx, writer, event)
+        let mut record = String::new();
+        self.0.format_event(ctx, Writer::new(&mut record), event)?;
+        // The line break that ends the record stays.
+        let record = record.strip_suffix('\n').unwrap_or(&record);
+        let record = record.replace(['\n', '\r', '\0'], " ");
+        writeln!(writer, "{record}")
     }
 }
 
@@ -605,6 +623,18 @@ mod tests {
     }
 
     #[test]
+    fn a_journal_record_with_line_breaks_stays_one_line() {
+        let lines = capture(Level::Info, true, |_| {
+            error!(detail = "a\nb", "first\r\nsecond\0third");
+            info!("next");
+        });
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[0].starts_with("<3>"), "{}", lines[0]);
+        assert!(lines[0].contains("first  second third"), "{}", lines[0]);
+        assert!(lines[1].starts_with("<6>"), "{}", lines[1]);
+    }
+
+    #[test]
     fn journal_lines_have_no_time_level_or_colour() {
         let lines = capture(Level::Info, true, |_| {
             let span = info_span!("conn", id = 7);
@@ -691,7 +721,22 @@ mod tests {
         );
 
         // A value that cannot be read: an unknown level.
-        assert!("debug,noisy=loud".parse::<Targets>().is_err());
+        assert!(parse_filter("debug,noisy=loud").unwrap().is_err());
+
+        // Empty entries are left out, and without entries `RUST_LOG` counts as not set.
+        for empty in ["", " ", ",", " , ,"] {
+            assert!(parse_filter(empty).is_none(), "{empty:?}");
+        }
+        for (value, level) in [("info,", "info"), (",debug", "debug"), ("warn,,", "warn")] {
+            let targets = parse_filter(value).unwrap().unwrap();
+            assert_eq!(
+                targets.default_level().map(|level| level.to_string()),
+                Some(level.to_owned()),
+                "{value:?}"
+            );
+        }
+        let targets = parse_filter("info,,noisy=warn").unwrap().unwrap();
+        assert_eq!(targets.iter().count(), 1);
     }
 
     #[test]

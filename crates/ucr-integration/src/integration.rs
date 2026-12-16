@@ -145,7 +145,8 @@ impl Integration {
 
     /// Serves Remotes until the process is asked to end, with Ctrl-C or, on Unix, with the
     /// signal SIGTERM, which is how the Remote stops a driver. Then shuts down as
-    /// [`run_until`](Self::run_until) does.
+    /// [`run_until`](Self::run_until) does. A second Ctrl-C or SIGTERM while the driver shuts
+    /// down, also in the code of the driver after this call, ends the process at once.
     ///
     /// # Errors
     ///
@@ -645,13 +646,27 @@ async fn listen(addr: SocketAddr) -> Result<(TcpListener, SocketAddr), Error> {
     Ok((socket, bound))
 }
 
-/// Completes when the process is asked to end.
+/// Completes when the process is asked to end. A second request while the driver shuts down
+/// ends the process at once, for a shutdown that hangs.
 async fn shutdown_signal() {
+    end_request().await;
+    tracing::info!("shutting down");
+    tokio::spawn(async {
+        let code = end_request().await;
+        tracing::warn!("asked again to end: ending at once");
+        std::process::exit(code);
+    });
+}
+
+/// Completes on Ctrl-C or, on Unix, SIGTERM, with the exit code of a process that the signal
+/// ended: 130 or 143.
+async fn end_request() -> i32 {
     let interrupt = async {
         if let Err(error) = tokio::signal::ctrl_c().await {
             tracing::warn!(%error, "cannot wait for Ctrl-C");
             std::future::pending::<()>().await;
         }
+        130
     };
     #[cfg(unix)]
     {
@@ -659,19 +674,18 @@ async fn shutdown_signal() {
         match signal(SignalKind::terminate()) {
             Ok(mut terminate) => {
                 tokio::select! {
-                    () = interrupt => {}
-                    _ = terminate.recv() => {}
+                    code = interrupt => code,
+                    _ = terminate.recv() => 143,
                 }
             }
             Err(error) => {
                 tracing::warn!(%error, "cannot wait for SIGTERM");
-                interrupt.await;
+                interrupt.await
             }
         }
     }
     #[cfg(not(unix))]
-    interrupt.await;
-    tracing::info!("shutting down");
+    interrupt.await
 }
 
 impl fmt::Debug for IntegrationBuilder {
