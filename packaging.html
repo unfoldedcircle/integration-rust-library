@@ -35,7 +35,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-e6e5833f.js";
+            window.path_to_searchindex_js = "searchindex-a612f1da.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-897801d8.js"></script>
@@ -460,6 +460,8 @@ a <code>rustls::ServerConfig</code> with <code>into()</code>, for example to rep
 <li>closes the open connections with WebSocket close code 1001, and drops those not closed after 5 seconds;</li>
 <li>withdraws the mDNS advertisement.</li>
 </ul>
+<p>With <code>run_until_shutdown</code>, a second Ctrl-C or SIGTERM while the driver shuts down ends the process at once, also in the
+driver’s own code after the call: for a shutdown that hangs, such as one that waits for a device that doesn’t answer.</p>
 <p>Each method returns <code>Error::Stopped</code> if the driver stopped by itself because of an internal failure. Return the result
 from <code>main</code>, so that the process ends with an error then.</p>
 <p>An <code>Integration</code> that is dropped without having run stops its engine as well.</p>

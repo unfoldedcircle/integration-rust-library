@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-e6e5833f.js";
+            window.path_to_searchindex_js = "searchindex-a612f1da.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-897801d8.js"></script>
@@ -3008,8 +3008,9 @@ runtime</a>.</p>
 <p><code>UC_LOG_LEVEL</code> takes <code>trace</code>, <code>debug</code>, <code>info</code>, <code>warn</code> (or <code>warning</code>) and <code>error</code>, in any case. A value that is not a
 level is ignored, and the default is info.</p>
 <p><strong><code>RUST_LOG</code></strong> works as usual, with one limit: it is read as a level and <code>target=level</code> entries, separated by commas.
-The span and field filters of <code>EnvFilter</code> aren’t supported. A value that can’t be read, such as an unknown level, is
-ignored with a warning.</p>
+The span and field filters of <code>EnvFilter</code> aren’t supported. Empty entries, such as the one after <code>info,</code>, are left out,
+and an empty <code>RUST_LOG</code> counts as not set. A value that can’t be read, such as an unknown level, is ignored with a
+warning.</p>
 <pre><code class="language-shell">RUST_LOG=debug,mdns_sd=trace cargo run
 </code></pre>
 <p>Its level, <code>debug</code> here, is the default. Its levels per target, <code>mdns_sd=trace</code> here, apply in addition. They stay when
@@ -3033,7 +3034,8 @@ info, whatever the level of the driver, also when the level changes. To see them
 </table>
 </div>
 <p>systemd sets <code>JOURNAL_STREAM</code> for a service whose output goes to the journal, as on the Remote. The journal records the
-time and the priority itself, so the line starts with the priority of its level:</p>
+time and the priority itself, so the line starts with the priority of its level. The journal makes an entry of each
+line, so a message with line breaks is written on one line, with spaces in place of the breaks:</p>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -3445,6 +3447,8 @@ a <code>rustls::ServerConfig</code> with <code>into()</code>, for example to rep
 <li>closes the open connections with WebSocket close code 1001, and drops those not closed after 5 seconds;</li>
 <li>withdraws the mDNS advertisement.</li>
 </ul>
+<p>With <code>run_until_shutdown</code>, a second Ctrl-C or SIGTERM while the driver shuts down ends the process at once, also in the
+driver’s own code after the call: for a shutdown that hangs, such as one that waits for a device that doesn’t answer.</p>
 <p>Each method returns <code>Error::Stopped</code> if the driver stopped by itself because of an internal failure. Return the result
 from <code>main</code>, so that the process ends with an error then.</p>
 <p>An <code>Integration</code> that is dropped without having run stops its engine as well.</p>
