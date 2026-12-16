@@ -3,21 +3,34 @@
     "devices": {
       "address": {
         "label": "Adres",
-        "note": "Pozostaw adres pusty, aby wyszukać urządzenia w sieci.",
-        "search": "Szukaj",
-        "title": "Tryb instalacji"
+        "missing": "Wpisz adres urządzenia.",
+        "note": "Wpisz adres IP lub nazwę hosta urządzenia.",
+        "title": "Adres urządzenia"
+      },
+      "advanced": {
+        "address": "Wpisz adres",
+        "label": "Konfiguracja zaawansowana",
+        "mode": "Konfiguracja",
+        "restore": "Przywróć kopię zapasową",
+        "search": "Szukaj w sieci",
+        "title": "Konfiguracja zaawansowana"
       },
       "backup": {
         "config": "Skonfigurowane urządzenia",
         "label": "Kopia zapasowa",
-        "note": "Skopiuj poniższy tekst, aby zachować kopię zapasową skonfigurowanych urządzeń. Aby przywrócić kopię zapasową, zastąp nią tekst i kontynuuj: zastąpi ona wszystkie skonfigurowane urządzenia.",
-        "title": "Kopia zapasowa i przywracanie"
+        "note": "Skopiuj poniższy tekst, aby zachować kopię zapasową skonfigurowanych urządzeń.",
+        "title": "Kopia zapasowa"
       },
       "choice": {
         "label": "Urządzenie",
         "title": "Wybierz swoje urządzenie"
       },
+      "configured": {
+        "note": "Znalezione urządzenia są już skonfigurowane. Włącz urządzenie, które chcesz dodać, i wybierz Dalej, aby wyszukać ponownie.",
+        "title": "Nie znaleziono nowego urządzenia"
+      },
       "error": {
+        "all_configured": "Znalezione urządzenia są już skonfigurowane.",
         "configured_as": "To urządzenie jest już skonfigurowane jako {name}.",
         "empty_id": "Urządzenie w kopii zapasowej nie ma identyfikatora.",
         "id_twice": "Urządzenie występuje w kopii zapasowej więcej niż raz.",
@@ -27,16 +40,7 @@
         "not_in_list": "Tego wyboru nie ma na liście.",
         "not_stored": "Nie udało się zapisać konfiguracji.",
         "not_valid": "Wartości są nieprawidłowe.",
-        "one_device": "Ten sterownik ma jedno urządzenie: kopia zapasowa zawiera więcej niż jedno.",
-        "only_enhanced": "Bez opcji zaawansowanych nie ma nic do skonfigurowania."
-      },
-      "expert": {
-        "options": "Skonfiguruj opcje zaawansowane"
-      },
-      "first": {
-        "label": "Konfiguracja",
-        "new": "Skonfiguruj nowe urządzenie",
-        "restore": "Przywróć kopię zapasową"
+        "one_device": "Ten sterownik ma jedno urządzenie: kopia zapasowa zawiera więcej niż jedno."
       },
       "log_level": {
         "default": "Domyślny ({level})",
@@ -46,15 +50,21 @@
       "menu": {
         "action": "Akcja",
         "add": "Dodaj nowe urządzenie",
-        "backup_restore": "Utwórz kopię zapasową lub przywróć konfigurację",
+        "backup": "Utwórz kopię zapasową konfiguracji",
         "configure": "Skonfiguruj urządzenie",
         "devices": "Skonfigurowane urządzenia",
         "log_level": "Zmień poziom logowania",
         "remove": "Usuń urządzenie",
         "reset": "Zresetuj konfigurację i skonfiguruj ponownie",
+        "restore": "Przywróć kopię zapasową",
         "title": "Tryb konfiguracji"
       },
+      "not_found": {
+        "note": "Włącz urządzenie i upewnij się, że jest w tej samej sieci co Remote. Wybierz Dalej, aby wyszukać ponownie.",
+        "title": "Nie znaleziono urządzenia"
+      },
       "restore": {
+        "config": "Kopia zapasowa",
         "note": "Wklej tekst kopii zapasowej urządzeń tego sterownika i kontynuuj. Stanie się on listą skonfigurowanych urządzeń.",
         "title": "Przywróć kopię zapasową"
       }
@@ -63,10 +73,6 @@
       "invalid_value": "Wartość pola {field} jest nieprawidłowa.",
       "missing_value": "Brak wartości pola {field}.",
       "unexpected": "Konfiguracja nieoczekiwanie się nie powiodła."
-    },
-    "start": {
-      "text": "Wybierz Dalej, aby rozpocząć konfigurację.",
-      "title": "Konfiguracja"
     }
   }
 }

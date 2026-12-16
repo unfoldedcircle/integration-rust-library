@@ -64,6 +64,16 @@ impl Form {
         &self.title
     }
 
+    /// The form with the fields of `other` after its own, except those with the id of one of
+    /// its own.
+    pub(crate) fn with_fields_of(mut self, other: Form) -> Self {
+        let own: Vec<String> = self.fields.iter().map(|field| field.id.clone()).collect();
+        let others = other.fields.into_iter();
+        self.fields
+            .extend(others.filter(|field| !own.contains(&field.id)));
+        self
+    }
+
     /// The ids of the fields, in their order.
     #[cfg(any(test, feature = "testing"))]
     pub(crate) fn field_ids(&self) -> Vec<String> {

@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 use crate::{RemoteSimulator, SimulatorError};
 
 impl RemoteSimulator {
-    /// Starts the setup of the driver, as the Remote does after its first setup page, and
-    /// returns the session to answer the pages. `first_page` are the values of that first page,
+    /// Starts the setup of the driver, as the Remote does after its intro page, and returns
+    /// the session to answer the pages. `first_page` are the values of that intro page,
     /// such as `json!({ "token": "abc" })`, or `json!({})`.
     ///
     /// ```no_run

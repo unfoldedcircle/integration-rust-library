@@ -144,7 +144,7 @@ impl SetupScript {
         self
     }
 
-    /// The values of the first page, see [`SetupContext::values`].
+    /// The values of the intro page, see [`SetupContext::values`].
     #[must_use]
     pub fn first_page(mut self, values: InputValues) -> Self {
         self.first_page = values;
@@ -165,7 +165,7 @@ impl SetupScript {
         self
     }
 
-    /// The user chose the enhanced options, see [`SetupUi::expert`] and [`Search::expert`].
+    /// The user chose the advanced setup, see [`SetupUi::expert`] and [`Search::expert`].
     #[must_use]
     pub fn expert(mut self) -> Self {
         self.expert = true;
@@ -220,9 +220,11 @@ impl SetupScript {
         ui
     }
 
-    /// The search for these values of the search page: the address is the value `address`.
+    /// The search for these values of the pre-search or the address page: the address is the
+    /// value `address`.
     pub fn search(&self, values: InputValues) -> Search {
-        Search::new(&self.context(), values, self.expert)
+        let address = values.get("address").map(str::to_owned);
+        Search::new(&self.context(), values, address.as_deref(), self.expert)
     }
 
     /// The pages shown so far, in order.
@@ -456,7 +458,7 @@ mod tests {
         let search = script.search([("address", " 10.0.0.5 ")].into_iter().collect());
         assert_eq!(search.address(), Some("10.0.0.5"));
         assert!(search.expert());
-        // The values of the first page are in the search as well.
+        // The values of the intro page are in the search as well.
         assert_eq!(search.values().get("token"), Some("abc"));
     }
 }

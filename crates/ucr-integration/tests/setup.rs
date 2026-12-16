@@ -671,25 +671,25 @@ async fn a_flow_adds_the_entities_it_set_up() {
 }
 
 #[tokio::test]
-async fn a_flow_without_a_first_page_gets_the_page_of_the_library() {
-    let driver =
-        Driver::start_with(|b| b.setup(|_ctx: SetupContext| async { Ok::<(), SetupError>(()) }))
-            .await;
-    let mut remote = RemoteSimulator::builder(driver.addr)
-        .connect()
-        .await
-        .unwrap();
+async fn a_flow_without_an_intro_page_is_not_used() {
+    // A flow that would ask a page.
+    let flow = |mut ctx: SetupContext| async move {
+        ctx.ask(ucr_integration::setup::Form::new("Never")).await?;
+        Ok::<(), SetupError>(())
+    };
+    let driver = Driver::start_from(common::metadata_without_intro(), |b| b.setup(flow)).await;
+    let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
 
+    // The library makes no intro page up: the Remote sets the driver up without a setup.
     let response = remote.request("get_driver_metadata", None).await.unwrap();
-    let page = &response["msg_data"]["setup_data_schema"];
-    // The Remote starts a setup flow only for a driver with a first page.
-    assert_eq!(page["title"]["en"], "Setup");
-    assert_eq!(page["title"]["de_DE"], "Einrichtung");
-    let note = &page["settings"][0];
-    assert_eq!(note["id"], "info");
+    let metadata = &response["msg_data"];
+    assert_eq!(metadata["setup_data_schema"], Value::Null, "{metadata}");
+    // A setup request completes at once, without the flow.
+    let data = json!({ "setup_data": {} });
+    let response = remote.request("setup_driver", Some(data)).await.unwrap();
+    assert_eq!(response["code"], 200);
     assert_eq!(
-        note["field"]["label"]["value"]["en"],
-        "Select Next to start the setup."
+        setup_event(&mut remote).await,
+        json!({ "event_type": "STOP", "state": "OK" })
     );
-    assert_eq!(page["settings"].as_array().unwrap().len(), 1);
 }

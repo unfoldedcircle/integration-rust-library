@@ -92,7 +92,7 @@ script gives the driver what the standard flow would:
 
 | Method | For |
 | --- | --- |
-| `search(values)` | the `Search` of `DeviceSetup::discover`, with the values of the search page; `address` is the address |
+| `search(values)` | the `Search` of `DeviceSetup::discover`, with the values of the pre-search or the address page; `address` is the address |
 | `ui()` | the `SetupUi` of `DeviceSetup::pair` and `DeviceSetup::action` |
 | `context()` | the `SetupContext` of a `SetupFlow` of its own |
 
@@ -135,8 +135,8 @@ The answers:
 | `wait(page)` | lets a page of `wait_for` wait until its work is done |
 | `abort(page)` | aborts the setup on the page: the question fails as aborted, and the abort signal fires |
 
-And what the setup is: `reconfigure()`, `first_page(values)`, `answers(values)` (the values entered before a
-conversation, `SetupUi::answers`), `language("de")`, `expert()` for the enhanced options, and `texts(catalog)` for
+And what the setup is: `reconfigure()`, `first_page(values)` (the values of the intro page), `answers(values)` (the values entered before a
+conversation, `SetupUi::answers`), `language("de")`, `expert()` for the advanced setup, and `texts(catalog)` for
 `SetupUi::text`. `shown()` returns the pages shown so far, each with its `id`, `title`, `error`, `is_confirmation` and
 `fields`.
 
@@ -232,7 +232,7 @@ Remote, and answers pings.
 
 ### A setup flow
 
-`start_setup(reconfigure, first_page)` starts a setup as the Remote does after its first page, and returns a session
+`start_setup(reconfigure, first_page)` starts a setup as the Remote does after its intro page, and returns a session
 that answers the pages. The driver's page ids are not sent to the Remote, so the session knows a page by its English
 title. From
 [`tests/setup.rs`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/tests/setup.rs):

@@ -18,7 +18,7 @@ async fn main() -> Result<(), Error> {
         .with_description("A driver without entities.")
     // Its own port, so that several examples can run and be configured at once.
     .with_port(9091)
-    // The first page of the setup: the Remote keeps it until the version changes, so it
+    // The intro page of the setup: the Remote keeps it until the version changes, so it
     // only says what the example does.
     .with_setup_form(
         Form::new("Minimal example").field(Field::label(

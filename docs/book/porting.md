@@ -120,7 +120,8 @@ Don't carry these over from the old driver:
 | Its own mDNS daemon, to find devices | `IntegrationHandle::discovery` ([ADR 0008](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/docs/adr/0008-discovery-and-advertisement-go-through-providers.md)) |
 | Its own JSON configuration file | `config::ConfigStore`, or `config::DeviceStore` for a list of devices |
 | A setup with a menu to add, change and remove devices, and to back them up | `setup::DeviceSetupFlow` with a `setup::DeviceSetup`: the driver writes how a device is found (`discover`) and paired (`pair`); see the [setup guide](setup/index.md) |
-| Settings pages after pairing, an extra field on the search or choice page, its own menu entries | `DeviceSetup::SETTINGS_PAGES` with `settings_form` and `apply_settings`; `DeviceSetupFlow::search_field` and `choice_field`; `DeviceSetup::menu_actions` and `action` |
+| Settings pages after pairing, a page before the search or a field on the choice page, its own menu entries | `DeviceSetup::SETTINGS_PAGES` with `settings_form` and `apply_settings`; `DeviceSetup::search_form` and `DeviceSetupFlow::choice_field`; `DeviceSetup::menu_actions` and `action` |
+| An address field or an expert mode on its first setup page | the advanced setup of the standard flow: the checkbox `expert` on the intro page in `driver.json`, see [The pages of a setup](setup/pages.md) |
 | A page that waits for a button press on the device, with a loop that polls | `SetupUi::wait_for` in the standard flow, `SetupContext::wait_for` in an own flow |
 | Its own log setup for the systemd journal | `logging::init` |
 | A debug option in its setup | `DeviceSetupFlow::with_log_level`, or `LogHandle::override_level` in an own flow |

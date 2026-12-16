@@ -10,7 +10,7 @@ mod ui;
 
 use std::future::Future;
 
-pub use self::ui::{MenuAction, Search, SettingsContext, SetupUi};
+pub use self::ui::{MenuAction, Search, SearchContext, SettingsContext, SetupUi};
 use super::{Field, Form, InputValues, SetupContext, SetupError, SetupFlow};
 use crate::Text;
 use crate::config::{DeviceConfig, DeviceStore};
@@ -41,16 +41,17 @@ impl<T> Candidate<T> {
 /// The part of the setup that differs from driver to driver: how a device is found, paired and
 /// configured. [`DeviceSetupFlow`] makes the setup flow of the driver from it.
 ///
-/// The flow has three kinds of page:
+/// Before the flow, the Remote shows the intro page of the driver metadata
+/// (`setup_data_schema`). The flow has three kinds of page:
 ///
 /// | Kind | Pages | Built by | Shown, shown again and aborted by |
 /// |---|---|---|---|
-/// | Library page | menu, device, search, choice, backup, log level | the library; the driver adds fields with [`DeviceSetupFlow::search_field`] and [`choice_field`](DeviceSetupFlow::choice_field) | the library |
-/// | Declared page | the settings pages, named in [`SETTINGS_PAGES`](Self::SETTINGS_PAGES) | the driver: [`settings_form`](Self::settings_form) and [`apply_settings`](Self::apply_settings) | the library |
+/// | Library page | menu, device, advanced, address, not found, choice, backup, restore, log level | the library; the driver adds fields with [`choice_field`](DeviceSetupFlow::choice_field) | the library |
+/// | Declared page | the pre-search page ([`search_form`](Self::search_form)) and the settings pages, named in [`SETTINGS_PAGES`](Self::SETTINGS_PAGES) | the driver: [`search_form`](Self::search_form), [`settings_form`](Self::settings_form) and [`apply_settings`](Self::apply_settings) | the library |
 /// | Conversation | the pages of [`pair`](Self::pair) and [`action`](Self::action) | the driver, through [`SetupUi`] | the driver, through [`SetupUi`] |
 ///
-/// [`discover`](Self::discover) shows no page: it finds the devices for the search the user
-/// entered. [`menu_actions`](Self::menu_actions) adds the driver's own entries to the menu.
+/// [`discover`](Self::discover) shows no page: it finds the devices, in the network or at the
+/// address the user entered in the advanced setup. [`menu_actions`](Self::menu_actions) adds the driver's own entries to the menu.
 /// The driver never stores: the flow stores the devices at the end, and only if the setup was
 /// not aborted.
 ///
@@ -84,7 +85,7 @@ impl<T> Candidate<T> {
 ///
 ///     async fn discover(&self, search: &Search) -> Result<Vec<Candidate<Receiver>>, SetupError> {
 ///         let found = match search.address() {
-///             // An error of invalid input shows the search page again with the message.
+///             // An error of invalid input shows the address page again with the message.
 ///             Some(address) => vec![probe(address)
 ///                 .await
 ///                 .ok_or_else(|| SetupError::invalid_input("No receiver at this address."))?],
@@ -144,14 +145,31 @@ pub trait DeviceSetup: Send + Sync + 'static {
     /// driver needs more.
     const SETTINGS_PAGES: &'static [&'static str] = &["settings"];
 
-    /// The devices the user can set up, for what the user entered on the search page: the
-    /// device at the [address](Search::address), or without one the devices in the network
-    /// (see [`Search::discovery`]). No page: the flow shows the choice.
+    /// A declared page before the search: the form with what the search or the lookup at an
+    /// address needs, such as an account, or `None` for no page, the default. Its values are
+    /// in [`Search::values`] and [`SetupUi::answers`]. On the address page of the advanced
+    /// setup its fields follow the address. The flow shows the page with the id `search`.
+    ///
+    /// A field `address` on this page is the driver's own: its value is in [`Search::values`],
+    /// and [`Search::address`] stays `None` on the normal path. On the address page it is left
+    /// out, as the library's field `address` takes its place.
+    ///
+    /// Without I/O.
+    fn search_form(&self, ctx: &SearchContext) -> Option<Form> {
+        let _ = ctx;
+        None
+    }
+
+    /// The devices the user can set up: the devices in the network (see
+    /// [`Search::discovery`]), or in the advanced setup the device at the
+    /// [address](Search::address) the user entered. No page: the flow shows the choice.
     ///
     /// Nothing found, or an error of the kind
-    /// [`InvalidInput`](super::SetupErrorKind::InvalidInput) for an address that is wrong,
-    /// shows the search page again with the message. Without a search page the setup fails
-    /// as not found then.
+    /// [`InvalidInput`](super::SetupErrorKind::InvalidInput) for values that are wrong, shows
+    /// the pre-search page again with the message, or the address page on the address path.
+    /// Without a pre-search page, a page says that nothing was found and how to make the
+    /// device findable, with the message of the error if there is one; it searches again when
+    /// the user continues.
     ///
     /// Devices that are configured already may be among them: when the user adds a device to
     /// the configured ones, the flow leaves them out; a first setup and a reset offer them, to
@@ -166,8 +184,7 @@ pub trait DeviceSetup: Send + Sync + 'static {
 
     /// A conversation: sets the device up that the user chose, asking the user what it takes
     /// through `ui`, and returns the device as it is stored. A device that needs no pairing is
-    /// returned at once. The values of the search and the choice page are in
-    /// [`SetupUi::answers`].
+    /// returned at once. The values of the pages before are in [`SetupUi::answers`].
     ///
     /// In a first setup and a reset, the configured devices are replaced only after the last
     /// step, so the running driver is still connected to them meanwhile. A device that
@@ -188,12 +205,12 @@ pub trait DeviceSetup: Send + Sync + 'static {
     /// A declared page: the form of the settings page `page` for the device, or `None` to
     /// skip the page. The device is as the earlier pages left it. `ctx` tells whether the
     /// device is new, after pairing, or configured from the menu, and whether the user chose
-    /// the enhanced options ([`DeviceSetupFlow::with_expert_options`]): a page may have more
-    /// fields then, or be shown only then.
+    /// the advanced setup ([`DeviceSetupFlow::advanced_field`]): a page may have more fields
+    /// then, or be shown only then.
     ///
     /// Without I/O: the flow also calls it to know whether the menu offers `configure`, which
-    /// it does if a configured device has a form, with or without the enhanced options, and
-    /// which devices the device page offers for it. The flow shows the page with the id
+    /// it does if a configured device has a form, and which devices the device page offers for
+    /// it. The flow shows the page with the id
     /// `settings.<page>`.
     fn settings_form(
         &self,
@@ -230,8 +247,9 @@ pub trait DeviceSetup: Send + Sync + 'static {
     }
 
     /// The driver's own entries in the field `action` of the menu, after those of the library
-    /// and before `log_level`. An id of the library (`add`, `configure`, `remove`, `reset`,
-    /// `backup_restore`, `log_level`) is left out, with an error in the log.
+    /// and before `log_level`. One made with [`MenuAction::advanced`] is offered only in the
+    /// advanced setup. An id of the library (`add`, `configure`, `remove`, `reset`, `backup`,
+    /// `restore`, `log_level`) is left out, with an error in the log.
     fn menu_actions(&self) -> Vec<MenuAction> {
         Vec::new()
     }
@@ -274,29 +292,35 @@ pub trait DeviceSetup: Send + Sync + 'static {
 /// The setup flow of a driver with a list of devices, made from its [`DeviceSetup`]. Give
 /// it to [`IntegrationBuilder::setup`](crate::IntegrationBuilder::setup).
 ///
-/// - **A first setup** shows the search page, with an address that may stay empty; asks the
-///   driver for the devices; lets the user choose one, unless there is one at the address
-///   the user entered; has the driver pair it; shows the driver's settings pages for it; and
-///   stores it in place of all devices stored before. When nothing is found, or the driver
-///   rejects the address, the search page is shown again with the message.
-/// - **A restore at a first setup**: the first page of the library has the choice
-///   `setup_mode` ([`restore_field`](Self::restore_field)) between setting up a new device and
-///   restoring a backup. A restore shows the backup page empty, and the pasted list becomes
-///   the devices, without a search or a pairing. A driver with a first page of its own adds
-///   the field to it to offer the restore.
-/// - **A later setup** shows a menu of actions: add a device, configure or remove one, start
-///   over as a first setup, back up and restore the devices, and the driver's own actions.
-///   `configure` is selected, or `add` when no device can be configured. An action for a
-///   device then asks for the device on the device page, which is skipped when there is one
-///   device to choose from, except for a removal. A device that the driver pairs or configures with the id of
-///   another configured device is refused as already configured. The backup is the list of
-///   devices as JSON, in the form [`DeviceStore`] keeps them, shown in a text field to copy.
-///   A list that is pasted back replaces all devices; a text that is not a list of devices,
-///   or has an id twice, is refused and nothing changes.
+/// The Remote shows the intro page of the driver metadata (`setup_data_schema`) at every setup,
+/// before the flow. It should only inform: what the driver does and what the user needs. Its
+/// one field for the flow is the checkbox [`advanced_field`](Self::advanced_field), `expert`:
+/// the advanced setup.
+///
+/// - **A first setup** shows the driver's pre-search page if it has one
+///   ([`DeviceSetup::search_form`]), asks the driver for the devices in the network, lets the
+///   user choose one, has the driver pair it, shows the driver's settings pages for it, and
+///   stores it in place of all devices stored before. When nothing is found, a page says how
+///   to make the device findable and searches again when the user continues; with a
+///   pre-search page, that page is shown again with the message.
+/// - **The advanced setup** starts with a page that offers to search the network, to enter
+///   the address of the device ([`without_address_entry`](Self::without_address_entry) leaves
+///   it out), or, in a first setup and a reset, to restore a backup. The driver's
+///   [settings pages](SettingsContext::expert), pairing and actions may show more.
+/// - **A later setup** shows a menu of actions: configure, add or remove a device, start over
+///   as a first setup, and the driver's own actions; the advanced setup adds backup, restore,
+///   the log level and the driver's advanced actions. `configure` is selected, or `add` when no
+///   device can be configured. An action for a device asks for the device on the device page,
+///   which is skipped when there is one device to choose from, except for a removal. A device
+///   that the driver pairs or configures with the id of another configured device is refused
+///   as already configured. The backup is the list of devices as JSON, in the form
+///   [`DeviceStore`] keeps them, shown in a text field to copy; it changes nothing. A list
+///   pasted on the restore page replaces all devices; a text that is not a list of devices, or
+///   has an id twice, is refused and nothing changes.
 ///
 /// The steps are named and logged at debug level with the id of their page: `menu`,
-/// `device`, `search`, `discover`, `choice`, `pair`, `settings.<page>`, `action`, `backup`,
-/// `log_level` and `store`.
+/// `device`, `advanced`, `search`, `address`, `discover`, `not_found`, `choice`, `pair`,
+/// `settings.<page>`, `action`, `backup`, `restore`, `log_level` and `store`.
 ///
 /// The running driver learns of the result from the store, see
 /// [`DeviceStore::changes`]. A setup that is aborted before its result is stored stores
@@ -306,8 +330,8 @@ pub trait DeviceSetup: Send + Sync + 'static {
 /// ([`Catalog::library`]), in every language it has. Their keys start with
 /// `setup.devices.`; [`with_texts`](Self::with_texts) changes single ones. The fields of the
 /// pages have the ids that the setup flows of existing drivers use: `action` in the menu,
-/// `device` on the device page, `address`, `choice` for the found devices, and `config` for
-/// the backup.
+/// `device` on the device page, `mode` on the advanced page, `address`, `choice` for the found
+/// devices, and `config` for the backup and the restore.
 ///
 /// ```no_run
 /// use ucr_integration::config::DeviceStore;
@@ -329,13 +353,12 @@ pub struct DeviceSetupFlow<S: DeviceSetup> {
     setup: S,
     devices: DeviceStore<S::Device>,
     texts: Catalog,
-    /// The fields the driver adds to the search page and the choice page.
-    search_fields: Vec<Field>,
+    /// The fields the driver adds to the choice page.
     choice_fields: Vec<Field>,
-    search_page: bool,
+    /// Whether the advanced setup offers to enter the address of a device.
+    address_entry: bool,
     select_many: bool,
     single_device: bool,
-    expert_options: bool,
     /// The log output, whose level the menu offers.
     #[cfg(feature = "logging")]
     log: Option<crate::logging::LogHandle>,
@@ -356,31 +379,20 @@ impl<S: DeviceSetup> DeviceSetupFlow<S> {
             setup,
             devices,
             texts: Catalog::library(),
-            search_fields: Vec::new(),
             choice_fields: Vec::new(),
-            search_page: true,
+            address_entry: true,
             select_many: false,
             single_device: false,
-            expert_options: false,
             #[cfg(feature = "logging")]
             log: None,
         }
     }
 
-    /// Adds a field to the search page, below the address. Its value is in
-    /// [`Search::values`] and in [`SetupUi::answers`].
+    /// For a driver that cannot look a device up by its address, such as one whose devices are
+    /// found through an account: the advanced setup does not offer to enter the address.
     #[must_use]
-    pub fn search_field(mut self, field: impl Into<Field>) -> Self {
-        self.search_fields.push(field.into());
-        self
-    }
-
-    /// Sets the devices up without the search page: the driver searches the network for them
-    /// at once, and the first page is the choice. When the driver finds nothing, the setup
-    /// fails as not found.
-    #[must_use]
-    pub fn without_search_page(mut self) -> Self {
-        self.search_page = false;
+    pub fn without_address_entry(mut self) -> Self {
+        self.address_entry = false;
         self
     }
 
@@ -405,7 +417,7 @@ impl<S: DeviceSetup> DeviceSetupFlow<S> {
     /// For a driver with one device, such as a hub, a server or an account: there is no
     /// device page, and the menu does not offer `add` or `remove`. `configure` and the own
     /// actions for a device get the one stored device, and a first setup replaces it. So does
-    /// a device returned by an own action without a device. A backup with more than one device
+    /// a device returned by an own action without a device. A restore with more than one device
     /// is refused.
     #[must_use]
     pub fn single_device(mut self) -> Self {
@@ -413,20 +425,8 @@ impl<S: DeviceSetup> DeviceSetupFlow<S> {
         self
     }
 
-    /// Adds a checkbox `expert` for enhanced options, as many drivers have: on the first page of
-    /// a first setup (the search page, or the choice page without one) and in the menu of a
-    /// later setup. The chosen action runs as without it; the driver shows more where it
-    /// wants: [`SettingsContext::expert`] in [`DeviceSetup::settings_form`],
-    /// [`SetupUi::expert`] in the pairing and the own actions, [`Search::expert`] in
-    /// [`DeviceSetup::discover`]. In the menu it counts for `add`, `configure`, `reset` and the
-    /// own actions.
-    #[must_use]
-    pub fn with_expert_options(mut self) -> Self {
-        self.expert_options = true;
-        self
-    }
-
-    /// Offers the log level in the menu of a later setup: the action `log_level`, the last one,
+    /// Offers the log level in the menu of an advanced later setup: the action `log_level`, the
+    /// last one,
     /// shows a page where the user can override the default log level, or set it back (see
     /// [`LogHandle::override_level`](crate::logging::LogHandle::override_level)).
     ///
@@ -444,22 +444,19 @@ impl<S: DeviceSetup> DeviceSetupFlow<S> {
         self
     }
 
-    /// The choice between setting up a new device and restoring a backup, for the first page of
-    /// a first setup. The first page of the library has it; a driver with a first page of its
-    /// own ([`DriverMetadata::with_setup_form`](crate::DriverMetadata::with_setup_form)) adds
-    /// it there to offer the restore. Its id is `setup_mode`, with the items `new`, selected,
-    /// and `restore`. A first page in `setup_data_schema` of `driver.json`
-    /// ([`DriverMetadata::from_json`](crate::DriverMetadata::from_json)) has this dropdown with
-    /// the same id and items to offer it; without it, a first setup never restores.
-    pub fn restore_field(&self) -> Field {
-        let text = |key: &str| self.texts.text(&format!("setup.devices.first.{key}"));
-        let items = [
-            (runner::NEW, text("new")),
-            (runner::RESTORE, text("restore")),
-        ];
-        Field::dropdown(runner::SETUP_MODE, text("label"), items)
-            .selected(runner::NEW)
-            .into()
+    /// The checkbox for the intro page that chooses the advanced setup: the address of a
+    /// device, restoring a backup, the backup, the log level, the driver's advanced menu
+    /// actions, and what the driver shows more where [`SettingsContext::expert`],
+    /// [`SetupUi::expert`] or [`Search::expert`] is `true`. Its id is `expert`, unticked.
+    ///
+    /// The Remote reads the intro page from `setup_data_schema` of `driver.json` when the
+    /// driver is installed: put the checkbox there, as the setup guide shows. This field is the
+    /// same checkbox for [`DriverMetadata::with_setup_form`](crate::DriverMetadata::with_setup_form),
+    /// with its label in every language of the library. Without the checkbox there is no
+    /// advanced setup, and the driver logs so when it binds.
+    pub fn advanced_field(&self) -> Field {
+        let label = self.texts.text("setup.devices.advanced.label");
+        Field::checkbox(runner::EXPERT, label, false)
     }
 
     /// Takes the texts of the pages from `texts` where it has their keys, and from the
@@ -479,7 +476,7 @@ impl<S: DeviceSetup> SetupFlow for DeviceSetupFlow<S> {
         runner::Run::new(self, ctx).run().await
     }
 
-    fn first_page_fields(&self) -> Vec<Field> {
-        vec![self.restore_field()]
+    fn intro_fields(&self) -> &'static [&'static str] {
+        &[runner::EXPERT]
     }
 }

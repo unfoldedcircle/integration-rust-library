@@ -7,26 +7,26 @@ that keeps the devices. Give it to `IntegrationBuilder::setup`. The options:
 
 | Option | What it does |
 |---|---|
-| `search_field(field)` | Adds a field to the search page, below the address. Its value is in `Search::values` and in `SetupUi::answers`. |
-| `without_search_page()` | No search page: `discover` searches the network at once, and the first page is the choice. Nothing found fails the setup as not found. |
+| `without_address_entry()` | The advanced setup offers no address: for a driver that can't look a device up by its address. |
 | `choice_field(field)` | Adds a field to the choice page, below the choice. Its value is in `SetupUi::answers` while the driver pairs. With such a field, the choice page is also shown for the one device at an entered address. |
 | `select_many()` | A checkbox per found device, with the id `choice.<device id>`. The chosen devices are paired and configured in turn and stored in one write; if one fails, none is stored. None ticked shows the page again. No effect with `single_device`. |
 | `single_device()` | One device: no device page, and the menu has no `add` and no `remove`. `configure` and the own actions for a device get the stored device; a first setup, `reset` and a device returned by an own action without a device replace it. A backup with more than one device is refused. |
-| `with_expert_options()` | A checkbox `expert` for enhanced options on the first page of a first setup and in the menu. The chosen action still runs; the driver shows more where `SettingsContext::expert`, `SetupUi::expert` or `Search::expert` is `true`. See [What the user sees](standard-flow.md#what-the-user-sees). |
-| `with_log_level(log)` | Feature `logging`. The menu of a later setup gets the action `log_level`, the last one, for a page where the user overrides the log level or sets it back (`logging::LogHandle::override_level`). |
+| `with_log_level(log)` | Feature `logging`. The menu of an advanced later setup gets the action `log_level`, the last one, for a page where the user overrides the log level or sets it back (`logging::LogHandle::override_level`). |
 | `with_texts(&catalog)` | Takes the texts of the pages from the catalog where it has their keys, and from the library otherwise. See [Texts and catalogs](#texts-and-catalogs). |
 
-The fields of the library pages have the ids of the setups of existing drivers: `action` in the menu, `expert` for
-the checkbox of the enhanced options, `device` on the device page, `address` on the search page, `choice` for the found devices, and `config` on the
-backup page.
+`advanced_field()` returns the checkbox `expert` of the advanced setup, with its label in every language of the library,
+for an intro page built with `DriverMetadata::with_setup_form`. The intro page in `driver.json` needs the same
+checkbox written out, see [The intro page](pages.md#the-intro-page).
 
-The backup is the list of devices as JSON, in the form the `DeviceStore` keeps them, in a text field to copy. A list
-pasted back replaces all devices. A text that is not a list of devices, a device without an id, or an id twice is
-refused on the same page, and nothing changes. The backup contains what the devices store, credentials included. A
-first setup can restore a backup as well: with `restore` as the value of `setup_mode` on the first page
-(`restore_field()`, or the same dropdown in `setup_data_schema` of `driver.json`, see
-[The standard flow](standard-flow.md#what-the-user-sees)), it shows the backup page empty, and the pasted list becomes
-the devices.
+The fields of the library pages have the ids of the setups of existing drivers: `expert` on the intro page, `mode` on
+the advanced page (`search`, `address`, `restore`), `action` in the menu, `device` on the device page, `address` on the
+address page, `choice` for the found devices, and `config` on the backup and the restore page.
+
+The backup is the list of devices as JSON, in the form the `DeviceStore` keeps them, in a text field to copy; it
+changes nothing. The restore page has the same field, empty: a list pasted there replaces all devices. A text that is
+not a list of devices, a device without an id, or an id twice is refused on the same page, and nothing changes. The
+backup contains what the devices store, credentials included. Both are in the advanced setup only; a first setup
+restores with the mode `restore` of the advanced page.
 
 ## `DeviceSetup`
 
@@ -37,11 +37,12 @@ The part of the setup that differs from driver to driver.
 | `type Device` | required | A configured device, as it is stored. Implements `config::DeviceConfig`: `Serialize`, `Deserialize`, `Clone`, `PartialEq`, an `id`, a `name`, and optionally `matches`, for a device with several ids. |
 | `type Found` | required | What `discover` knows of a device and `pair` needs. Often `Device` itself. |
 | `const SETTINGS_PAGES` | optional | The names of the settings pages, in their order. Each name is given to `settings_form` and `apply_settings`, and the page has the id `settings.<name>`. Default: `["settings"]`. |
-| `discover(&self, &Search)` | required, no page | The devices for what the user entered: the device at `Search::address`, or without one the devices in the network. Returns `Candidate`s. Nothing found, or an error of the kind `InvalidInput`, shows the search page again with the message; without a search page the setup fails as not found. Other errors end the setup. |
+| `search_form(&self, &SearchContext)` | optional, declared page | The pre-search page: what the search needs, such as an account or a region. Its values are in `Search::values`. In the advanced setup its fields follow the address on the address page. A field `address` of its own stays the driver's: `Search::address` is `None` on the normal path, and the address page leaves it out for the library's. Default: `None`, no page. |
+| `discover(&self, &Search)` | required, no page | The devices for what the user entered: the device at `Search::address`, or without one the devices in the network. Returns `Candidate`s. Nothing found, or an error of the kind `InvalidInput`, shows the pre-search page or the address page again with the message; without either, a page says that nothing was found, and its Next searches again. Other errors end the setup. |
 | `pair(&self, &mut SetupUi, Found)` | required, conversation | Sets the chosen device up and returns it as it is stored. A device that needs no pairing is returned at once. In a first setup or a reset, the configured devices are replaced only after the last step, so the running driver is still connected to them meanwhile: a device that accepts one connection only may need the driver to let go of it first. |
-| `settings_form(&self, page, &Device, &SettingsContext)` | optional, declared page | The form of the settings page for the device, or `None` to skip it. `SettingsContext::is_new()` is `true` after the pairing and `false` from the menu; `SettingsContext::expert()` is `true` when the user chose the enhanced options. Without I/O. Default: `None` for every page, so no settings pages and no `configure`. |
+| `settings_form(&self, page, &Device, &SettingsContext)` | optional, declared page | The form of the settings page for the device, or `None` to skip it. `SettingsContext::is_new()` is `true` after the pairing and `false` from the menu; `SettingsContext::expert()` is `true` in the advanced setup. Without I/O. Default: `None` for every page, so no settings pages and no `configure`. |
 | `apply_settings(&self, page, Device, &InputValues)` | optional, declared page | Returns the device with the values of the page. An error of the kind `InvalidInput`, also from `InputValues::parse`, shows the same page again with the message. Other errors end the setup. Default: the device unchanged. |
-| `menu_actions(&self)` | optional | The driver's own entries in the menu, after those of the library. An id of the library (`add`, `configure`, `remove`, `reset`, `backup_restore`) is left out, with an error in the log. Default: none. |
+| `menu_actions(&self)` | optional | The driver's own entries in the menu, after those of the library. An id of the library (`configure`, `add`, `remove`, `reset`, `backup`, `restore`, `log_level`) is left out, with an error in the log. Default: none. |
 | `action(&self, &mut SetupUi, action, Option<Device>)` | optional, conversation | Runs the own action with the id `action`. `device` is the device the user chose for an action made with `MenuAction::for_device`. Returns the device to store, or `None` to change nothing. Default: not supported. |
 | `merge(&self, &Device, Device)` | optional | The device to store in place of a stored one after the settings pages of a configured device or an own action, from the device as it is stored at that moment and the device of the setup. Keeps what the running driver stored meanwhile. Without I/O. Default: the device of the setup. |
 
@@ -80,8 +81,18 @@ What a settings page is built for, given to `settings_form`.
 | Method | Returns |
 |---|---|
 | `is_new()` | `true` after the pairing, `false` when the user configures the device from the menu. |
-| `expert()` | Whether the user chose the enhanced options (`with_expert_options`). |
+| `expert()` | Whether this is the advanced setup, ticked on the intro page. |
 | `SettingsContext::new(is_new, expert)` | A context for a unit test of `settings_form`. |
+
+## `SearchContext`
+
+What the pre-search page is built for, given to `search_form`.
+
+| Method | Returns |
+|---|---|
+| `adding()` | `true` when the user adds a device to the configured ones, `false` in a first setup or a reset. |
+| `expert()` | Whether this is the advanced setup. |
+| `SearchContext::new(adding, expert)` | A context for a unit test of `search_form`. |
 
 ## `Candidate`
 
@@ -91,15 +102,15 @@ to `pair`.
 
 ## `Search`
 
-What the user entered on the search page, for `discover`.
+What the user entered for the search, for `discover`.
 
 | Method | Returns |
 |---|---|
-| `address()` | The address without spaces around it, or `None` if the user left it empty: then search the network. Always `None` without a search page. |
-| `values()` | All values of the search page, those of `search_field` included, and of the first page. A value of the search page wins over one of the first page with the same id. |
+| `address()` | The address the user entered on the address page of the advanced setup, without spaces around it, or `None`: then search the network. |
+| `values()` | The values of the pre-search page or the address page, and of the intro page. A later page wins for the same id. |
 | `discovery()` | `discovery::Discovery`, to search the network with mDNS. |
 | `language()` | The language of the user, such as `en` or `de_CH`, if the Remote told it. |
-| `expert()` | Whether the user chose the enhanced options (`with_expert_options`). |
+| `expert()` | Whether this is the advanced setup. |
 
 ## `SetupUi`
 
@@ -111,8 +122,8 @@ The pages of a conversation, in `pair` and `action`. It shows pages and does not
 | `ask_again(message)` | Shows the form of the last `ask` again, unchanged, with the message, and returns the new values. The Remote keeps what the user entered. Without an `ask` before it in the same conversation, the setup fails with `Other` and an error in the log. |
 | `confirm(page)` | Shows a confirmation and returns when the user continues. To show it again with what went wrong, give it a `Confirmation::error`. A declined confirmation fails as aborted. |
 | `wait_for(page, work)` | Shows a confirmation while the work runs, and returns the value of the work when it is done, without waiting for the user. The next page or the result replaces the page. If the user continues first, the work goes on. Declined or aborted: the work is dropped, and it fails as aborted. No time limit of its own; the setup timeout applies if one is set. |
-| `answers()` | The values entered before the conversation: of the first page, the search page and the choice page; a later page wins for the same id. In an action, the values of the first page. |
-| `expert()` | Whether the user chose the enhanced options (`with_expert_options`): the conversation may ask for more. |
+| `answers()` | The values entered before the conversation: of the intro page, the pre-search or the address page and the choice page; a later page wins for the same id. In an action, the values of the intro page. |
+| `expert()` | Whether this is the advanced setup: the conversation may ask for more. |
 | `discovery()` | `discovery::Discovery`, to find devices in the network. |
 | `language()` | The language of the user, if the Remote told it. |
 | `text(key)` | The text of a key of the catalog given with `with_texts`, or else of the library, in every language that has it. |
@@ -127,7 +138,7 @@ The questions fail as aborted when the setup is aborted, and are cancel safe as 
 | `MenuAction::new(id, label)` | An action without a device, such as showing the information of a hub. `action` gets `None`. |
 | `MenuAction::for_device(id, label)` | An action for a configured device, which the user chooses on the device page after the menu. Offered only when a device is configured. |
 
-The id is the value of the field `action` of the menu, and is given to `DeviceSetup::action`.
+`.advanced()` on either offers the action only in the menu of the advanced setup. The id is the value of the field `action` of the menu, and is given to `DeviceSetup::action`.
 
 ## `SetupFlow` and `SetupContext`
 
@@ -136,7 +147,7 @@ A `SetupFlow` has one method, `run(&self, ctx: SetupContext)`. A function or clo
 
 | Method of `SetupContext` | What it does |
 |---|---|
-| `values()` | The values of the first page. |
+| `values()` | The values of the intro page. |
 | `reconfigure()` | Whether the driver is set up already and the user wants to change its configuration. |
 | `language()` | The language of the user, if the Remote told it. |
 | `ask(form)` | Shows a form and returns the values. |
@@ -213,7 +224,7 @@ them.
 | `SetupError::connection_refused(message)` | `ConnectionRefused` | It was found but cannot be reached. |
 | `SetupError::authorization(message)` | `AuthorizationError` | It rejected the credentials or the pairing. |
 | `SetupError::timeout(message)` | `Timeout` | It did not answer in time. |
-| `SetupError::invalid_input(message)` | `InvalidInput` | What the user entered cannot be used. In the standard flow it shows the search page or a settings page again; in a conversation or an own flow, use `ask_again` to let the user correct it. |
+| `SetupError::invalid_input(message)` | `InvalidInput` | What the user entered cannot be used. In the standard flow it shows the pre-search, the address or a settings page again; in a conversation or an own flow, use `ask_again` to let the user correct it. |
 | `SetupError::already_configured()` | `AlreadyConfigured` | The device is configured already. |
 | `SetupError::not_supported()` | `NotSupported` | The driver does not support what was asked for. |
 | `SetupError::aborted()` | `Aborted` | The setup was aborted. The questions return it; return it with `?`. |

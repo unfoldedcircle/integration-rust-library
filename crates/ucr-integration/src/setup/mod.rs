@@ -24,7 +24,8 @@ use tokio_util::sync::CancellationToken;
 use tracing::{debug, error};
 
 pub use self::devices::{
-    Candidate, DeviceSetup, DeviceSetupFlow, MenuAction, Search, SettingsContext, SetupUi,
+    Candidate, DeviceSetup, DeviceSetupFlow, MenuAction, Search, SearchContext, SettingsContext,
+    SetupUi,
 };
 pub use self::error::{SetupError, SetupErrorKind};
 pub use self::form::{Confirmation, DropdownField, Field, Form, NumberField, TextField};
@@ -63,7 +64,7 @@ pub(crate) const SETUP_PAGE_DELAY: Duration = Duration::from_millis(100);
 /// #     async fn pair(&self, _: &str) -> bool { true }
 /// # }
 /// async fn setup(mut ctx: SetupContext) -> Result<(), SetupError> {
-///     // The values of the first page, which the Remote shows from the driver metadata.
+///     // The values of the intro page, which the Remote shows from the driver metadata.
 ///     let address = ctx.values().text("address")?.to_owned();
 ///     let hub = Hub::connect(&address)
 ///         .await
@@ -106,10 +107,13 @@ pub trait SetupFlow: Send + Sync + 'static {
     /// Runs a setup from its start to its result.
     fn run(&self, ctx: SetupContext) -> impl Future<Output = Result<(), SetupError>> + Send;
 
-    /// Fields for the first page of the library, which a driver gets that gives no first page
-    /// (see [`IntegrationBuilder::setup`](crate::IntegrationBuilder::setup)). None by default.
-    fn first_page_fields(&self) -> Vec<Field> {
-        Vec::new()
+    /// The ids of the fields the flow reads from the intro page, the page of
+    /// `setup_data_schema` in the driver metadata. Binding logs a warning for each one the
+    /// intro page lacks (see [`IntegrationBuilder::setup`](crate::IntegrationBuilder::setup)).
+    /// None by default. A flow that runs another one, such as a
+    /// [`DeviceSetupFlow`], returns the ids of the inner flow.
+    fn intro_fields(&self) -> &'static [&'static str] {
+        &[]
     }
 }
 
@@ -261,8 +265,8 @@ impl SetupContext {
         self.request.language.as_deref()
     }
 
-    /// The values of the first page, which the Remote shows before the flow starts. That page
-    /// is part of the driver metadata, see
+    /// The values of the intro page, which the Remote shows before the flow starts. That page
+    /// is `setup_data_schema` of the driver metadata, see
     /// [`DriverMetadata::with_setup_form`](crate::DriverMetadata::with_setup_form).
     pub fn values(&self) -> &InputValues {
         &self.request.values

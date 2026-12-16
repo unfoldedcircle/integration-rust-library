@@ -3,21 +3,34 @@
     "devices": {
       "address": {
         "label": "Dirección",
-        "note": "Deja la dirección vacía para buscar dispositivos en la red.",
-        "search": "Buscar",
-        "title": "Modo de instalación"
+        "missing": "Introduce la dirección del dispositivo.",
+        "note": "Introduce la dirección IP o el nombre de host del dispositivo.",
+        "title": "Dirección del dispositivo"
+      },
+      "advanced": {
+        "address": "Introducir la dirección",
+        "label": "Configuración avanzada",
+        "mode": "Configuración",
+        "restore": "Restaurar una copia de seguridad",
+        "search": "Buscar en la red",
+        "title": "Configuración avanzada"
       },
       "backup": {
         "config": "Dispositivos configurados",
         "label": "Copia de seguridad",
-        "note": "Copia el texto de abajo para guardar una copia de seguridad de los dispositivos configurados. Para restaurar una copia de seguridad, sustituye el texto por ella y continúa: reemplaza todos los dispositivos configurados.",
-        "title": "Copia de seguridad y restauración"
+        "note": "Copia el texto de abajo para guardar una copia de seguridad de los dispositivos configurados.",
+        "title": "Copia de seguridad"
       },
       "choice": {
         "label": "Dispositivo",
         "title": "Selecciona tu dispositivo"
       },
+      "configured": {
+        "note": "Los dispositivos encontrados ya están configurados. Enciende el dispositivo que quieres añadir y selecciona Siguiente para buscar de nuevo.",
+        "title": "No se encontró ningún dispositivo nuevo"
+      },
       "error": {
+        "all_configured": "Los dispositivos encontrados ya están configurados.",
         "configured_as": "Este dispositivo ya está configurado como {name}.",
         "empty_id": "Un dispositivo de la copia de seguridad no tiene ID.",
         "id_twice": "Un dispositivo aparece más de una vez en la copia de seguridad.",
@@ -27,16 +40,7 @@
         "not_in_list": "Esta opción no está en la lista.",
         "not_stored": "No se ha podido guardar la configuración.",
         "not_valid": "Los valores no son válidos.",
-        "one_device": "Este controlador tiene un dispositivo: la copia de seguridad tiene más de uno.",
-        "only_enhanced": "Sin las opciones avanzadas no hay nada que configurar."
-      },
-      "expert": {
-        "options": "Configurar opciones avanzadas"
-      },
-      "first": {
-        "label": "Configuración",
-        "new": "Configurar un dispositivo nuevo",
-        "restore": "Restaurar una copia de seguridad"
+        "one_device": "Este controlador tiene un dispositivo: la copia de seguridad tiene más de uno."
       },
       "log_level": {
         "default": "Predeterminado ({level})",
@@ -46,15 +50,21 @@
       "menu": {
         "action": "Acción",
         "add": "Añadir un dispositivo nuevo",
-        "backup_restore": "Hacer una copia de seguridad o restaurar la configuración",
+        "backup": "Hacer una copia de seguridad de la configuración",
         "configure": "Configurar un dispositivo",
         "devices": "Dispositivos configurados",
         "log_level": "Cambiar el nivel de registro",
         "remove": "Quitar un dispositivo",
         "reset": "Restablecer la configuración y volver a configurar",
+        "restore": "Restaurar una copia de seguridad",
         "title": "Modo de configuración"
       },
+      "not_found": {
+        "note": "Enciende el dispositivo y asegúrate de que está en la misma red que el Remote. Selecciona Siguiente para buscar de nuevo.",
+        "title": "No se ha encontrado ningún dispositivo"
+      },
       "restore": {
+        "config": "Copia de seguridad",
         "note": "Pega el texto de una copia de seguridad de los dispositivos de este controlador y continúa. Se convierte en los dispositivos configurados.",
         "title": "Restaurar una copia de seguridad"
       }
@@ -63,10 +73,6 @@
       "invalid_value": "El valor de {field} no es válido.",
       "missing_value": "Falta el valor de {field}.",
       "unexpected": "La configuración ha fallado de forma inesperada."
-    },
-    "start": {
-      "text": "Selecciona Siguiente para iniciar la configuración.",
-      "title": "Configuración"
     }
   }
 }
