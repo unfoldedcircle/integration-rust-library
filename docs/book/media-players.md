@@ -121,9 +121,10 @@ invalid parameter with a bad request (400): `volume` above 100, an unknown repea
 | `Record`, `MyRecordings`, `Live`, `Eject`, `OpenClose`, `AudioTrack`, `Subtitle` | |
 | `PlayMedia { media_id, media_type, action }` | an item, usually one browsing returned; `action` `None` means now |
 | `ClearPlaylist` | |
+| `Join { members }`, `Unjoin`, `UnjoinMembers { members }` | see [speaker groups](#speaker-groups) |
 | `Simple(name)` | a simple command of the entity |
 
-`Seek` and `PlayMedia` may get more fields later, so match them with `..`. The library does not check a command
+`Seek`, `PlayMedia`, `Join` and `UnjoinMembers` may get more fields later, so match them with `..`. The library does not check a command
 against the features of the entity: a handler answers what it does not support with `CommandError::NotImplemented`.
 
 A command id that is not a command of the Integration API reaches the handler as `Simple`, with its name. This is how
@@ -152,6 +153,52 @@ assert_eq!(
 The way back is `name()`: the command id of the API, such as `play_pause`, for log lines and error texts, also of a
 command the driver doesn't support. Every typed command has it, `SwitchCommand` and `RemoteCommand` as well; a simple
 command is its name.
+
+## Speaker groups
+
+A player with the feature `Grouping` can play in sync with other players, as multi-room audio systems offer. The
+Integration API for it is new and not released yet; a Remote that does not know it ignores the feature and the
+attributes.
+
+A driver reports two lists of `GroupMember`, a player with its entity id and a name:
+
+```rust
+handle
+    .update(
+        MediaPlayerUpdate::new()
+            .group_members([
+                GroupMember::new("media_player.living_room").with_name("Living room"),
+                GroupMember::new("media_player.kitchen").with_name("Kitchen"),
+            ])
+            .group_candidates([GroupMember::new("media_player.bedroom").with_name("Bedroom")]),
+    )
+    .await?;
+```
+
+- `group_members` are the players of the group, this player included, with the leader first if the device has one.
+  No players means the player is not grouped. Every player of a group reports the same members.
+- `group_candidates` are the players this one can be grouped with: without this player, and with the ones that are
+  members already. The driver decides which players fit together. A Remote offers this list to the user.
+- **When a group changes, update every player that joined, left or stayed.** A Remote shows the group of each player
+  from that player's own members.
+- A player in these lists is any player the driver offers. A Remote does not need to have it configured: it shows the
+  name of the `GroupMember` for a player it has not configured, and the name of the entity for a configured one.
+
+The library sends all members and candidates given; the Remote limits their number. A name is cut to 64 characters, with
+a warning.
+
+The commands:
+
+| Command | What the driver does |
+| --- | --- |
+| `Join { members }` | Adds the players to the group of this player, which keeps playing. Members that are in the group stay. |
+| `Unjoin` | This player leaves its group. Not an error if it is not grouped. |
+| `UnjoinMembers { members }` | Removes the players from the group of this player, which stays in it. |
+
+`members` are entity ids. The library answers a value that is not a list of texts with a bad request (400) and does not
+check the number of players. They can be players the
+Remote has not configured, so answer one the driver does not know with `CommandError::NotFound`. On the wire,
+`Unjoin` and `UnjoinMembers` are the one command `unjoin`, without and with `group_members`.
 
 ## The play position
 

@@ -11,6 +11,10 @@ _Changes in the next release_
 
 ### Added
 
+- Speaker groups for the media player, for the Integration API that is in preparation: the feature
+  `MediaPlayerFeature::Grouping`, `GroupMember`, `MediaPlayerUpdate::group_members` and `group_candidates`, and the
+  commands `MediaPlayerCommand::Join`, `Unjoin` and `UnjoinMembers`. A group member can be a player a Remote has not
+  configured. The library sends at most 64 characters of a name and does not limit the lists.
 - `logging::Filter`: log levels in the syntax of `RUST_LOG`, such as `info,my_driver=debug`. `LogHandle::set_filter`
   sets one while the driver runs, `override_filter` keeps it as an override in `log_level.json`, and
   `overridden_filter` returns it. A filter is laid over `RUST_LOG` by target: it replaces the default level if it has

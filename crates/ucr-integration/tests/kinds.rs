@@ -13,6 +13,9 @@ use ucr_integration::entity::{
     CommandError, EntityHandle, Light, LightCommand, LightFeature, LightState, LightUpdate,
     NoCommands, Sensor, SensorDeviceClass, SensorState, SensorUpdate,
 };
+use ucr_integration::entity::{
+    GroupMember, MediaPlayer, MediaPlayerCommand, MediaPlayerFeature, MediaPlayerUpdate,
+};
 use ucr_integration::entity::{Remote, RemoteCommand};
 use ucr_integration::entity::{Webview, WebviewAuth, WebviewState};
 use ucr_integration_testing::RemoteSimulator;
@@ -115,6 +118,95 @@ async fn a_light_and_a_sensor() {
     sensor.update(SensorUpdate::new().no_value()).await.unwrap();
     let event = remote.expect_event("entity_change").await.unwrap();
     assert_eq!(event["msg_data"]["attributes"], json!({ "value": null }));
+}
+
+#[tokio::test]
+async fn a_media_player_reports_its_group_and_gets_the_group_commands() {
+    let driver = Driver::start().await;
+    let commands = Arc::new(Mutex::new(Vec::new()));
+    let seen = commands.clone();
+    let player = MediaPlayer::entity("media_player.living_room", "Living room")
+        .with_features([MediaPlayerFeature::Grouping])
+        .with_attributes(
+            MediaPlayerUpdate::new()
+                .group_members([])
+                .group_candidates([GroupMember::new("media_player.kitchen").with_name("Kitchen")]),
+        );
+    let handler = move |player: EntityHandle<MediaPlayer>, command: MediaPlayerCommand| {
+        let seen = seen.clone();
+        async move {
+            seen.lock().unwrap().push(command.clone());
+            if let MediaPlayerCommand::Join { members, .. } = command {
+                let group = std::iter::once(
+                    GroupMember::new("media_player.living_room").with_name("Living room"),
+                )
+                .chain(members.into_iter().map(GroupMember::new));
+                let update = MediaPlayerUpdate::new().group_members(group);
+                player.update(update).await.ok();
+            }
+            Ok::<(), CommandError>(())
+        }
+    };
+    driver.handle.add_entity(player, handler).await.unwrap();
+
+    let mut remote = RemoteSimulator::connect(driver.addr).await.unwrap();
+    remote.request("subscribe_events", None).await.unwrap();
+    common::drain(&mut remote).await;
+
+    // The feature and the group attributes are part of the definition.
+    let response = remote
+        .request("get_available_entities", None)
+        .await
+        .unwrap();
+    let entity = &response["msg_data"]["available_entities"][0];
+    assert_eq!(entity["features"], json!(["grouping"]));
+
+    // A player the Remote has not configured can be joined; the group comes back.
+    let join = command(
+        "media_player.living_room",
+        "join",
+        json!({ "group_members": ["media_player.kitchen"] }),
+    );
+    let response = remote.request("entity_command", join).await.unwrap();
+    assert_eq!(response["code"], 200);
+    let event = remote.expect_event("entity_change").await.unwrap();
+    assert_eq!(
+        event["msg_data"]["attributes"],
+        json!({ "group_members": [
+            { "entity_id": "media_player.living_room", "name": "Living room" },
+            { "entity_id": "media_player.kitchen" }
+        ]})
+    );
+
+    // `unjoin` is two commands: with and without members.
+    let remove = command(
+        "media_player.living_room",
+        "unjoin",
+        json!({ "group_members": ["media_player.kitchen"] }),
+    );
+    let response = remote.request("entity_command", remove).await.unwrap();
+    assert_eq!(response["code"], 200);
+    let leave = command("media_player.living_room", "unjoin", json!({}));
+    let response = remote.request("entity_command", leave).await.unwrap();
+    assert_eq!(response["code"], 200);
+    assert!(matches!(
+        &commands.lock().unwrap()[..],
+        [
+            MediaPlayerCommand::Join { .. },
+            MediaPlayerCommand::UnjoinMembers { .. },
+            MediaPlayerCommand::Unjoin
+        ]
+    ));
+
+    // A member list of the wrong type is answered by the library.
+    let text = command(
+        "media_player.living_room",
+        "join",
+        json!({ "group_members": "media_player.kitchen" }),
+    );
+    let response = remote.request("entity_command", text).await.unwrap();
+    assert_eq!(response["code"], 400);
+    assert_eq!(commands.lock().unwrap().len(), 3);
 }
 
 #[tokio::test]
