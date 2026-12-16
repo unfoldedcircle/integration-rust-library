@@ -35,7 +35,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-96f995c1.js";
+            window.path_to_searchindex_js = "searchindex-ddf3a75e.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-2042b890.js"></script>
@@ -563,7 +563,8 @@ gets fewer changes, never wrong ones: a device that was added and removed meanwh
 <p>In the standard flow the setup changes the list. The driver uses <code>update</code> for what it learns itself: it changes the
 device as it is stored at that moment, so new credentials that a setup stored meanwhile are not overwritten with an
 older copy, as they would be with <code>get</code> and <code>add_or_update</code>. The other way round, a setup that configures a device
-keeps what the driver stored meanwhile only through <code>DeviceSetup::merge</code>, see the
+keeps what the driver stored meanwhile only through <code>DeviceSetup::merge</code>, also when it pairs a configured device again,
+see the
 <a href="setup/reference.html">setup reference</a>.</p>
 <p>A change is in the file before the list shows it, and a write that has started completes even if its future is
 dropped: the file and the list always agree. A store is cheap to clone; the clones are the same list.</p>
