@@ -209,8 +209,8 @@ level or set it back, apply the choice and complete the setup, without a device 
 After the user chose an action for a device in the menu, `configure`, `remove` or an own action
 for a device, the standard flow SHALL show a page with the configured devices in a field
 `device`, for `configure` only those with settings pages, and apply the action to the chosen
-one. With one device to choose from, the page SHALL be skipped. Other actions SHALL show no
-device page.
+one. With one device to choose from, the page SHALL be skipped, except for `remove`. Other
+actions SHALL show no device page.
 
 #### Scenario: Two devices to configure
 - **WHEN** two configured devices have settings pages and the user chooses `configure`
@@ -218,7 +218,7 @@ device page.
 
 #### Scenario: One device
 - **WHEN** one device is configured and the user chooses `remove`
-- **THEN** that device is removed without a device page
+- **THEN** the device page lists that device, and it is removed only after the user confirms the page
 
 #### Scenario: An action for all devices
 - **WHEN** the user chooses `backup_restore`, `add`, `reset` or an own action without a device
@@ -361,3 +361,14 @@ pairing.
 #### Scenario: A new device
 - **WHEN** a first setup starts with `setup_mode` `new`
 - **THEN** the search page is shown
+
+### Requirement: What the driver stores during a setup is kept
+When the standard flow stores a device in place of a stored device with the same id after the
+settings pages of a configured device or an own menu action, it SHALL store the result of
+`DeviceSetup::merge` of the device as it is stored at that moment and the device of the setup,
+in the same change of the store. The default of `merge` SHALL be the device of the setup. A
+paired, restored or new device SHALL be stored without `merge`.
+
+#### Scenario: An address learned during the settings pages
+- **WHEN** the driver stores a new address of a device while the user is on its settings page, and its `merge` keeps the stored address
+- **THEN** the device is stored with the settings of the page and the new address
