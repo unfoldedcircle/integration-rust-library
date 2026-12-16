@@ -17,7 +17,6 @@
       },
       "backup": {
         "config": "Skonfigurowane urządzenia",
-        "label": "Kopia zapasowa",
         "note": "Skopiuj poniższy tekst, aby zachować kopię zapasową skonfigurowanych urządzeń.",
         "title": "Kopia zapasowa"
       },

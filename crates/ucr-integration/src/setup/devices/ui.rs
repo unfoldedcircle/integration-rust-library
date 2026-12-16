@@ -248,12 +248,30 @@ impl SettingsContext {
 pub struct SearchContext {
     pub(super) adding: bool,
     pub(super) expert: bool,
+    pub(super) address_page: bool,
 }
 
 impl SearchContext {
     /// The context of a pre-search page in a test of a driver's `search_form`.
     pub fn new(adding: bool, expert: bool) -> Self {
-        Self { adding, expert }
+        Self {
+            adding,
+            expert,
+            address_page: false,
+        }
+    }
+
+    /// The context of the address page of the advanced setup, which shows the fields after
+    /// the library's address.
+    #[must_use]
+    pub fn for_address_page(mut self) -> Self {
+        self.address_page = true;
+        self
+    }
+
+    /// `true` for the address page of the advanced setup, `false` for the pre-search page.
+    pub fn address_page(&self) -> bool {
+        self.address_page
     }
 
     /// `true` when the user adds a device to the configured ones, `false` in a first setup and a

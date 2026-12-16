@@ -17,7 +17,6 @@
       },
       "backup": {
         "config": "Configured devices",
-        "label": "Backup",
         "note": "Copy the text below to keep a backup of the configured devices.",
         "title": "Backup"
       },

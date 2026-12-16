@@ -23,7 +23,7 @@ and developers alike (#22, feedback from a real Remote, and the maintainer):
 - **One normal path, discovery only:** intro page → an optional page of the driver with what the
   search needs → discovery → choose the device → pairing → settings. No address field, no restore.
   A search that finds nothing shows a help page that searches again.
-- **An advanced setup for the rest,** chosen with one checkbox `expert` on the intro page: enter an
+- **An advanced setup for the rest,** chosen with one checkbox `uc.expert` on the intro page: enter an
   address, restore a backup, back up, the log level, and the driver's enhanced settings pages.
   It replaces `with_expert_options` and the `expert` checkboxes on the search page and the menu.
 - **A pre-search hook** `DeviceSetup::search_form`: a page of the driver before discovery for
@@ -34,7 +34,7 @@ and developers alike (#22, feedback from a real Remote, and the maintainer):
   (an empty field to paste into) are two actions.
 - **No made-up intro page:** a setup flow without `setup_data_schema` is not used, and `bind`
   logs a warning; `package.sh` warns when `driver.json` has no `setup_data_schema`. `bind` also
-  warns when the intro page of a standard flow has no `expert` checkbox.
+  warns when the intro page of a standard flow has no `uc.expert` checkbox.
 - **The setup guide gets a chapter with a diagram of every page,** who builds it, and when it
   shows: a first setup (normal, advanced, with a pre-search page), a later setup, and a driver
   without setup.

@@ -94,7 +94,7 @@ impl Integration {
             mdns: None,
             discovery: None,
             setup: None,
-            intro_fields: &[],
+            intro_fields: Vec::new(),
             setup_timeout: None,
             command_timeout: Duration::from_secs(10),
             config: Config {
@@ -274,7 +274,7 @@ pub struct IntegrationBuilder {
     discovery: Option<Arc<dyn MdnsProvider>>,
     setup: Option<ErasedFlow>,
     // The ids of the fields the flow reads from the intro page.
-    intro_fields: &'static [&'static str],
+    intro_fields: Vec<String>,
     setup_timeout: Option<Duration>,
     command_timeout: Duration,
     config: Config,

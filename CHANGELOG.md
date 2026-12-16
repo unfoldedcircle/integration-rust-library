@@ -19,7 +19,7 @@ _Changes in the next release_
 - For the tests of a command handler, with the feature `testing`: `EntityHandle::for_test(id)` returns a handle of no
   running driver and the `ReportedUpdates` of it. `CommandError::status` is public, and `Entity::definition()` returns
   the definition as a Remote receives it.
-- The advanced setup of the standard setup flow: the checkbox `expert` on the intro page (`DeviceSetupFlow::advanced_field`
+- The advanced setup of the standard setup flow: the checkbox `uc.expert` on the intro page (`DeviceSetupFlow::advanced_field`
   gives it, or `driver.json` has it) chooses it. A first setup then shows the advanced page with the mode `search`,
   `address` (unless `without_address_entry`) or `restore`; the menu of a later setup adds `backup`, `restore`,
   `log_level` and the own actions made with `MenuAction::advanced()`. The driver shows more where
@@ -27,6 +27,7 @@ _Changes in the next release_
   `DeviceSetup::settings_form` takes a `SettingsContext` with `is_new` and `expert` instead of `is_new: bool`.
 - `DeviceSetup::search_form(&SearchContext)`: a page of the driver before the search, for what the search needs, such
   as an account. Its values reach `discover`; a rejection shows it again with the message.
+  `SearchContext::address_page` tells whether the fields are for the address page of the advanced setup.
 - The guide has a chapter "The pages of a setup" with a picture of the pages of each path and who makes them.
 - `DeviceConfig::matches(id)`, by default `self.id() == id`: a device with several ids, or whose id changes with a
   firmware update, knows each of them. When the standard setup flow adds a device, it leaves out found devices that
@@ -37,7 +38,8 @@ _Changes in the next release_
   comes from the clock of the driver's host. The porting guide names every case in which `Wanted::woken` fires.
 - For the tests of a driver: the feature `testing` adds `setup::SetupScript`, a setup without a Remote whose pages are
   answered from a script and recorded (`ShownPage`). It gives the `SetupUi` for `pair` and `action`, the `Search` for
-  `discover`, and a `SetupContext` for an own flow. `RemoteSimulator::start_setup` runs a whole setup through a
+  `discover` (`search` for the normal path, `address_search` for the address page), and a `SetupContext` for an own
+  flow. `RemoteSimulator::start_setup` runs a whole setup through a
   `SetupSession`: `next`, `expect_page`, `expect_result`, `answer`, `confirm`, `decline` and `abort`.
 - A cookbook as an mdbook (`docs/book`), published on GitHub Pages at
   <https://unfoldedcircle.github.io/integration-rust-sdk/>: a quick start, chapters on entities, devices and their
@@ -221,10 +223,15 @@ _Changes in the next release_
 ### Changed
 
 - The standard setup flow searches the network without showing an address field: the address, the backup, the
-  restore and the log level are in the advanced setup, which the checkbox `expert` on the intro page chooses. For
+  restore and the log level are in the advanced setup, which the checkbox `uc.expert` on the intro page chooses. For
   drivers on `main`: `search_field` is replaced by `DeviceSetup::search_form`, `without_search_page` by
   `without_address_entry`, `with_expert_options` by the checkbox on the intro page, `backup_restore` by `backup` and
   `restore`; `restore_field`, the `setup_mode` dropdown and `SetupFlow::first_page_fields` are gone.
+  `SetupFlow::intro_fields` returns a `Vec<String>`, so a flow that wraps another can add its own ids.
+- The fields of the standard setup flow have ids with the prefix `uc.`, such as `uc.address`, `uc.action` and
+  `uc.choice`, in `setup::field_ids`: a field of the driver with the same id, such as a note `info` on the
+  pre-search page, is no longer left out of the address page. A field of the driver whose id starts with `uc.` is
+  left out, with an error in the log. Tests that answer the library's pages use the new ids.
 - `run_until_shutdown`: a second Ctrl-C or SIGTERM while the driver shuts down ends the process at once, with exit code
   130 or 143. Before, tokio kept the signal handler, and a shutdown that hung needed `kill -9`.
 - `logging::init`: an empty `RUST_LOG` counts as not set, and empty entries, such as the one after `info,`, are left
@@ -261,7 +268,7 @@ _Changes in the next release_
   Remote could keep the `UNAVAILABLE`. An unreachable device still makes its entities unavailable.
 - A driver with a setup flow and without an intro page (`setup_data_schema`) does not use the flow and logs a
   warning: the Integration API sets such a driver up without a setup. A standard flow whose intro page lacks the
-  checkbox `expert` logs that there is no advanced setup. The template's `driver.json` has an intro page with it, and
+  checkbox `uc.expert` logs a warning that names the missing field. The template's `driver.json` has an intro page with it, and
   `package.sh` warns about a `driver.json` without one. The rustdoc of `DriverMetadata::with_setup_form` says to keep
   that page static and to give it in `driver.json`, which the Remote reads at the installation.
 - The examples listen on ports of their own, 9091 to 9100, so that several can be configured on one Remote, and

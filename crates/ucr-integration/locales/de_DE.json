@@ -17,7 +17,6 @@
       },
       "backup": {
         "config": "Konfigurierte Geräte",
-        "label": "Sicherung",
         "note": "Den Text unten kopieren, um eine Sicherung der konfigurierten Geräte aufzubewahren.",
         "title": "Sichern"
       },

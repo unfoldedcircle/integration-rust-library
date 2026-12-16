@@ -17,7 +17,6 @@
       },
       "backup": {
         "config": "Dispositivi configurati",
-        "label": "Backup",
         "note": "Copia il testo qui sotto per conservare un backup dei dispositivi configurati.",
         "title": "Backup"
       },

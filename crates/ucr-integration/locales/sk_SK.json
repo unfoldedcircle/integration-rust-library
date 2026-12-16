@@ -17,7 +17,6 @@
       },
       "backup": {
         "config": "Nakonfigurované zariadenia",
-        "label": "Záloha",
         "note": "Skopírujte text nižšie, aby ste si uchovali zálohu nakonfigurovaných zariadení.",
         "title": "Záloha"
       },

@@ -92,7 +92,8 @@ script gives the driver what the standard flow would:
 
 | Method | For |
 | --- | --- |
-| `search(values)` | the `Search` of `DeviceSetup::discover`, with the values of the pre-search or the address page; `address` is the address |
+| `search(values)` | the `Search` of `DeviceSetup::discover` on the normal path, with the values of the pre-search page and no address |
+| `address_search(address, values)` | the `Search` of the address page of the advanced setup, with the address the user entered |
 | `ui()` | the `SetupUi` of `DeviceSetup::pair` and `DeviceSetup::action` |
 | `context()` | the `SetupContext` of a `SetupFlow` of its own |
 
@@ -103,9 +104,9 @@ From the tests of the library, a pairing with a wrong PIN, and an action that sh
 async fn pairing_asks_again_after_a_wrong_pin() {
     let tvs = TvSetup::default();
 
-    // `discover` with the address the user entered.
+    // `discover` with the address the user entered on the address page.
     let script = SetupScript::new();
-    let search = script.search([("address", "10.0.0.3")].into_iter().collect());
+    let search = script.address_search("10.0.0.3", Default::default());
     let found = tvs.discover(&search).await.unwrap();
     assert_eq!(found.len(), 1);
 
@@ -135,7 +136,7 @@ The answers:
 | `wait(page)` | lets a page of `wait_for` wait until its work is done |
 | `abort(page)` | aborts the setup on the page: the question fails as aborted, and the abort signal fires |
 
-And what the setup is: `reconfigure()`, `first_page(values)` (the values of the intro page), `answers(values)` (the values entered before a
+And what the setup is: `reconfigure()`, `intro(values)` (the values of the intro page), `answers(values)` (the values entered before a
 conversation, `SetupUi::answers`), `language("de")`, `expert()` for the advanced setup, and `texts(catalog)` for
 `SetupUi::text`. `shown()` returns the pages shown so far, each with its `id`, `title`, `error`, `is_confirmation` and
 `fields`.
@@ -232,7 +233,7 @@ Remote, and answers pings.
 
 ### A setup flow
 
-`start_setup(reconfigure, first_page)` starts a setup as the Remote does after its intro page, and returns a session
+`start_setup(reconfigure, intro)` starts a setup as the Remote does after its intro page, and returns a session
 that answers the pages. The driver's page ids are not sent to the Remote, so the session knows a page by its English
 title. From
 [`tests/setup.rs`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/tests/setup.rs):

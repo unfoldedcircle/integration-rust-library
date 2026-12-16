@@ -64,7 +64,7 @@ use crate::{IntegrationHandle, Text};
 pub struct SetupScript {
     state: Arc<Mutex<State>>,
     reconfigure: bool,
-    first_page: InputValues,
+    intro: InputValues,
     answers: InputValues,
     language: Option<String>,
     expert: bool,
@@ -146,8 +146,8 @@ impl SetupScript {
 
     /// The values of the intro page, see [`SetupContext::values`].
     #[must_use]
-    pub fn first_page(mut self, values: InputValues) -> Self {
-        self.first_page = values;
+    pub fn intro(mut self, values: InputValues) -> Self {
+        self.intro = values;
         self
     }
 
@@ -187,7 +187,7 @@ impl SetupScript {
         let (_, replies) = mpsc::channel(1);
         let request = SetupRequest {
             reconfigure: self.reconfigure,
-            values: self.first_page.clone(),
+            values: self.intro.clone(),
             language: self.language.clone(),
             page_delay: Duration::ZERO,
         };
@@ -220,11 +220,16 @@ impl SetupScript {
         ui
     }
 
-    /// The search for these values of the pre-search or the address page: the address is the
-    /// value `address`.
+    /// The search of the normal path, with the values of the pre-search page: it has no
+    /// address, also with a field `address` of the driver.
     pub fn search(&self, values: InputValues) -> Search {
-        let address = values.get("address").map(str::to_owned);
-        Search::new(&self.context(), values, address.as_deref(), self.expert)
+        Search::new(&self.context(), values, None, self.expert)
+    }
+
+    /// The search of the address page of the advanced setup: the address the user entered,
+    /// and the values of the driver's fields on that page.
+    pub fn address_search(&self, address: &str, values: InputValues) -> Search {
+        Search::new(&self.context(), values, Some(address), self.expert)
     }
 
     /// The pages shown so far, in order.
@@ -442,7 +447,7 @@ mod tests {
         let answers: InputValues = [("volume", "true")].into_iter().collect();
         let script = SetupScript::new()
             .reconfigure()
-            .first_page(first)
+            .intro(first)
             .answers(answers)
             .language("de")
             .expert();
@@ -455,8 +460,13 @@ mod tests {
         assert!(ui.expert());
         assert!(ui.answers().checked("volume"));
 
-        let search = script.search([("address", " 10.0.0.5 ")].into_iter().collect());
+        let search = script.address_search(" 10.0.0.5 ", InputValues::default());
         assert_eq!(search.address(), Some("10.0.0.5"));
+        // A field `address` of the pre-search page is the driver's own.
+        let values: InputValues = [("address", "10.0.0.6")].into_iter().collect();
+        let search = script.search(values);
+        assert_eq!(search.address(), None);
+        assert_eq!(search.values().get("address"), Some("10.0.0.6"));
         assert!(search.expert());
         // The values of the intro page are in the search as well.
         assert_eq!(search.values().get("token"), Some("abc"));

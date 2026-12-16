@@ -17,7 +17,6 @@
       },
       "backup": {
         "config": "Konfigurierti Grät",
-        "label": "Sicherig",
         "note": "Kopier dr Text unde, zum e Sicherig vo de konfigurierte Grät z bhalte.",
         "title": "Sichere"
       },

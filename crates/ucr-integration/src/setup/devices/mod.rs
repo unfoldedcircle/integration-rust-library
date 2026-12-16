@@ -16,6 +16,36 @@ use crate::Text;
 use crate::config::{DeviceConfig, DeviceStore};
 use crate::i18n::Catalog;
 
+/// The ids of the fields of the [`DeviceSetupFlow`], for `driver.json` and for tests that
+/// answer its pages. Each starts with [`PREFIX`](field_ids::PREFIX), so it can't clash with a
+/// field of the driver on the same page.
+pub mod field_ids {
+    /// The start of every id of a field of the library. A field of the driver whose id starts
+    /// with it is left out of the pre-search page and the page of the choice, with an error in
+    /// the log.
+    pub const PREFIX: &str = "uc.";
+    /// The checkbox of the intro page that chooses the advanced setup, see
+    /// [`DeviceSetupFlow::advanced_field`](super::DeviceSetupFlow::advanced_field).
+    pub const EXPERT: &str = "uc.expert";
+    /// The action chosen in the menu, such as `add` or an own action.
+    pub const ACTION: &str = "uc.action";
+    /// The device of a menu action for one device.
+    pub const DEVICE: &str = "uc.device";
+    /// The choice of the advanced page: `search`, `address` or `restore`.
+    pub const MODE: &str = "uc.mode";
+    /// The address on the address page.
+    pub const ADDRESS: &str = "uc.address";
+    /// The device chosen of those found. Where several can be chosen, each has a checkbox with
+    /// the id `uc.choice.<device id>`.
+    pub const CHOICE: &str = "uc.choice";
+    /// The text of the backup on the backup and the restore page.
+    pub const CONFIG: &str = "uc.config";
+    /// The level on the log level page.
+    pub const LOG_LEVEL: &str = "uc.log_level";
+    /// The note at the top of a page.
+    pub(super) const INFO: &str = "uc.info";
+}
+
 /// A device a user can set up, as [`DeviceSetup::discover`] found it.
 #[derive(Debug, Clone)]
 pub struct Candidate<T> {
@@ -150,9 +180,11 @@ pub trait DeviceSetup: Send + Sync + 'static {
     /// in [`Search::values`] and [`SetupUi::answers`]. On the address page of the advanced
     /// setup its fields follow the address. The flow shows the page with the id `search`.
     ///
-    /// A field `address` on this page is the driver's own: its value is in [`Search::values`],
-    /// and [`Search::address`] stays `None` on the normal path. On the address page it is left
-    /// out, as the library's field `address` takes its place.
+    /// The ids of the library's fields start with `uc.` ([`field_ids`]), so a field such as
+    /// `address` or `info` is the driver's own: its value is in [`Search::values`], and
+    /// [`Search::address`] stays `None` on the normal path. A field whose id starts with `uc.`
+    /// is left out. On the address page, [`SearchContext::address_page`] is `true`: leave out
+    /// a field there that duplicates the library's address.
     ///
     /// Without I/O.
     fn search_form(&self, ctx: &SearchContext) -> Option<Form> {
@@ -447,16 +479,17 @@ impl<S: DeviceSetup> DeviceSetupFlow<S> {
     /// The checkbox for the intro page that chooses the advanced setup: the address of a
     /// device, restoring a backup, the backup, the log level, the driver's advanced menu
     /// actions, and what the driver shows more where [`SettingsContext::expert`],
-    /// [`SetupUi::expert`] or [`Search::expert`] is `true`. Its id is `expert`, unticked.
+    /// [`SetupUi::expert`] or [`Search::expert`] is `true`. Its id is
+    /// [`field_ids::EXPERT`], `uc.expert`, unticked.
     ///
     /// The Remote reads the intro page from `setup_data_schema` of `driver.json` when the
     /// driver is installed: put the checkbox there, as the setup guide shows. This field is the
     /// same checkbox for [`DriverMetadata::with_setup_form`](crate::DriverMetadata::with_setup_form),
     /// with its label in every language of the library. Without the checkbox there is no
-    /// advanced setup, and the driver logs so when it binds.
+    /// advanced setup, and binding logs a warning that names the missing field.
     pub fn advanced_field(&self) -> Field {
         let label = self.texts.text("setup.devices.advanced.label");
-        Field::checkbox(runner::EXPERT, label, false)
+        Field::checkbox(field_ids::EXPERT, label, false)
     }
 
     /// Takes the texts of the pages from `texts` where it has their keys, and from the
@@ -476,7 +509,7 @@ impl<S: DeviceSetup> SetupFlow for DeviceSetupFlow<S> {
         runner::Run::new(self, ctx).run().await
     }
 
-    fn intro_fields(&self) -> &'static [&'static str] {
-        &[runner::EXPERT]
+    fn intro_fields(&self) -> Vec<String> {
+        vec![field_ids::EXPERT.to_owned()]
     }
 }

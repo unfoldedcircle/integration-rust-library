@@ -8,6 +8,9 @@ use std::future::Future;
 use rust_fsm::StateMachine;
 use tracing::{debug, error, warn};
 
+#[cfg(feature = "logging")]
+use super::field_ids::LOG_LEVEL as LOG_LEVEL_FIELD;
+use super::field_ids::{ACTION, ADDRESS, CHOICE, CONFIG, DEVICE, EXPERT, INFO, MODE, PREFIX};
 use super::frame::{Event, Frame, MenuChoice, Output, SetupMode, Step};
 use super::ui::{Search, SetupUi, merged};
 use super::{Candidate, DeviceSetup, DeviceSetupFlow, MenuAction, SearchContext, SettingsContext};
@@ -28,17 +31,9 @@ const RESTORE: &str = "restore";
 /// The action of the log level, and the field of the log level on its page.
 const LOG_LEVEL: &str = "log_level";
 const LIBRARY_ACTIONS: [&str; 7] = [ADD, CONFIGURE, REMOVE, RESET, BACKUP, RESTORE, LOG_LEVEL];
-/// The fields of the library pages.
-const ACTION: &str = "action";
-const ADDRESS: &str = "address";
-const CHOICE: &str = "choice";
-const CONFIG: &str = "config";
-const DEVICE: &str = "device";
-/// The choice of the advanced page, and its items besides `address` and `restore`.
-const MODE: &str = "mode";
+/// The items of the advanced page besides `restore`.
 const SEARCH: &str = "search";
-/// The checkbox of the intro page that chooses the advanced setup.
-pub(super) const EXPERT: &str = "expert";
+const BY_ADDRESS: &str = "address";
 
 /// What the store does with the devices that were paired and configured.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -387,6 +382,12 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
         SearchContext::new(self.mode == Mode::Add, self.expert)
     }
 
+    /// The pre-search form of the driver, without its fields with an id of the library.
+    fn search_form(&self, ctx: SearchContext) -> Option<Form> {
+        let form = self.flow.setup.search_form(&ctx)?;
+        Some(form.retain_fields(own_field))
+    }
+
     /// The advanced page: search the network, enter the address, or restore a backup. The
     /// normal setup, and an advanced one with nothing to choose, searches at once.
     async fn advanced(&mut self) -> Result<Event, SetupError> {
@@ -395,7 +396,7 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
         let restore = self.mode != Mode::Add;
         let mut modes = vec![(SEARCH, self.text("advanced.search"))];
         if flow.address_entry {
-            modes.push((ADDRESS, self.text("advanced.address")));
+            modes.push((BY_ADDRESS, self.text("advanced.address")));
         }
         if restore {
             modes.push((RESTORE, self.text("advanced.restore")));
@@ -410,7 +411,7 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
         let input = self.show(form).await?;
         let mode = match input.text(MODE)? {
             SEARCH => SetupMode::Search,
-            ADDRESS if flow.address_entry => SetupMode::Address,
+            BY_ADDRESS if flow.address_entry => SetupMode::Address,
             RESTORE if restore => SetupMode::Restore,
             _ => return Err(SetupError::invalid_input(self.text("error.not_in_list"))),
         };
@@ -419,7 +420,7 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
 
     /// The pre-search page of the driver, or none.
     async fn search(&mut self) -> Result<Event, SetupError> {
-        let form = self.flow.setup.search_form(&self.search_context());
+        let form = self.search_form(self.search_context());
         self.search_page = form.is_some();
         let values = match form {
             Some(form) => self.show(form.id(Step::Search.name())).await?,
@@ -432,18 +433,13 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
 
     /// The address of the device, with the fields of the driver's pre-search page.
     async fn address(&mut self) -> Result<Event, SetupError> {
-        let info = Field::label(
-            "info",
-            self.text("address.title"),
-            self.text("address.note"),
-        );
+        let info = Field::label(INFO, self.text("address.title"), self.text("address.note"));
         let address = Field::text(ADDRESS, self.text("address.label"));
         let mut form = Form::new(self.text("address.title"))
             .id(Step::Address.name())
             .field(info)
             .field(address);
-        if let Some(fields) = self.flow.setup.search_form(&self.search_context()) {
-            // A field `address` of the driver's page is left out: the library's takes its place.
+        if let Some(fields) = self.search_form(self.search_context().for_address_page()) {
             form = form.with_fields_of(fields);
         }
         let input = self.show(form).await?;
@@ -559,7 +555,7 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
                 .map(|c| (c.id.clone(), c.label.clone()));
             form = form.field(Field::dropdown(CHOICE, self.text("choice.label"), items));
         }
-        for field in &flow.choice_fields {
+        for field in flow.choice_fields.iter().filter(|f| own_field(&f.0.id)) {
             form = form.field(field.clone());
         }
         let input = self.show(form).await?;
@@ -722,7 +718,7 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
 
     /// The page with the text of the backup or the restore.
     fn backup_form(&self, step: Step, title: &str, note: &str, label: &str) -> Form {
-        let info = Field::label("info", self.text(title), self.text(note));
+        let info = Field::label(INFO, self.text(title), self.text(note));
         let config = Field::textarea(CONFIG, self.text(label)).value(self.backup.clone());
         Form::new(self.text(title))
             .id(step.name())
@@ -780,14 +776,14 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
             &Args::new().with("level", log.default_level().to_string()),
         );
         let title = self.text("log_level.title");
-        let level = log.override_field(LOG_LEVEL, title.clone(), default);
-        let note = Field::label("info", title.clone(), self.text("log_level.note"));
+        let level = log.override_field(LOG_LEVEL_FIELD, title.clone(), default);
+        let note = Field::label(INFO, title.clone(), self.text("log_level.note"));
         let form = Form::new(title)
             .id(Step::LogLevel.name())
             .field(note)
             .field(level);
         let input = self.show(form).await?;
-        let level = crate::logging::parse_override(input.text(LOG_LEVEL)?)
+        let level = crate::logging::parse_override(input.text(LOG_LEVEL_FIELD)?)
             .map_err(|_| SetupError::invalid_input(self.text("error.not_in_list")))?;
         if self.ui.ctx.is_aborted() {
             return Err(SetupError::aborted());
@@ -860,6 +856,19 @@ fn settings_id(page: &str) -> String {
 }
 
 /// The id of the checkbox of a found device, with `select_many`.
+/// Whether a field of the driver on a page of the library keeps its place: an id with the
+/// prefix of the library's ids is left out.
+fn own_field(id: &str) -> bool {
+    let own = !id.starts_with(PREFIX);
+    if !own {
+        error!(
+            field = id,
+            "a field of the driver has an id with the prefix of the library's fields and is left out"
+        );
+    }
+    own
+}
+
 fn checkbox_id(device: &str) -> String {
     format!("{CHOICE}.{device}")
 }

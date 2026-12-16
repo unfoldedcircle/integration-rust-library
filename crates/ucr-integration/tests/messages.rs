@@ -114,7 +114,7 @@ async fn the_driver_reports_its_metadata_and_versions() {
         .unwrap()
         .remove("setup_data_schema")
         .unwrap();
-    assert_eq!(intro["settings"][1]["id"], "expert");
+    assert_eq!(intro["settings"][1]["id"], "uc.expert");
     assert_eq!(
         metadata,
         json!({

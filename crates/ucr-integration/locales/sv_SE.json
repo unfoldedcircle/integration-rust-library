@@ -17,7 +17,6 @@
       },
       "backup": {
         "config": "Konfigurerade enheter",
-        "label": "Säkerhetskopia",
         "note": "Kopiera texten nedan för att spara en säkerhetskopia av de konfigurerade enheterna.",
         "title": "Säkerhetskopiering"
       },

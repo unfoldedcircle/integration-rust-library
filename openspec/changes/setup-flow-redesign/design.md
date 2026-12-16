@@ -49,7 +49,7 @@ Current State Analysis at commit `3adc87b` (`main`), paths relative to `crates/u
 - **Pages of the flow:** everything after it, sent by the driver at runtime: library pages
   **[L]**, built by the standard flow, and driver pages **[D]**, built by the driver's
   `DeviceSetup` (pre-search page, pairing, settings pages, own actions).
-- **Advanced setup:** the session in which the user ticked `expert` on the intro page.
+- **Advanced setup:** the session in which the user ticked `uc.expert` on the intro page.
 
 ## The pages
 
@@ -143,7 +143,9 @@ warning.
 - **`DeviceSetup::search_form(&self, ctx: &SearchContext) -> Option<Form>`** gives the
   pre-search page; its values reach `discover` in `Search::values`. `discover` rejecting them
   with `InvalidInput` shows the page again with the message. On the address path its fields
-  follow the address on one page.
+  follow the address on one page. In tests, `SetupScript::search` gives the search of the
+  normal path, without an address, and `SetupScript::address_search` the one of the address
+  page.
 - **Help page instead of an address form** when nothing is found and there is no pre-search page:
   a confirmation whose Next searches again; the driver words it with `with_texts`
   (`setup.devices.not_found.note`).
@@ -151,19 +153,27 @@ warning.
   is set up. At an entered address, one device is paired without a choice, as today.
 - **No intro page of the library.** `bind` checks the metadata: a setup flow without
   `setup_data_schema` is not used, with a warning; a `DeviceSetupFlow` whose intro page has no
-  field `expert` logs a warning that names the field.
+  field `uc.expert` logs a warning that names the field. `SetupFlow::intro_fields` returns a
+  `Vec<String>`, so a flow that wraps another can add its own ids to the inner flow's.
 - **The intro page belongs in `driver.json`.** The Remote reads it from there at installation
   and registration, so a page in code alone is missing at the first setup and two copies can
   differ. A driver reads its metadata with `from_json(include_str!("../driver.json"))`, as the
   template does. `DriverMetadata::with_setup_form` stays, with docs that say so: the examples and
   the tests run without a `driver.json`, and `DeviceSetupFlow::advanced_field` gives them the
   checkbox with its label in every language of the library. The guide shows the
-  JSON of the intro page with the checkbox `expert`. `package.sh` warns, and does not fail,
+  JSON of the intro page with the checkbox `uc.expert`. `package.sh` warns, and does not fail,
   without `setup_data_schema`: a driver without setup is valid.
 - **Own menu actions are normal or advanced.** `MenuAction::advanced()` shows an action only in
   the menu of the advanced setup; by default it is in both.
-- **Field and step ids:** `expert` on the intro page; `mode` on the advanced page with `search`,
-  `address`, `restore`; `address`, `choice`, `device`, `action`, `config` as today. The log names
+- **Field and step ids:** the fields of the library have ids with the prefix `uc.`, public in
+  `field_ids`: `uc.expert` on the intro page; `uc.mode` on the advanced page with `search`,
+  `address`, `restore`; `uc.address`, `uc.choice`, `uc.device`, `uc.action`, `uc.config`,
+  `uc.log_level`. Unprefixed, a driver's pre-search field such as the note `info` had the id of a
+  library field and was left out of the address page without a warning (second review of
+  #150). With the prefix, the driver's fields are its own; one whose id starts with `uc.` is left
+  out of the pre-search and the choice page, with an error in the log, as an own menu action
+  with the id of a library action is. `SearchContext::address_page` tells the driver which page
+  its fields are for, so it can leave out a field that duplicates the address. The log names
   the steps `menu`, `device`, `advanced`, `search`, `address`, `discover`, `not_found`, `choice`,
   `pair`, `settings.<page>`, `action`, `backup`, `restore`, `log_level`, `store`.
 
@@ -193,7 +203,7 @@ The intro page in `driver.json`:
   "settings": [
     { "id": "info", "label": { "en": "Acme TV" },
       "field": { "label": { "value": { "en": "Turn the TV on. It must be in the same network as the Remote." } } } },
-    { "id": "expert", "label": { "en": "Advanced setup" },
+    { "id": "uc.expert", "label": { "en": "Advanced setup" },
       "field": { "checkbox": { "value": false } } }
   ]
 }
@@ -201,9 +211,10 @@ The intro page in `driver.json`:
 
 Removed: `with_expert_options`, `without_search_page` (replaced by `without_address_entry`),
 `search_field` (replaced by `search_form`), `restore_field`, `SetupFlow::first_page_fields`.
-New: `DeviceSetup::search_form`, `SearchContext`, `without_address_entry`, `MenuAction::advanced`,
-`DeviceSetupFlow::advanced_field`, `SetupFlow::intro_fields` (the fields of the intro page a flow
-reads, which `bind` checks).
+New: `DeviceSetup::search_form`, `SearchContext` (with `address_page`), `without_address_entry`,
+`MenuAction::advanced`, `DeviceSetupFlow::advanced_field`, `SetupFlow::intro_fields` (the fields
+of the intro page a flow reads, which `bind` checks), the module `field_ids`,
+`SetupScript::address_search`. `SetupScript::first_page` is renamed `intro`.
 `choice_field`, `select_many`, `single_device`, `with_log_level` and `with_texts` stay.
 
 ## Risks / Trade-offs

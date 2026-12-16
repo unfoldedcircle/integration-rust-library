@@ -10,8 +10,8 @@
 ## ADDED Requirements
 
 ### Requirement: The advanced setup can enter an address or restore a backup
-In the advanced setup, a first setup, `add` and `reset` SHALL first show a page with the field `mode`:
-`search`, the normal path; `address`, a page with the field `address` and the driver's
+In the advanced setup, a first setup, `add` and `reset` SHALL first show a page with a choice:
+`search`, the normal path; `address`, a page with the library's address field and the driver's
 pre-search fields, whose device is paired without a choice; and, except for `add`, `restore`.
 `address` SHALL NOT be offered when the driver declared it can't look up an address.
 
@@ -22,6 +22,20 @@ pre-search fields, whose device is paired without a choice; and, except for `add
 #### Scenario: Restore at the first setup
 - **WHEN** the user ticks the advanced setup, chooses `restore` and pastes a backup of two devices
 - **THEN** the two devices are stored, and the driver's `discover` and `pair` are not called
+
+### Requirement: The fields of the library have ids of their own
+The ids of the fields of the standard flow SHALL start with `uc.`, and a driver SHALL be able to
+read them. A field of the driver whose id starts with `uc.` SHALL be left out of the pages that
+show its fields with the library's, with an error in the log. The driver SHALL be able to tell
+the pre-search page from the address page.
+
+#### Scenario: A note of the driver on the address page
+- **WHEN** the driver's pre-search page has a note with the id `info` and the user enters an address in the advanced setup
+- **THEN** the address page shows the note below the library's address
+
+#### Scenario: A field with an id of the library
+- **WHEN** the driver's pre-search page has a field with the id `uc.address`
+- **THEN** the page is shown without it, and the log has an error that names it
 
 ## MODIFIED Requirements
 
@@ -37,7 +51,7 @@ all stored devices in one write. The normal path SHALL NOT show an address field
 
 #### Scenario: An address
 - **WHEN** the user did not tick the advanced setup
-- **THEN** no page of the setup has a field `address`
+- **THEN** no page of the setup has the library's address field
 
 #### Scenario: Nothing found
 - **WHEN** the driver finds no device
@@ -131,17 +145,17 @@ log level or set it back, apply the choice and complete the setup, without a dev
 - **THEN** the menu has no action `log_level`
 
 ### Requirement: The intro page offers an advanced setup
-A driver SHALL be able to offer the advanced setup with a checkbox `expert` on its intro page.
+A driver SHALL be able to offer the advanced setup with a checkbox `uc.expert` on its intro page.
 When the user ticks it, the setup SHALL offer the address, the restore, the backup and the log
 level, and the driver SHALL learn the choice when it builds a settings page, pairs, runs an own
 action or searches. Without the tick none of these SHALL be offered.
 
 #### Scenario: A page only with the enhanced options
-- **WHEN** the driver builds a settings page only for the advanced setup and the user ticks `expert` and chooses `configure`
+- **WHEN** the driver builds a settings page only for the advanced setup and the user ticks `uc.expert` and chooses `configure`
 - **THEN** that page follows the other settings pages, and without the tick it is skipped
 
 #### Scenario: A first setup
-- **WHEN** the user ticks `expert` on the intro page and searches the network
+- **WHEN** the user ticks `uc.expert` on the intro page and searches the network
 - **THEN** the driver learns it in the search, the pairing and the settings pages
 
 ### Requirement: A search that finds nothing can be repeated
@@ -203,4 +217,4 @@ the setup it belongs to.
 
 ### Requirement: A first setup can restore a backup
 **Reason**: Restoring is an edge case; it moves from the intro page to the advanced setup.
-**Migration**: Drop `restore_field` from the intro page; add the `expert` checkbox (`advanced_field`).
+**Migration**: Drop `restore_field` from the intro page; add the `uc.expert` checkbox (`advanced_field`).

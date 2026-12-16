@@ -13,6 +13,7 @@
 - [x] 2.3 `runner.rs`: the normal and the advanced paths, the menu, backup and restore, the page for nothing found
 - [x] 2.4 Texts in the 15 locales
 - [x] 2.5 `tests/device_setup.rs`, `SetupScript` and the examples
+- [x] 2.6 Second review of #150: the prefix `uc.` for the library's field ids (`field_ids`), driver fields with it left out of the pre-search and choice page; `SearchContext::address_page`; `SetupScript::search` without an address and `address_search`; `intro_fields` returns a `Vec`; the testing crate example on the new pages; `first_page` renamed `intro`; the unused key `setup.devices.backup.label` removed
 
 ## 3. Guide
 

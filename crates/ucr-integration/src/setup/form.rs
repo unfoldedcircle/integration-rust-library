@@ -74,6 +74,12 @@ impl Form {
         self
     }
 
+    /// The form with only the fields whose id `keep` accepts.
+    pub(crate) fn retain_fields(mut self, mut keep: impl FnMut(&str) -> bool) -> Self {
+        self.fields.retain(|field| keep(&field.id));
+        self
+    }
+
     /// The ids of the fields, in their order.
     #[cfg(any(test, feature = "testing"))]
     pub(crate) fn field_ids(&self) -> Vec<String> {

@@ -25,7 +25,7 @@ use tracing::{debug, error};
 
 pub use self::devices::{
     Candidate, DeviceSetup, DeviceSetupFlow, MenuAction, Search, SearchContext, SettingsContext,
-    SetupUi,
+    SetupUi, field_ids,
 };
 pub use self::error::{SetupError, SetupErrorKind};
 pub use self::form::{Confirmation, DropdownField, Field, Form, NumberField, TextField};
@@ -111,9 +111,9 @@ pub trait SetupFlow: Send + Sync + 'static {
     /// `setup_data_schema` in the driver metadata. Binding logs a warning for each one the
     /// intro page lacks (see [`IntegrationBuilder::setup`](crate::IntegrationBuilder::setup)).
     /// None by default. A flow that runs another one, such as a
-    /// [`DeviceSetupFlow`], returns the ids of the inner flow.
-    fn intro_fields(&self) -> &'static [&'static str] {
-        &[]
+    /// [`DeviceSetupFlow`], returns the ids of the inner flow with its own.
+    fn intro_fields(&self) -> Vec<String> {
+        Vec::new()
     }
 }
 

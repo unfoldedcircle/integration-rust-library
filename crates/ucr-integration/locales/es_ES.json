@@ -17,7 +17,6 @@
       },
       "backup": {
         "config": "Dispositivos configurados",
-        "label": "Copia de seguridad",
         "note": "Copia el texto de abajo para guardar una copia de seguridad de los dispositivos configurados.",
         "title": "Copia de seguridad"
       },

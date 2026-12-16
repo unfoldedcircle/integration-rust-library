@@ -17,7 +17,6 @@
       },
       "backup": {
         "config": "Geconfigureerde apparaten",
-        "label": "Back-up",
         "note": "Kopieer de tekst hieronder om een back-up van de geconfigureerde apparaten te bewaren.",
         "title": "Back-up"
       },

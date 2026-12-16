@@ -49,5 +49,5 @@ archive. For an icon of your own, put the file next to
 own.
 
 `setup_data_schema` is the intro page of the setup. The Remote reads it from `driver.json` when it installs the driver,
-shows it at every setup and keeps it until the version changes: keep it to information, and the checkbox `expert` of
+shows it at every setup and keeps it until the version changes: keep it to information, and the checkbox `uc.expert` of
 the advanced setup of the standard setup flow. Without it the driver has no setup, and `package.sh` warns.

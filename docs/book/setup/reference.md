@@ -14,13 +14,16 @@ that keeps the devices. Give it to `IntegrationBuilder::setup`. The options:
 | `with_log_level(log)` | Feature `logging`. The menu of an advanced later setup gets the action `log_level`, the last one, for a page where the user overrides the log level or sets it back (`logging::LogHandle::override_level`). |
 | `with_texts(&catalog)` | Takes the texts of the pages from the catalog where it has their keys, and from the library otherwise. See [Texts and catalogs](#texts-and-catalogs). |
 
-`advanced_field()` returns the checkbox `expert` of the advanced setup, with its label in every language of the library,
+`advanced_field()` returns the checkbox `uc.expert` of the advanced setup, with its label in every language of the library,
 for an intro page built with `DriverMetadata::with_setup_form`. The intro page in `driver.json` needs the same
 checkbox written out, see [The intro page](pages.md#the-intro-page).
 
-The fields of the library pages have the ids of the setups of existing drivers: `expert` on the intro page, `mode` on
-the advanced page (`search`, `address`, `restore`), `action` in the menu, `device` on the device page, `address` on the
-address page, `choice` for the found devices, and `config` on the backup and the restore page.
+The ids of the fields of the library start with `uc.`, so they can't clash with the driver's on the same page; the
+module `field_ids` has them for tests: `uc.expert` on the intro page, `uc.mode` on the advanced page (`search`,
+`address`, `restore`), `uc.action` in the menu, `uc.device` on the device page, `uc.address` on the address page,
+`uc.choice` for the found devices (`uc.choice.<device id>` for a checkbox each), `uc.config` on the backup and the
+restore page, and `uc.log_level`. A field of the driver whose id starts with `uc.` is left out of the pre-search page
+and the choice page, with an error in the log.
 
 The backup is the list of devices as JSON, in the form the `DeviceStore` keeps them, in a text field to copy; it
 changes nothing. The restore page has the same field, empty: a list pasted there replaces all devices. A text that is
@@ -37,7 +40,7 @@ The part of the setup that differs from driver to driver.
 | `type Device` | required | A configured device, as it is stored. Implements `config::DeviceConfig`: `Serialize`, `Deserialize`, `Clone`, `PartialEq`, an `id`, a `name`, and optionally `matches`, for a device with several ids. |
 | `type Found` | required | What `discover` knows of a device and `pair` needs. Often `Device` itself. |
 | `const SETTINGS_PAGES` | optional | The names of the settings pages, in their order. Each name is given to `settings_form` and `apply_settings`, and the page has the id `settings.<name>`. Default: `["settings"]`. |
-| `search_form(&self, &SearchContext)` | optional, declared page | The pre-search page: what the search needs, such as an account or a region. Its values are in `Search::values`. In the advanced setup its fields follow the address on the address page. A field `address` of its own stays the driver's: `Search::address` is `None` on the normal path, and the address page leaves it out for the library's. Default: `None`, no page. |
+| `search_form(&self, &SearchContext)` | optional, declared page | The pre-search page: what the search needs, such as an account or a region. Its values are in `Search::values`. In the advanced setup its fields follow the address on the address page. A field `address` of its own stays the driver's: `Search::address` is `None` on the normal path. On the address page, `SearchContext::address_page` is `true`: leave out a field there that duplicates the address. Default: `None`, no page. |
 | `discover(&self, &Search)` | required, no page | The devices for what the user entered: the device at `Search::address`, or without one the devices in the network. Returns `Candidate`s. Nothing found, or an error of the kind `InvalidInput`, shows the pre-search page or the address page again with the message; without either, a page says that nothing was found, and its Next searches again. Other errors end the setup. |
 | `pair(&self, &mut SetupUi, Found)` | required, conversation | Sets the chosen device up and returns it as it is stored. A device that needs no pairing is returned at once. In a first setup or a reset, the configured devices are replaced only after the last step, so the running driver is still connected to them meanwhile: a device that accepts one connection only may need the driver to let go of it first. |
 | `settings_form(&self, page, &Device, &SettingsContext)` | optional, declared page | The form of the settings page for the device, or `None` to skip it. `SettingsContext::is_new()` is `true` after the pairing and `false` from the menu; `SettingsContext::expert()` is `true` in the advanced setup. Without I/O. Default: `None` for every page, so no settings pages and no `configure`. |
@@ -92,7 +95,8 @@ What the pre-search page is built for, given to `search_form`.
 |---|---|
 | `adding()` | `true` when the user adds a device to the configured ones, `false` in a first setup or a reset. |
 | `expert()` | Whether this is the advanced setup. |
-| `SearchContext::new(adding, expert)` | A context for a unit test of `search_form`. |
+| `address_page()` | `true` for the address page of the advanced setup, `false` for the pre-search page. |
+| `SearchContext::new(adding, expert)` | A context for a unit test of `search_form`; `.for_address_page()` for the address page. |
 
 ## `Candidate`
 

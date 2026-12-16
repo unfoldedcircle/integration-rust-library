@@ -17,7 +17,6 @@
       },
       "backup": {
         "config": "Konfigurált eszközök",
-        "label": "Mentés",
         "note": "Másold ki az alábbi szöveget, hogy megőrizd a konfigurált eszközök mentését.",
         "title": "Mentés"
       },

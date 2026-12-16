@@ -10,7 +10,7 @@ The examples set up an imaginary Acme TV.
 - **Pages of the flow:** every page after it, which the driver sends while the setup runs. A **library page [L]** is
   built by the standard flow: the menu, the choice, the advanced page and so on. A **driver page [D]** is built by the
   driver's `DeviceSetup`: the pre-search page, the pairing, the settings pages and its own actions.
-- **Advanced setup:** a setup in which the user ticked the checkbox `expert` ("Advanced setup") on the intro page.
+- **Advanced setup:** a setup in which the user ticked the checkbox `uc.expert` ("Advanced setup") on the intro page.
 
 Legend of the pictures: **[R]** the Remote, from `setup_data_schema` · **[L]** library page · **[D]** driver page
 
@@ -24,8 +24,8 @@ Later it asks the driver for its metadata only when the driver version changed. 
   does.
 - Keep it to information: what the driver does, and what the user needs for the setup. The Remote shows the same page
   at every setup, also long after the driver changed.
-- For the standard flow, add the checkbox `expert`. Without it there is no advanced setup: no address, no backup, no
-  restore. The driver logs so when it binds.
+- For the standard flow, add the checkbox `uc.expert`. Without it there is no advanced setup: no address, no backup,
+  no restore. Binding logs a warning that names the missing field.
 
 ```json
 "setup_data_schema": {
@@ -33,7 +33,7 @@ Later it asks the driver for its metadata only when the driver version changed. 
   "settings": [
     { "id": "info", "label": { "en": "Acme TV" },
       "field": { "label": { "value": { "en": "Turn the TV on. It must be in the same network as the Remote." } } } },
-    { "id": "expert", "label": { "en": "Advanced setup" },
+    { "id": "uc.expert", "label": { "en": "Advanced setup" },
       "field": { "checkbox": { "value": false } } }
   ]
 }

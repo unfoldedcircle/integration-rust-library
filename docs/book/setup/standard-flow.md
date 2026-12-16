@@ -52,7 +52,7 @@ device only for some actions.
 With `with_log_level`, the menu of the advanced setup has the action `log_level` as its last entry. It shows a page
 where the user overrides the log level of the driver or sets it back. It needs no device.
 
-**The advanced setup.** The checkbox `expert` on the intro page chooses it, for a first and a later setup. Besides the
+**The advanced setup.** The checkbox `uc.expert` on the intro page chooses it, for a first and a later setup. Besides the
 advanced page and the menu entries above, the driver learns the choice in every call where it could show more:
 
 | Where | How |

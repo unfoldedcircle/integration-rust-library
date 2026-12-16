@@ -17,7 +17,6 @@
       },
       "backup": {
         "config": "Määritetyt laitteet",
-        "label": "Varmuuskopio",
         "note": "Kopioi alla oleva teksti säilyttääksesi varmuuskopion määritetyistä laitteista.",
         "title": "Varmuuskopiointi"
       },

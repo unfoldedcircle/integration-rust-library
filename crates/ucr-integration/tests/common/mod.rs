@@ -93,7 +93,7 @@ pub fn metadata() -> DriverMetadata {
                         "field": { "label": { "value": { "en": "A driver for the tests." } } }
                     },
                     {
-                        "id": "expert",
+                        "id": "uc.expert",
                         "label": { "en": "Advanced setup" },
                         "field": { "checkbox": { "value": false } }
                     }

@@ -17,7 +17,6 @@
       },
       "backup": {
         "config": "Appareils configurés",
-        "label": "Sauvegarde",
         "note": "Copiez le texte ci-dessous pour conserver une sauvegarde des appareils configurés.",
         "title": "Sauvegarde"
       },
