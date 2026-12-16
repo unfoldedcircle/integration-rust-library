@@ -341,6 +341,27 @@ mod tests {
         );
     }
 
+    /// The name stays valid after the command is taken apart, as for a log line once the
+    /// device has answered.
+    #[test]
+    fn the_name_of_a_command_outlives_it() {
+        let command = RemoteCommand::Toggle;
+        let name = command.name();
+        drop(command);
+        assert_eq!(name, "toggle");
+
+        let names = [
+            MediaPlayerCommand::PlayPause,
+            MediaPlayerCommand::Simple("SLEEP".into()),
+        ]
+        .map(|command| {
+            let name = command.name();
+            drop(command);
+            name
+        });
+        assert_eq!(names, ["play_pause", "SLEEP"]);
+    }
+
     /// The commands read `null` as "not set" and refuse a value of another JSON type with 400,
     /// before the handler runs.
     #[test]

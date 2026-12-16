@@ -170,8 +170,9 @@ pub enum CoverCommand {
 
 impl CoverCommand {
     /// The command id of the Integration API, as a Remote sends it, such as `position`: for log
-    /// lines and error texts, also of a command the driver does not support.
-    pub fn name(&self) -> &str {
+    /// lines and error texts, also of a command the driver does not support. The name stays
+    /// valid after the command is taken apart.
+    pub fn name(&self) -> &'static str {
         use uc_api::CoverCommand as Wire;
         match self {
             Self::Open => Wire::Open.as_ref(),

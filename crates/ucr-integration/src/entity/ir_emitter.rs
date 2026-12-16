@@ -137,8 +137,9 @@ pub enum IrEmitterCommand {
 
 impl IrEmitterCommand {
     /// The command id of the Integration API, as a Remote sends it, such as `send_ir`: for log
-    /// lines and error texts, also of a command the driver does not support.
-    pub fn name(&self) -> &str {
+    /// lines and error texts, also of a command the driver does not support. The name stays
+    /// valid after the command is taken apart.
+    pub fn name(&self) -> &'static str {
         match self {
             Self::Send { .. } => IntgIrEmitterCommand::SendIr.as_ref(),
             Self::Stop { .. } => IntgIrEmitterCommand::StopIr.as_ref(),

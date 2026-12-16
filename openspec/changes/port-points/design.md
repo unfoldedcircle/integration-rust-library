@@ -29,7 +29,10 @@ table of its own, and stops cleanly on a signal during its start.
   `long_command`, which repeated each command, change.
 - **`name()` maps to the `uc_api` names** with `as_ref()`, in an exhaustive match, so a new
   variant needs a name to compile and the names are the ones `parse_command` reads. A
-  `MediaPlayerCommand::Digit` above 9, which no Remote sends, is named `digit_9`. A test reads
+  `MediaPlayerCommand::Digit` above 9, which no Remote sends, is named `digit_9`. The name
+  outlives the command, as a driver logs it once the device has answered (review of #164):
+  `&'static str`, and `Cow<'static, str>` for `MediaPlayerCommand`, whose simple command is
+  the one name that is not fixed and is copied. A test reads
   every command id of each kind and checks that `name()` returns it. The ids are listed in the
   test: `strum`'s `VariantNames` would need `strum` as a dependency.
 - **`ShutdownSignal` registers the streams in `new`.** On Unix, `signal(interrupt)` and

@@ -1,5 +1,6 @@
 //! The media player entity.
 
+use std::borrow::Cow;
 use std::str::FromStr;
 use std::time::SystemTime;
 
@@ -788,6 +789,9 @@ impl MediaPlayerCommand {
     /// from [`from_name`](Self::from_name). A [`Simple`](Self::Simple) command is its name. A
     /// [`Digit`](Self::Digit) above 9, which no Remote sends, is named `digit_9`.
     ///
+    /// The name stays valid after the command is taken apart: a fixed name is a `'static` text,
+    /// and only the name of a simple command is copied.
+    ///
     /// ```
     /// use ucr_integration::entity::MediaPlayerCommand;
     ///
@@ -795,9 +799,9 @@ impl MediaPlayerCommand {
     /// assert_eq!(MediaPlayerCommand::Digit(3).name(), "digit_3");
     /// assert_eq!(MediaPlayerCommand::Simple("SLEEP".into()).name(), "SLEEP");
     /// ```
-    pub fn name(&self) -> &str {
+    pub fn name(&self) -> Cow<'static, str> {
         use uc_api::MediaPlayerCommand as Wire;
-        match self {
+        let name: &'static str = match self {
             Self::On => Wire::On.as_ref(),
             Self::Off => Wire::Off.as_ref(),
             Self::Toggle => Wire::Toggle.as_ref(),
@@ -856,8 +860,9 @@ impl MediaPlayerCommand {
             Self::SelectSource(_) => Wire::SelectSource.as_ref(),
             Self::SelectSoundMode(_) => Wire::SelectSoundMode.as_ref(),
             Self::PlayMedia { .. } => Wire::PlayMedia.as_ref(),
-            Self::Simple(name) => name,
-        }
+            Self::Simple(name) => return Cow::Owned(name.clone()),
+        };
+        Cow::Borrowed(name)
     }
 }
 

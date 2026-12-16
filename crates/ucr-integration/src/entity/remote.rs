@@ -190,8 +190,9 @@ pub enum RemoteCommand {
 
 impl RemoteCommand {
     /// The command id of the Integration API, as a Remote sends it, such as `send_cmd`: for log
-    /// lines and error texts, also of a command the driver does not support.
-    pub fn name(&self) -> &str {
+    /// lines and error texts, also of a command the driver does not support. The name stays
+    /// valid after the command is taken apart.
+    pub fn name(&self) -> &'static str {
         match self {
             Self::On => IntgRemoteCommand::On.as_ref(),
             Self::Off => IntgRemoteCommand::Off.as_ref(),

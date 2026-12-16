@@ -30,7 +30,8 @@ _Changes in the next release_
 - `MediaPlayerCommand::from_name(name, params)`: the command with a name of the Integration API and its parameters, as
   the library reads a command of a Remote, for a driver that maps names of its own to commands.
 - `name()` on every typed command, such as `MediaPlayerCommand` and `RemoteCommand`: the command id of the Integration
-  API, for log lines and error texts; a simple command is its name.
+  API, for log lines and error texts; a simple command is its name. The name stays valid after the command is taken
+  apart: `&'static str`, and for `MediaPlayerCommand` a `Cow<'static, str>` that copies only a simple command's name.
 - `ShutdownSignal`: catches Ctrl-C and SIGTERM from its creation on, for `Integration::run_until`. A driver with a long
   start creates it first in `main`, so a stop signal during the start ends it cleanly as well; the template does so.
   `run_until_shutdown` catches the signals only from its call on.

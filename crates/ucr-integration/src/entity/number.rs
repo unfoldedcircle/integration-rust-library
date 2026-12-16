@@ -255,8 +255,9 @@ pub enum NumberCommand {
 
 impl NumberCommand {
     /// The command id of the Integration API, as a Remote sends it, such as `set_value`: for log
-    /// lines and error texts, also of a command the driver does not support.
-    pub fn name(&self) -> &str {
+    /// lines and error texts, also of a command the driver does not support. The name stays
+    /// valid after the command is taken apart.
+    pub fn name(&self) -> &'static str {
         use uc_api::NumberCommand as Wire;
         match self {
             Self::SetValue { .. } => Wire::SetValue.as_ref(),
