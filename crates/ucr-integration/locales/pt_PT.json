@@ -64,6 +64,10 @@
       "missing_value": "Falta o valor de {field}.",
       "unexpected": "A configuração falhou inesperadamente."
     },
+    "log_level": {
+      "driver_debug": "Debug apenas para este controlador",
+      "driver_trace": "Trace apenas para este controlador"
+    },
     "start": {
       "text": "Seleciona Seguinte para iniciar a configuração.",
       "title": "Configuração"

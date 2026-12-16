@@ -64,6 +64,10 @@
       "missing_value": "De waarde van {field} ontbreekt.",
       "unexpected": "De installatie is onverwacht mislukt."
     },
+    "log_level": {
+      "driver_debug": "Debug alleen voor dit stuurprogramma",
+      "driver_trace": "Trace alleen voor dit stuurprogramma"
+    },
     "start": {
       "text": "Kies Volgende om de installatie te starten.",
       "title": "Installatie"

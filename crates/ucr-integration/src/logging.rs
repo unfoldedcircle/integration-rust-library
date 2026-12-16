@@ -16,7 +16,16 @@
 //! Records of libraries that use the `log` facade appear in the same output.
 //!
 //! `RUST_LOG` works as usual, for example `RUST_LOG=debug,mdns_sd=trace`: its default level is
-//! the default level of the driver, and its levels per target apply in addition.
+//! the default level of the driver, and its levels per target apply in addition. A driver sets
+//! a [`Filter`] in the same syntax while it runs, such as debug for its own code only:
+//!
+//! ```no_run
+//! # fn example() -> Result<(), ucr_integration::logging::UnknownFilter> {
+//! let log = ucr_integration::logging::init().with_driver_targets([env!("CARGO_CRATE_NAME")]);
+//! log.set_filter(&"my_driver=debug".parse()?);
+//! # Ok(())
+//! # }
+//! ```
 //!
 //! The mDNS crate `mdns_sd` logs at most at info, also when the driver logs at debug or trace:
 //! below info it floods the output. `RUST_LOG` with a level for `mdns_sd` changes that.
@@ -124,6 +133,131 @@ impl FromStr for Level {
     }
 }
 
+/// Log levels in the syntax of `RUST_LOG`: a default level and `target=level` entries,
+/// separated by commas, such as `info,my_driver=debug`. A target is a module path; it applies
+/// to the module and the modules below it, and the longest target that matches a record wins.
+/// A target without a level, or with `off`, is allowed as in `RUST_LOG`; a word that is the
+/// name of a level, in any case, is that level. Empty entries are left out. A [`Level`] is a
+/// filter of only a default level.
+///
+/// ```
+/// use ucr_integration::logging::{Filter, Level};
+///
+/// let filter: Filter = "my_driver=debug, info".parse()?;
+/// assert_eq!(filter.level(), Some(Level::Info));
+/// // Written with the default level first and the targets by name.
+/// assert_eq!(filter.to_string(), "info,my_driver=debug");
+/// # Ok::<(), ucr_integration::logging::UnknownFilter>(())
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Filter {
+    default: Option<LevelFilter>,
+    /// By target name, each once.
+    targets: Vec<(String, LevelFilter)>,
+}
+
+/// A text that is not a [`Filter`]: it has no entries, or an entry that is not a level or
+/// `target=level`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("not a log filter")]
+pub struct UnknownFilter;
+
+impl FromStr for Filter {
+    type Err = UnknownFilter;
+
+    fn from_str(text: &str) -> Result<Self, UnknownFilter> {
+        // A level as `Level` reads it, such as `WARNING`, which a level kept by hand may be.
+        let entries = text.split(',').map(|entry| {
+            let level = entry.trim().parse::<Level>();
+            level.map_or_else(|_| entry.to_owned(), |level| level.name().to_owned())
+        });
+        let text = entries.collect::<Vec<_>>().join(",");
+        match parse_filter(&text) {
+            Some(Ok(targets)) => Ok(Self::of(&targets)),
+            _ => Err(UnknownFilter),
+        }
+    }
+}
+
+impl fmt::Display for Filter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let default = self.default.iter().map(ToString::to_string);
+        let targets = self.targets.iter();
+        let targets = targets.map(|(target, level)| format!("{target}={level}"));
+        let entries: Vec<String> = default.chain(targets).collect();
+        f.write_str(&entries.join(","))
+    }
+}
+
+impl From<Level> for Filter {
+    fn from(level: Level) -> Self {
+        Self {
+            default: Some(level.filter()),
+            targets: Vec::new(),
+        }
+    }
+}
+
+impl Filter {
+    /// The default level of the filter, if it has one that is a [`Level`]: not for a filter of
+    /// targets only, or for `off`.
+    pub fn level(&self) -> Option<Level> {
+        self.default.and_then(Level::of)
+    }
+
+    /// The filter of the levels that `targets` has.
+    fn of(targets: &Targets) -> Self {
+        let mut levels: Vec<(String, LevelFilter)> = targets
+            .iter()
+            .map(|(target, level)| (target.to_owned(), level))
+            .collect();
+        levels.sort_by(|a, b| a.0.cmp(&b.0));
+        levels.dedup_by(|a, b| a.0 == b.0);
+        Self {
+            default: targets.default_level(),
+            targets: levels,
+        }
+    }
+
+    /// A filter of `level` for each of the targets, and no default level.
+    fn for_targets(targets: &[String], level: Level) -> Self {
+        let targets = targets
+            .iter()
+            .map(|target| (target.clone(), level.filter()));
+        let mut filter = Self {
+            default: None,
+            targets: targets.collect(),
+        };
+        filter.targets.sort_by(|a, b| a.0.cmp(&b.0));
+        filter.targets.dedup_by(|a, b| a.0 == b.0);
+        filter
+    }
+
+    /// This filter with `over` laid over it: the default level of `over` if it has one, and
+    /// the levels of the targets `over` names; the other targets keep their levels.
+    fn merged(&self, over: &Self) -> Self {
+        let kept = self
+            .targets
+            .iter()
+            .filter(|(target, _)| !over.targets.iter().any(|(named, _)| named == target));
+        let mut targets: Vec<_> = kept.chain(&over.targets).cloned().collect();
+        targets.sort_by(|a, b| a.0.cmp(&b.0));
+        Self {
+            default: over.default.or(self.default),
+            targets,
+        }
+    }
+
+    /// The filter of the output.
+    fn targets(&self) -> Targets {
+        let targets = Targets::new().with_targets(self.targets.clone());
+        match self.default {
+            Some(default) => targets.with_default(default),
+            None => targets,
+        }
+    }
+}
+
 /// Changes the log level while the driver runs. Returned by [`init`].
 ///
 /// A user cannot set environment variables for a driver that runs on the Remote. A driver can
@@ -133,14 +267,17 @@ impl FromStr for Level {
 #[derive(Debug, Clone)]
 pub struct LogHandle {
     filter: reload::Handle<Targets, Registry>,
-    /// The levels per target of `RUST_LOG`, which stay when the level changes.
-    targets: Targets,
+    /// The levels without a filter of the driver: the built-in ones and those of `RUST_LOG`,
+    /// with the default level.
+    base: Filter,
     /// The level from `RUST_LOG`, the code, `UC_LOG_LEVEL` or info.
     default: Level,
-    /// The level the user chose instead, as in the file.
-    overridden: Arc<Mutex<Option<Level>>>,
-    /// Where the level the user chose is kept.
+    /// The filter the user chose instead, as in the file.
+    overridden: Arc<Mutex<Option<Filter>>>,
+    /// Where the filter the user chose is kept.
     file: PathBuf,
+    /// The targets of the driver's own code, see [`with_driver_targets`](Self::with_driver_targets).
+    driver_targets: Vec<String>,
 }
 
 /// The value of [`LogHandle::override_field`] that sets the level back to the default.
@@ -155,23 +292,63 @@ const LEVELS: [Level; 5] = [
 ];
 
 impl LogHandle {
-    fn new(filter: reload::Handle<Targets, Registry>, targets: Targets, default: Level) -> Self {
+    fn new(filter: reload::Handle<Targets, Registry>, base: Filter, default: Level) -> Self {
         Self {
             filter,
-            targets,
+            base,
             default,
             overridden: Arc::default(),
             file: config_dir().join(LEVEL_FILE),
+            driver_targets: Vec::new(),
         }
     }
 
-    /// Sets the log level from now on, until the driver ends. The levels per target of
-    /// `RUST_LOG` stay.
+    /// Names the targets of the driver's own code, usually its crate name. The field of
+    /// [`override_field`](Self::override_field), and with it the log level page of the
+    /// standard setup flow, then also offers debug and trace for these targets only.
+    ///
+    /// ```no_run
+    /// let log = ucr_integration::logging::init().with_driver_targets([env!("CARGO_CRATE_NAME")]);
+    /// ```
+    ///
+    /// The library's own records, on the target `ucr_integration`, are not included; name it
+    /// as well to have them at the same level.
+    #[must_use]
+    pub fn with_driver_targets<I, S>(mut self, targets: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.driver_targets = targets.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Sets the log level from now on, until the driver ends, as a filter of this level: the
+    /// levels per target of `RUST_LOG` stay, see [`set_filter`](Self::set_filter).
     pub fn set_level(&self, level: Level) {
+        self.set_filter(&level.into());
+    }
+
+    /// Sets the levels of the filter from now on, until the driver ends, in place of a filter
+    /// set before. The default level of the filter, if it has one, replaces the default level,
+    /// and each target it names gets its level. The other targets keep the levels they have
+    /// without a filter: those of `RUST_LOG`, and the built-in level of `mdns_sd`.
+    ///
+    /// ```no_run
+    /// # fn example(log: ucr_integration::logging::LogHandle) -> Result<(), ucr_integration::logging::UnknownFilter> {
+    /// // Debug for the driver; the others stay at the default level.
+    /// log.set_filter(&"my_driver=debug".parse()?);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn set_filter(&self, filter: &Filter) {
         // An error means the subscriber is gone, and with it the output.
-        let _ = self
-            .filter
-            .reload(self.targets.clone().with_default(level.filter()));
+        let _ = self.filter.reload(self.base.merged(filter).targets());
+    }
+
+    /// Sets the levels without a filter of the driver again.
+    fn set_base(&self) {
+        let _ = self.filter.reload(self.base.targets());
     }
 
     /// The current log level, apart from the levels per target of `RUST_LOG`.
@@ -190,32 +367,55 @@ impl LogHandle {
         self.default
     }
 
-    /// The level the user chose instead of the default, if any.
+    /// The level the user chose instead of the default, if the override is a level and no
+    /// more; see [`overridden_filter`](Self::overridden_filter).
     pub fn overridden_level(&self) -> Option<Level> {
-        *self
-            .overridden
+        let filter = self.overridden_filter()?;
+        filter.targets.is_empty().then(|| filter.level()).flatten()
+    }
+
+    /// The filter the user chose instead of the default, if any.
+    pub fn overridden_filter(&self) -> Option<Filter> {
+        self.overridden
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Overrides the default level with `level` from now on, also after the driver starts
-    /// again; `None` sets the default level again. The override is kept in the file
-    /// `log_level.json` of the [configuration directory](crate::config::config_dir), and
-    /// [`init`] starts with it.
+    /// again; `None` sets the default level again. See
+    /// [`override_filter`](Self::override_filter), with a filter of this level.
     ///
     /// # Errors
     ///
     /// [`ConfigError`] if the file cannot be written or removed. The level is set all the
     /// same, until the driver ends.
     pub async fn override_level(&self, level: Option<Level>) -> Result<(), ConfigError> {
-        self.set_level(level.unwrap_or(self.default));
+        self.override_filter(level.map(Filter::from)).await
+    }
+
+    /// Overrides the default with `filter` from now on, also after the driver starts again;
+    /// `None` sets the default again. The filter applies as with
+    /// [`set_filter`](Self::set_filter). The override is kept in the file `log_level.json` of
+    /// the [configuration directory](crate::config::config_dir), and [`init`] starts with it.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError`] if the file cannot be written or removed. The filter is set all the
+    /// same, until the driver ends.
+    pub async fn override_filter(&self, filter: Option<Filter>) -> Result<(), ConfigError> {
+        match &filter {
+            Some(filter) => self.set_filter(filter),
+            None => self.set_base(),
+        }
+        let text = filter.as_ref().map(ToString::to_string);
         *self
             .overridden
             .lock()
-            .unwrap_or_else(PoisonError::into_inner) = level;
+            .unwrap_or_else(PoisonError::into_inner) = filter;
         let store = ConfigStore::<String>::at(&self.file);
-        match level {
-            Some(level) => store.store(&level.name().to_owned()).await,
+        match text {
+            Some(text) => store.store(&text).await,
             None => store.remove().await,
         }
     }
@@ -243,31 +443,73 @@ impl LogHandle {
 
     /// A field for a setup page that lets the user override the default level: its first
     /// item, with the value [`DEFAULT_LEVEL`] and the text `default`, means no override, the
-    /// others are the levels by their names. The override is selected, or else the first
-    /// item. Turn the value into an override with [`parse_override`].
+    /// others are the levels by their names. With
+    /// [`with_driver_targets`](Self::with_driver_targets), two more items set debug and trace
+    /// for the driver's targets only, with texts in the languages of the library. An override
+    /// that is none of them, set with [`override_filter`](Self::override_filter), is listed
+    /// as the last item with its text. The override is selected, or else the first item. The
+    /// value of an item is the text of its filter; turn it into an override with
+    /// [`parse_override`].
     pub fn override_field(
         &self,
         id: impl Into<String>,
         label: impl Into<Text>,
         default: impl Into<Text>,
     ) -> DropdownField {
-        let levels = LEVELS.map(|level| (level.name().to_owned(), Text::from(level.name())));
-        let items = std::iter::once((DEFAULT_LEVEL.to_owned(), default.into())).chain(levels);
-        let selected = self.overridden_level().map_or(DEFAULT_LEVEL, Level::name);
+        let mut items = vec![(DEFAULT_LEVEL.to_owned(), default.into())];
+        items.extend(self.override_items());
+        let selected = self
+            .overridden_filter()
+            .map_or_else(|| DEFAULT_LEVEL.to_owned(), |filter| filter.to_string());
         Field::dropdown(id, label, items).selected(selected)
+    }
+
+    /// The values of the items of [`override_field`](Self::override_field).
+    pub(crate) fn override_values(&self) -> Vec<String> {
+        let items = self.override_items().into_iter().map(|(value, _)| value);
+        std::iter::once(DEFAULT_LEVEL.to_owned())
+            .chain(items)
+            .collect()
+    }
+
+    /// The items of the override field after `default`: the levels, the driver's targets,
+    /// and the override if it is none of them.
+    fn override_items(&self) -> Vec<(String, Text)> {
+        let levels = LEVELS.map(|level| (level.name().to_owned(), Text::from(level.name())));
+        let mut items: Vec<(String, Text)> = levels.into();
+        if !self.driver_targets.is_empty() {
+            let texts = crate::i18n::Catalog::library();
+            for (level, key) in [
+                (Level::Debug, "setup.log_level.driver_debug"),
+                (Level::Trace, "setup.log_level.driver_trace"),
+            ] {
+                let filter = Filter::for_targets(&self.driver_targets, level);
+                items.push((filter.to_string(), texts.text(key)));
+            }
+        }
+        if let Some(filter) = self.overridden_filter() {
+            let text = filter.to_string();
+            if !items.iter().any(|(value, _)| *value == text) {
+                items.push((text.clone(), Text::from(text)));
+            }
+        }
+        items
     }
 }
 
 /// The override a value of [`LogHandle::override_field`] stands for: `None` for
-/// [`DEFAULT_LEVEL`], else the level of that name.
+/// [`DEFAULT_LEVEL`], else the filter of that text, such as a level name.
+///
+/// It reads any filter: a flow that takes the value from a user checks that it is one of the
+/// items it offered.
 ///
 /// # Errors
 ///
-/// [`UnknownLevel`] if the value is neither.
-pub fn parse_override(value: &str) -> Result<Option<Level>, UnknownLevel> {
+/// [`UnknownFilter`] if the value is neither.
+pub fn parse_override(value: &str) -> Result<Option<Filter>, UnknownFilter> {
     match value {
         DEFAULT_LEVEL => Ok(None),
-        name => name.parse().map(Some),
+        text => text.parse().map(Some),
     }
 }
 
@@ -308,18 +550,18 @@ pub fn init() -> LogHandle {
     )
 }
 
-/// The level in the file, if there is one.
-fn stored_level(file: &std::path::Path) -> Result<Option<Level>, String> {
+/// The filter in the file, if there is one: a level kept by an earlier version is a filter too.
+fn stored_filter(file: &std::path::Path) -> Result<Option<Filter>, String> {
     let content = match std::fs::read(file) {
         Ok(content) => content,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(format!("{}: {error}", file.display())),
     };
-    let name: String = serde_json::from_slice(&content)
-        .map_err(|_| format!("{}: not the name of a level", file.display()))?;
-    name.parse()
+    let text: String = serde_json::from_slice(&content)
+        .map_err(|_| format!("{}: not a log filter", file.display()))?;
+    text.parse()
         .map(Some)
-        .map_err(|_| format!("{}: not the name of a level", file.display()))
+        .map_err(|_| format!("{}: not a log filter", file.display()))
 }
 
 /// Sets up the log output of the process as [`init`] does, with the given level as the
@@ -340,16 +582,16 @@ pub fn init_with_level(level: Level) -> LogHandle {
     if let Some(error) = unread {
         tracing::warn!(%error, "RUST_LOG is ignored");
     }
-    match stored_level(&log.file) {
+    match stored_filter(&log.file) {
         Ok(stored) => {
-            if let Some(stored) = stored {
-                log.set_level(stored);
+            if let Some(stored) = &stored {
+                log.set_filter(stored);
             }
             *log.overridden
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner) = stored;
         }
-        Err(error) => tracing::warn!(%error, "the chosen log level is ignored"),
+        Err(error) => tracing::warn!(%error, "the chosen log filter is ignored"),
     }
     log
 }
@@ -365,21 +607,19 @@ fn parse_filter(value: &str) -> Option<Result<Targets, ParseError>> {
     (!entries.is_empty()).then(|| entries.join(",").parse())
 }
 
-/// The filter of the output, and the default level: that of `targets` if it has one, else
-/// `level`. The quiet targets are added unless `targets` names them.
-fn filter(level: Level, targets: Targets) -> (Targets, Targets, Level) {
-    let named: Vec<String> = targets
-        .iter()
-        .map(|(target, _)| target.to_owned())
-        .collect();
+/// The levels without a filter of the driver, and the default level: that of `targets` if it
+/// has one, else `level`. The levels of `targets` are laid over the built-in ones.
+fn filter(level: Level, targets: &Targets) -> (Filter, Level) {
     let quiet = QUIET_TARGETS
         .into_iter()
-        .filter(|(target, _)| !named.iter().any(|named| named == target))
-        .map(|(target, level)| (target, level.filter()));
-    let targets = targets.with_targets(quiet);
-    let default = targets.default_level().and_then(Level::of).unwrap_or(level);
-    let filter = targets.clone().with_default(default.filter());
-    (filter, targets, default)
+        .map(|(target, level)| (target.to_owned(), level.filter()));
+    let built_in = Filter {
+        default: Some(level.filter()),
+        targets: quiet.collect(),
+    };
+    let base = built_in.merged(&Filter::of(targets));
+    let default = base.level().unwrap_or(level);
+    (base, default)
 }
 
 /// Installs the log output with the level and the levels per target: to the journal, or lines.
@@ -388,10 +628,10 @@ fn output(level: Level, targets: Targets) -> LogHandle {
     let journal_stream = journal_stream.filter(|stream| !stream.is_empty());
     #[cfg(feature = "journald")]
     if let Some(journal) = journal_stream.as_deref().and_then(journald::layer) {
-        let (filter, targets, default) = filter(level, targets);
-        let (filter, handle) = reload::Layer::new(filter);
+        let (base, default) = filter(level, &targets);
+        let (filter, handle) = reload::Layer::new(base.targets());
         Registry::default().with(filter).with(journal).init();
-        return LogHandle::new(handle, targets, default);
+        return LogHandle::new(handle, base, default);
     }
     let journal = journal_stream.is_some();
     let colours = !journal && std::io::stdout().is_terminal();
@@ -413,8 +653,8 @@ fn subscriber<W>(
 where
     W: for<'a> MakeWriter<'a> + Send + Sync + 'static,
 {
-    let (filter, targets, default) = filter(level, targets);
-    let (filter, handle) = reload::Layer::new(filter);
+    let (base, default) = filter(level, &targets);
+    let (filter, handle) = reload::Layer::new(base.targets());
     let lines = tracing_subscriber::fmt::layer().with_writer(writer);
     let lines = if journal {
         let format = Format::default().without_time().with_level(false);
@@ -423,7 +663,7 @@ where
         lines.with_ansi(colours).boxed()
     };
     let subscriber = Registry::default().with(filter).with(lines);
-    (subscriber, LogHandle::new(handle, targets, default))
+    (subscriber, LogHandle::new(handle, base, default))
 }
 
 /// Records sent to the journal over its socket.
@@ -570,7 +810,7 @@ mod tests {
         let (_subscriber, mut log) =
             subscriber(Level::Info, Targets::new(), false, false, io::sink);
         log.file = dir.join(LEVEL_FILE);
-        assert_eq!(stored_level(&log.file), Ok(None));
+        assert_eq!(stored_filter(&log.file), Ok(None));
         let selected = |log: &LogHandle| {
             let field = Field::from(log.override_field("log_level", "Log level", "Default"));
             serde_json::to_value(field.0).unwrap()["field"]["dropdown"]["value"].clone()
@@ -582,30 +822,50 @@ mod tests {
             (log.level(), log.overridden_level()),
             (Level::Debug, Some(Level::Debug))
         );
+        // A level is kept as before: its name.
         assert_eq!(std::fs::read_to_string(&log.file).unwrap(), "\"debug\"");
-        assert_eq!(stored_level(&log.file), Ok(Some(Level::Debug)));
+        assert_eq!(stored_filter(&log.file), Ok(Some(Level::Debug.into())));
         assert_eq!(selected(&log), "debug");
+
+        // A filter is kept as its text; it is no level.
+        let filter: Filter = "my_driver=debug".parse().unwrap();
+        log.override_filter(Some(filter.clone())).await.unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&log.file).unwrap(),
+            "\"my_driver=debug\""
+        );
+        assert_eq!(stored_filter(&log.file), Ok(Some(filter.clone())));
+        assert_eq!(log.overridden_filter(), Some(filter));
+        assert_eq!((log.level(), log.overridden_level()), (Level::Info, None));
 
         // Back to the default: the file is gone.
         log.override_level(None).await.unwrap();
         assert_eq!((log.level(), log.overridden_level()), (Level::Info, None));
-        assert_eq!(stored_level(&log.file), Ok(None));
+        assert_eq!(log.overridden_filter(), None);
+        assert_eq!(stored_filter(&log.file), Ok(None));
 
-        // What the user may have edited by hand.
-        for content in ["\"WARNING\"", "\"loud\"", "debug"] {
+        // What the user may have edited by hand, and what an earlier version kept.
+        for (content, expected) in [
+            ("\"WARNING\"", Some("warn")),
+            ("\"info,noisy=off\"", Some("info,noisy=off")),
+            ("\"info,noisy=loud\"", None),
+            ("\"\"", None),
+            ("debug", None),
+        ] {
             std::fs::write(&log.file, content).unwrap();
-            let expected = (content == "\"WARNING\"").then_some(Level::Warn);
-            assert_eq!(
-                stored_level(&log.file).ok().flatten(),
-                expected,
-                "{content}"
-            );
+            let stored = stored_filter(&log.file).ok().flatten();
+            let stored = stored.map(|filter| filter.to_string());
+            assert_eq!(stored.as_deref(), expected, "{content}");
         }
         std::fs::remove_dir_all(dir).unwrap();
 
         assert_eq!(parse_override("default"), Ok(None));
-        assert_eq!(parse_override("trace"), Ok(Some(Level::Trace)));
-        assert_eq!(parse_override("loud"), Err(UnknownLevel));
+        assert_eq!(parse_override("trace"), Ok(Some(Level::Trace.into())));
+        assert_eq!(
+            parse_override("my_driver=trace").map(|filter| filter.map(|f| f.to_string())),
+            Ok(Some("my_driver=trace".to_owned()))
+        );
+        assert_eq!(parse_override("info,a=loud"), Err(UnknownFilter));
     }
 
     #[test]
@@ -764,6 +1024,119 @@ mod tests {
             trace!(target: "mdns_sd::service_daemon", "hidden");
         });
         assert_eq!(output.lines().len(), 1);
+    }
+
+    #[test]
+    fn a_filter_is_read_and_written_as_rust_log() {
+        let read = |text: &str| text.parse::<Filter>().map(|filter| filter.to_string());
+        assert_eq!(read("info"), Ok("info".to_owned()));
+        // The default level first, the targets by name, empty entries left out.
+        assert_eq!(
+            read(" b=warn,, info , a=debug,"),
+            Ok("info,a=debug,b=warn".to_owned())
+        );
+        // A target without a level is at trace, as in `RUST_LOG`; `off` is a level.
+        assert_eq!(read("noisy"), Ok("noisy=trace".to_owned()));
+        assert_eq!(read("noisy=off"), Ok("noisy=off".to_owned()));
+        // A level in any case, as `Level` reads it; another word is a target.
+        assert_eq!(read("WARNING,a=debug"), Ok("warn,a=debug".to_owned()));
+        assert_eq!(read("loud"), Ok("loud=trace".to_owned()));
+        for text in ["", " , ", "info,noisy=loud", "a=b=c"] {
+            assert_eq!(read(text), Err(UnknownFilter), "{text:?}");
+        }
+        // What is written reads the same.
+        let filter: Filter = "debug,a=info,b::c=trace".parse().unwrap();
+        assert_eq!(filter.to_string().parse(), Ok(filter.clone()));
+        assert_eq!(filter.level(), Some(Level::Debug));
+        assert_eq!("a=info".parse::<Filter>().unwrap().level(), None);
+        assert_eq!("off".parse::<Filter>().unwrap().level(), None);
+        assert_eq!(Filter::from(Level::Warn).to_string(), "warn");
+    }
+
+    #[test]
+    fn a_filter_sets_the_levels_of_the_targets_it_names() {
+        let output = Output::default();
+        let targets: Targets = "debug,noisy=info,my_driver::net=trace".parse().unwrap();
+        let (output_of, log) = subscriber(Level::Info, targets, true, false, output.clone());
+        tracing::subscriber::with_default(output_of, || {
+            // A target of `RUST_LOG` named again; the default level stays.
+            log.set_filter(&"noisy=trace".parse().unwrap());
+            assert_eq!(log.level(), Level::Debug);
+            trace!(target: "noisy", "shown 1");
+            trace!("hidden");
+
+            // A new filter replaces the one before: `noisy` is at its level of `RUST_LOG`
+            // again. A more specific target of `RUST_LOG` stays.
+            log.set_filter(&"warn,my_driver=debug".parse().unwrap());
+            assert_eq!(log.level(), Level::Warn);
+            info!(target: "noisy", "shown 2");
+            debug!(target: "noisy", "hidden");
+            debug!(target: "my_driver::setup", "shown 3");
+            trace!(target: "my_driver::setup", "hidden");
+            trace!(target: "my_driver::net", "shown 4");
+            info!(target: "other", "hidden");
+
+            // A level is a filter of the default level only.
+            log.set_level(Level::Info);
+            debug!(target: "my_driver", "hidden");
+            info!(target: "noisy", "shown 5");
+
+            // The built-in level of `mdns_sd`, named by a filter.
+            debug!(target: "mdns_sd", "hidden");
+            log.set_filter(&"mdns_sd=debug".parse().unwrap());
+            debug!(target: "mdns_sd", "shown 6");
+        });
+        let lines = output.lines();
+        let shown: Vec<_> = lines
+            .iter()
+            .map(|line| line.rsplit(' ').next().unwrap())
+            .collect();
+        assert_eq!(shown, ["1", "2", "3", "4", "5", "6"], "{lines:?}");
+    }
+
+    #[test]
+    fn the_override_field_offers_the_driver_targets() {
+        let (_subscriber, log) = subscriber(Level::Info, Targets::new(), false, false, io::sink);
+        let items = |log: &LogHandle| {
+            let field = Field::from(log.override_field("log_level", "Log level", "Default"));
+            let field = serde_json::to_value(field.0).unwrap();
+            let dropdown = &field["field"]["dropdown"];
+            let items = dropdown["items"].as_array().unwrap().iter();
+            let ids: Vec<String> = items
+                .map(|item| item["id"].as_str().unwrap().to_owned())
+                .collect();
+            (ids, dropdown["value"].as_str().unwrap().to_owned(), field)
+        };
+        let levels = ["default", "error", "warn", "info", "debug", "trace"];
+        assert_eq!(items(&log).0, levels);
+        assert_eq!(log.override_values(), levels);
+
+        // The driver's targets: two more items, with the texts of the library.
+        let log = log.with_driver_targets(["my_driver", "my_protocol"]);
+        let (ids, selected, field) = items(&log);
+        assert_eq!(
+            ids[6..],
+            [
+                "my_driver=debug,my_protocol=debug",
+                "my_driver=trace,my_protocol=trace"
+            ]
+        );
+        assert_eq!(selected, "default");
+        let labels = &field["field"]["dropdown"]["items"];
+        assert_eq!(labels[6]["label"]["en"], "Debug for this driver only");
+        assert_eq!(labels[7]["label"]["de_DE"], "Trace nur für diesen Treiber");
+        assert_eq!(log.override_values(), ids);
+
+        // An override chosen from the field is selected; one set in code is listed too.
+        *log.overridden.lock().unwrap() = Some(ids[6].parse().unwrap());
+        assert_eq!(items(&log).1, ids[6]);
+        *log.overridden.lock().unwrap() = Some("info,noisy=off".parse().unwrap());
+        let (custom, selected, _) = items(&log);
+        assert_eq!(custom.len(), 9);
+        assert_eq!(
+            (custom[8].as_str(), selected.as_str()),
+            ("info,noisy=off", "info,noisy=off")
+        );
     }
 
     #[test]

@@ -64,6 +64,10 @@
       "missing_value": "La valeur de {field} est manquante.",
       "unexpected": "La configuration a échoué de manière inattendue."
     },
+    "log_level": {
+      "driver_debug": "Debug pour ce pilote uniquement",
+      "driver_trace": "Trace pour ce pilote uniquement"
+    },
     "start": {
       "text": "Sélectionnez Suivant pour démarrer la configuration.",
       "title": "Configuration"

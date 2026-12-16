@@ -64,6 +64,10 @@
       "missing_value": "Hodnota poľa {field} chýba.",
       "unexpected": "Nastavenie neočakávane zlyhalo."
     },
+    "log_level": {
+      "driver_debug": "Debug len pre tento ovládač",
+      "driver_trace": "Trace len pre tento ovládač"
+    },
     "start": {
       "text": "Nastavenie spustíš výberom možnosti Ďalej.",
       "title": "Nastavenie"

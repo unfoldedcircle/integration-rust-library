@@ -10,8 +10,9 @@
 //! - a settings page with a number, a dropdown and a checkbox;
 //! - own menu actions: `MenuAction::for_device` links a hub again, chosen on the device page,
 //!   and changes it; `MenuAction::new` needs no hub, shows no device page and changes nothing;
-//! - `with_log_level`: the log level as the last action of the menu of a later setup. The
-//!   menu also has the backup page of the library.
+//! - `with_log_level`: the log level as the last action of the menu of a later setup, with
+//!   debug and trace for the example only (`LogHandle::with_driver_targets`). The menu also has
+//!   the backup page of the library.
 //!
 //! Run it with `cargo run --example setup_hub`, register it in the Remote as an external
 //! integration with the URL `ws://<address of this computer>:9103` and start its setup. The
@@ -219,7 +220,8 @@ impl DeviceSetup for HubSetup {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let log = ucr_integration::logging::init();
+    // The page of the log level also offers debug for this example only.
+    let log = ucr_integration::logging::init().with_driver_targets([env!("CARGO_CRATE_NAME")]);
 
     let texts = Catalog::builder()
         .language("en_US", include_str!("locales/setup_hub/en_US.json"))

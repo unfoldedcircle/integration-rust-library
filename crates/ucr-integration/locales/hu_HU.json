@@ -64,6 +64,10 @@
       "missing_value": "A(z) {field} értéke hiányzik.",
       "unexpected": "A beállítás váratlanul meghiúsult."
     },
+    "log_level": {
+      "driver_debug": "Debug csak ehhez az illesztőprogramhoz",
+      "driver_trace": "Trace csak ehhez az illesztőprogramhoz"
+    },
     "start": {
       "text": "A beállítás indításához válaszd a Tovább lehetőséget.",
       "title": "Beállítás"

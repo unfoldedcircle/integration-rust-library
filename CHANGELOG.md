@@ -11,6 +11,14 @@ _Changes in the next release_
 
 ### Added
 
+- `logging::Filter`: log levels in the syntax of `RUST_LOG`, such as `info,my_driver=debug`. `LogHandle::set_filter`
+  sets one while the driver runs, `override_filter` keeps it as an override in `log_level.json`, and
+  `overridden_filter` returns it. A filter is laid over `RUST_LOG` by target: it replaces the default level if it has
+  one and the levels of the targets it names; the other targets keep theirs. `set_level` and `override_level` are a
+  filter of one level, as before.
+- `LogHandle::with_driver_targets(targets)`: the override field, and with it the log level page of the standard setup
+  flow, also offers debug and trace for these targets only. The log level page of the standard flow shows itself again
+  with an error for a value it didn't offer.
 - `DeviceSetup::merge(&self, stored, edited)`: the standard setup flow stores a device in place of a stored one after
   the settings pages or an own action through it, with the device as it is stored at that moment, so a driver keeps
   what it stored meanwhile, such as a new address. By default the device of the setup, as before.
@@ -221,6 +229,8 @@ _Changes in the next release_
 
 ### Changed
 
+- **BREAKING:** `logging::parse_override` returns `Option<Filter>` instead of `Option<Level>`, and fails with
+  `UnknownFilter`. An override kept as a level name is read as before.
 - `run_until_shutdown`: a second Ctrl-C or SIGTERM while the driver shuts down ends the process at once, with exit code
   130 or 143. Before, tokio kept the signal handler, and a shutdown that hung needed `kill -9`.
 - `logging::init`: an empty `RUST_LOG` counts as not set, and empty entries, such as the one after `info,`, are left

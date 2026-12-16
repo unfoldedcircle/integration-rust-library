@@ -64,6 +64,10 @@
       "missing_value": "Der Wert von {field} fehlt.",
       "unexpected": "Die Einrichtung ist unerwartet fehlgeschlagen."
     },
+    "log_level": {
+      "driver_debug": "Debug nur für diesen Treiber",
+      "driver_trace": "Trace nur für diesen Treiber"
+    },
     "start": {
       "text": "Wähle Weiter, um die Einrichtung zu starten.",
       "title": "Einrichtung"

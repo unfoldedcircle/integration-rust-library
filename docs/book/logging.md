@@ -57,7 +57,7 @@ The default level is the first of these that is set:
 | the environment variable `UC_LOG_LEVEL` | `UC_LOG_LEVEL=debug` |
 | none of them | `info` |
 
-A level the user chose as an override wins over the default. See [Changing the level at
+A level or filter the user chose as an override wins over the default. See [Changing the level at
 runtime](#changing-the-level-at-runtime).
 
 `UC_LOG_LEVEL` takes `trace`, `debug`, `info`, `warn` (or `warning`) and `error`, in any case. A value that is not a
@@ -112,28 +112,57 @@ lines are written as without the feature.
 ## Changing the level at runtime
 
 A user can't set environment variables for a driver that runs on the Remote. The `LogHandle` that `logging::init`
-returns changes the level while the driver runs:
+returns changes the levels while the driver runs:
 
 | Method | What it does |
 |---|---|
 | `set_level(level)` | sets the level until the driver ends |
+| `set_filter(&filter)` | sets the levels of a `logging::Filter` until the driver ends |
 | `level()` | the current level |
 | `default_level()` | the level without an override |
-| `override_level(Some(level))` | sets the level and keeps it, also after a restart |
-| `override_level(None)` | sets the default level again and forgets the override |
-| `overridden_level()` | the override, if there is one |
+| `override_level(Some(level))`, `override_filter(Some(filter))` | sets the level or the filter and keeps it, also after a restart |
+| `override_level(None)`, `override_filter(None)` | sets the default again and forgets the override |
+| `overridden_level()`, `overridden_filter()` | the override, if there is one; `overridden_level` only if it is a level |
+| `with_driver_targets(targets)` | names the targets of the driver's own code, for the override field |
 | `level_field(id, label)` | a dropdown of the levels, with the current one selected |
-| `override_field(id, label, default)` | a dropdown of `default` and the levels, with the override selected |
+| `override_field(id, label, default)` | a dropdown of `default`, the levels and the driver's targets, with the override selected |
 
-The levels per target of `RUST_LOG` stay with every change.
+**A filter** is written as `RUST_LOG` is: a level and `target=level` entries, such as `info,my_driver=debug`. A level
+is a filter too. Its levels are laid over those the driver has without it, by target:
 
-`override_level` is async. It keeps the override in the file `log_level.json` in the configuration directory
-(`UC_CONFIG_HOME`, or else the current directory). `logging::init` starts with that level, whatever `UC_LOG_LEVEL`
-says. A file that doesn't hold a level is ignored with a warning. If the file can't be written, `override_level`
-returns a `ConfigError`, and the level is set all the same until the driver ends.
+1. the built-in level of `mdns_sd`, info;
+2. `RUST_LOG`;
+3. the filter set with `set_filter` or kept as an override, which replaces the one set before.
+
+A later one replaces the default level if it has one, and the level of each target it names. The other targets keep
+theirs. With `RUST_LOG=debug,noisy=info,my_driver::net=trace`, the filter `my_driver=debug`:
+
+| Target | Level | Why |
+|---|---|---|
+| any other | debug | the default level of `RUST_LOG`; the filter has none |
+| `noisy` | info | from `RUST_LOG`; the filter doesn't name it |
+| `my_driver` | debug | from the filter |
+| `my_driver::net` | trace | from `RUST_LOG`: a target applies to the modules below it, and the longest one that matches wins |
+
+**Debug for the driver only.** Name the targets of the driver, usually its crate name:
+
+```rust
+let log = ucr_integration::logging::init().with_driver_targets([env!("CARGO_CRATE_NAME")]);
+```
+
+`override_field` then also offers "Debug for this driver only" and "Trace for this driver only": the driver's targets
+at debug or trace, everything else at the default level. The records of the library, on the target `ucr_integration`,
+are not the driver's; name it as well to have them at the same level.
+
+`override_level` and `override_filter` are async. They keep the override in the file `log_level.json` in the
+configuration directory (`UC_CONFIG_HOME`, or else the current directory), as the text of the filter; a level is kept
+as its name, as before. `logging::init` starts with that override, whatever `UC_LOG_LEVEL` says. A file that doesn't
+hold a filter is ignored with a warning. If the file can't be written, they return a `ConfigError`, and the level is
+set all the same until the driver ends.
 
 `logging::parse_override` turns the value of `override_field` into an override: `None` for `default`
-(`logging::DEFAULT_LEVEL`), or else the level of that name.
+(`logging::DEFAULT_LEVEL`), or else the filter of that text, such as a level name. It reads any filter: a flow that
+gets the value from a user checks that it is one of the items it offered.
 
 **In the standard setup.** Hand the `LogHandle` to the [standard flow](setup/standard-flow.md):
 
@@ -143,8 +172,9 @@ let flow = DeviceSetupFlow::new(tv_setup, devices).with_log_level(log);
 ```
 
 The menu of a later setup then has the action `log_level` ("Change the log level") as its last entry. Its page has a
-note and a dropdown: "Default (info)", with the default level in brackets, and the five levels. The choice is an
-override: it stays until the user sets it back to the default. The page needs no device. The examples
+note and a dropdown: "Default (info)", with the default level in brackets, the five levels, and with
+`with_driver_targets` the two items for the driver only. The choice is an override: it stays until the user sets it
+back to the default. A value the page didn't offer shows the page again with an error. The page needs no device. The examples
 [`devices`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/devices.rs)
 and [`setup_hub`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/setup_hub.rs)
 use it.
@@ -158,7 +188,7 @@ log.set_level(input.parse("log_level")?);
 ```
 
 `level_field` changes the level of the running driver only. To keep it after a restart, use `override_field`,
-`parse_override` and `override_level`.
+`parse_override` and `override_filter`.
 
 ## Tracing the messages
 

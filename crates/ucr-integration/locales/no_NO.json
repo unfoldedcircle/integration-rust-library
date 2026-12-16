@@ -64,6 +64,10 @@
       "missing_value": "Verdien for {field} mangler.",
       "unexpected": "Oppsettet mislyktes uventet."
     },
+    "log_level": {
+      "driver_debug": "Debug kun for denne driveren",
+      "driver_trace": "Trace kun for denne driveren"
+    },
     "start": {
       "text": "Velg Neste for å starte oppsettet.",
       "title": "Oppsett"
