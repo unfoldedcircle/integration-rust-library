@@ -384,7 +384,9 @@ gets fewer changes, never wrong ones: a device that was added and removed meanwh
 
 In the standard flow the setup changes the list. The driver uses `update` for what it learns itself: it changes the
 device as it is stored at that moment, so new credentials that a setup stored meanwhile are not overwritten with an
-older copy, as they would be with `get` and `add_or_update`.
+older copy, as they would be with `get` and `add_or_update`. The other way round, a setup that configures a device
+keeps what the driver stored meanwhile only through `DeviceSetup::merge`, see the
+[setup reference](setup/reference.md).
 
 A change is in the file before the list shows it, and a write that has started completes even if its future is
 dropped: the file and the list always agree. A store is cheap to clone; the clones are the same list.
