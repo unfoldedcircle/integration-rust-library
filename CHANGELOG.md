@@ -221,6 +221,8 @@ _Changes in the next release_
 
 ### Changed
 
+- The standard setup flow shows the device page for `remove` also when one device is configured, so the user confirms
+  the removal instead of losing the device at once.
 - A dropdown of a setup page without a selected item is sent with its first item as the value, so every UI shows an
   item selected.
 - An entity without a state is sent with `state: UNKNOWN` after a standby and on a new subscription, as after a change

@@ -1213,6 +1213,23 @@ async fn a_first_setup_restores_a_backup() {
 }
 
 #[tokio::test]
+async fn removing_the_only_device_asks_for_it() {
+    let mut setup = setup_with(&[tv("1")]).await;
+    let mut remote = setup.remote().await;
+    start(&mut remote, true).await;
+    assert_eq!(page(&mut remote).await.0, "Configuration mode");
+    answer(&mut remote, json!({ "action": "remove" })).await;
+    assert_eq!(
+        page(&mut remote).await,
+        ("Remove a device".to_owned(), json!({ "device": ["1"] }))
+    );
+    setup.no_change().await;
+    answer(&mut remote, json!({ "device": "1" })).await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+    assert_eq!(setup.change().await, DeviceChange::Removed(tv("1")));
+}
+
+#[tokio::test]
 async fn a_text_that_is_not_a_backup_changes_nothing() {
     let mut setup = setup_with(&[tv("1")]).await;
     let mut remote = setup.remote().await;
