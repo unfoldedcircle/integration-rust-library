@@ -22,7 +22,7 @@ The ids of the fields of the library start with `uc.`, so they can't clash with 
 module `field_ids` has them for tests: `uc.expert` on the intro page, `uc.mode` on the advanced page (`search`,
 `address`, `restore`), `uc.action` in the menu, `uc.device` on the device page, `uc.address` on the address page,
 `uc.choice` for the found devices (`uc.choice.<device id>` for a checkbox each), `uc.config` on the backup and the
-restore page, and `uc.log_level`. A field of the driver whose id starts with `uc.` is left out of the pre-search page
+restore page, `uc.log_level`, and `uc.info` for the note at the top of a page. A field of the driver whose id starts with `uc.` is left out of the pre-search page
 and the choice page, with an error in the log.
 
 The backup is the list of devices as JSON, in the form the `DeviceStore` keeps them, in a text field to copy; it
@@ -142,7 +142,7 @@ The questions fail as aborted when the setup is aborted, and are cancel safe as 
 | `MenuAction::new(id, label)` | An action without a device, such as showing the information of a hub. `action` gets `None`. |
 | `MenuAction::for_device(id, label)` | An action for a configured device, which the user chooses on the device page after the menu. Offered only when a device is configured. |
 
-`.advanced()` on either offers the action only in the menu of the advanced setup. The id is the value of the field `action` of the menu, and is given to `DeviceSetup::action`.
+`.advanced()` on either offers the action only in the menu of the advanced setup. The id is the value of the field `uc.action` of the menu, and is given to `DeviceSetup::action`.
 
 ## `SetupFlow` and `SetupContext`
 

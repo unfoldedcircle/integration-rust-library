@@ -316,7 +316,7 @@ pub struct MenuAction {
 
 impl MenuAction {
     /// An action that needs no device, such as showing the information of a hub. The id is
-    /// the value of the field `action`.
+    /// the value of the field [`field_ids::ACTION`](super::field_ids::ACTION).
     pub fn new(id: impl Into<String>, label: impl Into<Text>) -> Self {
         Self {
             id: id.into(),

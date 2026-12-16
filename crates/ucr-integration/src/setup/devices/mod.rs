@@ -42,8 +42,8 @@ pub mod field_ids {
     pub const CONFIG: &str = "uc.config";
     /// The level on the log level page.
     pub const LOG_LEVEL: &str = "uc.log_level";
-    /// The note at the top of a page.
-    pub(super) const INFO: &str = "uc.info";
+    /// The note at the top of the address, the backup, the restore and the log level page.
+    pub const INFO: &str = "uc.info";
 }
 
 /// A device a user can set up, as [`DeviceSetup::discover`] found it.
@@ -278,7 +278,7 @@ pub trait DeviceSetup: Send + Sync + 'static {
         async { Ok(device) }
     }
 
-    /// The driver's own entries in the field `action` of the menu, after those of the library
+    /// The driver's own entries in the field [`field_ids::ACTION`] of the menu, after those of the library
     /// and before `log_level`. One made with [`MenuAction::advanced`] is offered only in the
     /// advanced setup. An id of the library (`add`, `configure`, `remove`, `reset`, `backup`,
     /// `restore`, `log_level`) is left out, with an error in the log.
@@ -326,7 +326,7 @@ pub trait DeviceSetup: Send + Sync + 'static {
 ///
 /// The Remote shows the intro page of the driver metadata (`setup_data_schema`) at every setup,
 /// before the flow. It should only inform: what the driver does and what the user needs. Its
-/// one field for the flow is the checkbox [`advanced_field`](Self::advanced_field), `expert`:
+/// one field for the flow is the checkbox [`advanced_field`](Self::advanced_field), `uc.expert`:
 /// the advanced setup.
 ///
 /// - **A first setup** shows the driver's pre-search page if it has one
@@ -361,9 +361,10 @@ pub trait DeviceSetup: Send + Sync + 'static {
 /// The texts of the pages come from the catalog of the library
 /// ([`Catalog::library`]), in every language it has. Their keys start with
 /// `setup.devices.`; [`with_texts`](Self::with_texts) changes single ones. The fields of the
-/// pages have the ids that the setup flows of existing drivers use: `action` in the menu,
-/// `device` on the device page, `mode` on the advanced page, `address`, `choice` for the found
-/// devices, and `config` for the backup and the restore.
+/// pages have the ids of [`field_ids`], which start with `uc.`: `uc.action` in the menu,
+/// `uc.device` on the device page, `uc.mode` on the advanced page, `uc.address`, `uc.choice` for
+/// the found devices, `uc.config` for the backup and the restore, and `uc.info` for the note
+/// at the top of a page.
 ///
 /// ```no_run
 /// use ucr_integration::config::DeviceStore;
@@ -430,7 +431,9 @@ impl<S: DeviceSetup> DeviceSetupFlow<S> {
 
     /// Adds a field to the page where the user chooses the device, below the choice. Its value
     /// is in [`SetupUi::answers`] while the driver pairs the device. With such a field the
-    /// page is also shown for the one device at an entered address.
+    /// page is also shown for the one device at an entered address. Ids that start with `uc.`
+    /// ([`field_ids::PREFIX`]) are the library's: a field with one is left out, with an error
+    /// in the log.
     #[must_use]
     pub fn choice_field(mut self, field: impl Into<Field>) -> Self {
         self.choice_fields.push(field.into());

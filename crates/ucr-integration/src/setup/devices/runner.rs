@@ -28,7 +28,7 @@ const REMOVE: &str = "remove";
 const RESET: &str = "reset";
 const BACKUP: &str = "backup";
 const RESTORE: &str = "restore";
-/// The action of the log level, and the field of the log level on its page.
+/// The action of the log level; its page has the field `field_ids::LOG_LEVEL`.
 const LOG_LEVEL: &str = "log_level";
 const LIBRARY_ACTIONS: [&str; 7] = [ADD, CONFIGURE, REMOVE, RESET, BACKUP, RESTORE, LOG_LEVEL];
 /// The items of the advanced page besides `restore`.
@@ -855,7 +855,6 @@ fn settings_id(page: &str) -> String {
     format!("settings.{page}")
 }
 
-/// The id of the checkbox of a found device, with `select_many`.
 /// Whether a field of the driver on a page of the library keeps its place: an id with the
 /// prefix of the library's ids is left out.
 fn own_field(id: &str) -> bool {
@@ -869,6 +868,7 @@ fn own_field(id: &str) -> bool {
     own
 }
 
+/// The id of the checkbox of a found device, with `select_many`.
 fn checkbox_id(device: &str) -> String {
     format!("{CHOICE}.{device}")
 }
