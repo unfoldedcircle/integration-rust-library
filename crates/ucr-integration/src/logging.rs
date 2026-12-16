@@ -134,8 +134,9 @@ impl FromStr for Level {
 }
 
 /// Log levels in the syntax of `RUST_LOG`: a default level and `target=level` entries,
-/// separated by commas, such as `info,my_driver=debug`. A target is a module path; it applies
-/// to the module and the modules below it, and the longest target that matches a record wins.
+/// separated by commas, such as `info,my_driver=debug`. A target applies to every record whose
+/// target starts with its text: `my_driver` covers `my_driver::net`, and also the crate
+/// `my_driver_utils`. The longest target that matches a record wins.
 /// A target without a level, or with `off`, is allowed as in `RUST_LOG`; a word that is the
 /// name of a level, in any case, is that level. Empty entries are left out. A [`Level`] is a
 /// filter of only a default level.
@@ -272,8 +273,8 @@ pub struct LogHandle {
     base: Filter,
     /// The level from `RUST_LOG`, the code, `UC_LOG_LEVEL` or info.
     default: Level,
-    /// The filter the user chose instead, as in the file.
-    overridden: Arc<Mutex<Option<Filter>>>,
+    /// What the user chose instead of the default, as in the file.
+    overridden: Arc<Mutex<Option<Choice>>>,
     /// Where the filter the user chose is kept.
     file: PathBuf,
     /// The targets of the driver's own code, see [`with_driver_targets`](Self::with_driver_targets).
@@ -282,6 +283,51 @@ pub struct LogHandle {
 
 /// The value of [`LogHandle::override_field`] that sets the level back to the default.
 pub const DEFAULT_LEVEL: &str = "default";
+
+/// How the values of the driver items of the override field start: `driver:debug`.
+const DRIVER_CHOICE: &str = "driver:";
+
+/// An override as it is kept: a filter, or a level for the driver's targets, whatever they are
+/// when the driver runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Choice {
+    Filter(Filter),
+    Driver(Level),
+}
+
+impl Choice {
+    /// The text of the choice: the value of its item in the override field, and what the file
+    /// keeps.
+    fn text(&self) -> String {
+        match self {
+            Self::Filter(filter) => filter.to_string(),
+            Self::Driver(level) => format!("{DRIVER_CHOICE}{level}"),
+        }
+    }
+}
+
+impl FromStr for Choice {
+    type Err = UnknownFilter;
+
+    fn from_str(text: &str) -> Result<Self, UnknownFilter> {
+        match text.trim().strip_prefix(DRIVER_CHOICE) {
+            Some(level) => level.parse().map(Self::Driver).map_err(|_| UnknownFilter),
+            None => text.parse().map(Self::Filter),
+        }
+    }
+}
+
+/// An answer to the override field that cannot be applied.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum OverrideError {
+    /// The value is none of the items the field offers.
+    #[error("not a value of the field")]
+    NotOffered,
+    /// The override is applied, but cannot be kept.
+    #[error(transparent)]
+    NotKept(#[from] ConfigError),
+}
 
 const LEVELS: [Level; 5] = [
     Level::Error,
@@ -308,11 +354,19 @@ impl LogHandle {
     /// standard setup flow, then also offers debug and trace for these targets only.
     ///
     /// ```no_run
-    /// let log = ucr_integration::logging::init().with_driver_targets([env!("CARGO_CRATE_NAME")]);
+    /// // The library's lines, such as the messages with the Remote and the setup, belong in
+    /// // most bug reports of a driver.
+    /// let log = ucr_integration::logging::init()
+    ///     .with_driver_targets([env!("CARGO_CRATE_NAME"), "ucr_integration"]);
     /// ```
     ///
-    /// The library's own records, on the target `ucr_integration`, are not included; name it
-    /// as well to have them at the same level.
+    /// The library's own records, on the target `ucr_integration`, are only included when it is
+    /// named, as above. A target covers every target that starts with its text: `my_driver`
+    /// also covers a crate `my_driver_utils`.
+    ///
+    /// The choice of the user is kept as "the driver's targets", not as their names: a later
+    /// version of the driver with other targets applies it to its own. Call this before the
+    /// driver logs what the user wants to see: a kept choice for the driver applies from here.
     #[must_use]
     pub fn with_driver_targets<I, S>(mut self, targets: I) -> Self
     where
@@ -320,7 +374,17 @@ impl LogHandle {
         S: Into<String>,
     {
         self.driver_targets = targets.into_iter().map(Into::into).collect();
+        if let Some(choice @ Choice::Driver(_)) = self.choice() {
+            self.set_filter(&self.filter_of(&choice));
+        }
         self
+    }
+
+    /// The filter of `level` for the driver's targets only, as the driver items of
+    /// [`override_field`](Self::override_field) set it. Without driver targets it sets
+    /// nothing.
+    pub fn driver_filter(&self, level: Level) -> Filter {
+        Filter::for_targets(&self.driver_targets, level)
     }
 
     /// Sets the log level from now on, until the driver ends, as a filter of this level: the
@@ -330,9 +394,11 @@ impl LogHandle {
     }
 
     /// Sets the levels of the filter from now on, until the driver ends, in place of a filter
-    /// set before. The default level of the filter, if it has one, replaces the default level,
-    /// and each target it names gets its level. The other targets keep the levels they have
-    /// without a filter: those of `RUST_LOG`, and the built-in level of `mdns_sd`.
+    /// set before, or of the override. The levels are computed again from the layers: the
+    /// built-in level of `mdns_sd`, then `RUST_LOG`, then this filter. Its default level, if it
+    /// has one, replaces the default level, and each target it names gets its level. Every
+    /// other target has the level it has without a filter of the driver: nothing of a filter
+    /// set before stays. A kept override applies again at the next start.
     ///
     /// ```no_run
     /// # fn example(log: ucr_integration::logging::LogHandle) -> Result<(), ucr_integration::logging::UnknownFilter> {
@@ -370,16 +436,31 @@ impl LogHandle {
     /// The level the user chose instead of the default, if the override is a level and no
     /// more; see [`overridden_filter`](Self::overridden_filter).
     pub fn overridden_level(&self) -> Option<Level> {
-        let filter = self.overridden_filter()?;
-        filter.targets.is_empty().then(|| filter.level()).flatten()
+        match self.choice()? {
+            Choice::Filter(filter) if filter.targets.is_empty() => filter.level(),
+            _ => None,
+        }
     }
 
-    /// The filter the user chose instead of the default, if any.
+    /// The filter the user chose instead of the default, if any. A choice of the driver items
+    /// is the filter of the driver's targets now.
     pub fn overridden_filter(&self) -> Option<Filter> {
+        self.choice().map(|choice| self.filter_of(&choice))
+    }
+
+    fn choice(&self) -> Option<Choice> {
         self.overridden
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    /// The filter a choice stands for now.
+    fn filter_of(&self, choice: &Choice) -> Filter {
+        match choice {
+            Choice::Filter(filter) => filter.clone(),
+            Choice::Driver(level) => self.driver_filter(*level),
+        }
     }
 
     /// Overrides the default level with `level` from now on, also after the driver starts
@@ -404,15 +485,67 @@ impl LogHandle {
     /// [`ConfigError`] if the file cannot be written or removed. The filter is set all the
     /// same, until the driver ends.
     pub async fn override_filter(&self, filter: Option<Filter>) -> Result<(), ConfigError> {
-        match &filter {
-            Some(filter) => self.set_filter(filter),
+        self.keep(filter.map(Choice::Filter)).await
+    }
+
+    /// Whether `value` is one of the values of [`override_field`](Self::override_field), as a
+    /// page checks the answer before it applies it.
+    pub fn offers(&self, value: &str) -> bool {
+        value == DEFAULT_LEVEL
+            || self
+                .override_items()
+                .iter()
+                .any(|(offered, _)| offered == value)
+    }
+
+    /// Applies and keeps the override of a value of [`override_field`](Self::override_field):
+    /// [`DEFAULT_LEVEL`] sets the default again; a level or a filter overrides it; a driver
+    /// item sets its level for the driver's targets, and is kept as such.
+    ///
+    /// ```
+    /// # use ucr_integration::logging::LogHandle;
+    /// # use ucr_integration::setup::{Form, SetupContext, SetupError};
+    /// # async fn flow(mut ctx: SetupContext, log: LogHandle) -> Result<(), SetupError> {
+    /// let field = log.override_field("log_level", "Log level", "Default");
+    /// let form = Form::new("Settings").field(field);
+    /// let mut input = ctx.ask(form.clone()).await?;
+    /// while !log.offers(input.text("log_level")?) {
+    ///     input = ctx.ask_again(form.clone(), "Not in the list").await?;
+    /// }
+    /// log.override_from_field(input.text("log_level")?)
+    ///     .await
+    ///     .map_err(|error| SetupError::other(error.to_string()))?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`OverrideError::NotOffered`] if the value is none of the field's, and nothing changes;
+    /// [`OverrideError::NotKept`] if the file cannot be written or removed, and the override
+    /// applies all the same, until the driver ends.
+    pub async fn override_from_field(&self, value: &str) -> Result<(), OverrideError> {
+        if !self.offers(value) {
+            return Err(OverrideError::NotOffered);
+        }
+        let choice = match value {
+            DEFAULT_LEVEL => None,
+            text => Some(text.parse().map_err(|_| OverrideError::NotOffered)?),
+        };
+        Ok(self.keep(choice).await?)
+    }
+
+    /// Applies and keeps the choice, or the default for `None`.
+    async fn keep(&self, choice: Option<Choice>) -> Result<(), ConfigError> {
+        match &choice {
+            Some(choice) => self.set_filter(&self.filter_of(choice)),
             None => self.set_base(),
         }
-        let text = filter.as_ref().map(ToString::to_string);
+        let text = choice.as_ref().map(Choice::text);
         *self
             .overridden
             .lock()
-            .unwrap_or_else(PoisonError::into_inner) = filter;
+            .unwrap_or_else(PoisonError::into_inner) = choice;
         let store = ConfigStore::<String>::at(&self.file);
         match text {
             Some(text) => store.store(&text).await,
@@ -435,7 +568,8 @@ impl LogHandle {
     /// ```
     ///
     /// The level is that of the running driver. To keep it after a restart, use
-    /// [`override_field`](Self::override_field) and [`override_level`](Self::override_level).
+    /// [`override_field`](Self::override_field) and
+    /// [`override_from_field`](Self::override_from_field).
     pub fn level_field(&self, id: impl Into<String>, label: impl Into<Text>) -> DropdownField {
         let items = LEVELS.map(|level| (level.name(), level.name()));
         Field::dropdown(id, label, items).selected(self.level().name())
@@ -445,11 +579,12 @@ impl LogHandle {
     /// item, with the value [`DEFAULT_LEVEL`] and the text `default`, means no override, the
     /// others are the levels by their names. With
     /// [`with_driver_targets`](Self::with_driver_targets), two more items set debug and trace
-    /// for the driver's targets only, with texts in the languages of the library. An override
-    /// that is none of them, set with [`override_filter`](Self::override_filter), is listed
-    /// as the last item with its text. The override is selected, or else the first item. The
-    /// value of an item is the text of its filter; turn it into an override with
-    /// [`parse_override`].
+    /// for the driver's targets only, with texts in the languages of the library; their values
+    /// are `driver:debug` and `driver:trace`. An override that is none of the items, set with
+    /// [`override_filter`](Self::override_filter), is listed as the last item with its text.
+    /// The override is selected, or else the first item. The value of another item is the text
+    /// of its filter, such as the level name. Check an answer with [`offers`](Self::offers) and
+    /// apply it with [`override_from_field`](Self::override_from_field).
     pub fn override_field(
         &self,
         id: impl Into<String>,
@@ -459,17 +594,9 @@ impl LogHandle {
         let mut items = vec![(DEFAULT_LEVEL.to_owned(), default.into())];
         items.extend(self.override_items());
         let selected = self
-            .overridden_filter()
-            .map_or_else(|| DEFAULT_LEVEL.to_owned(), |filter| filter.to_string());
+            .choice()
+            .map_or_else(|| DEFAULT_LEVEL.to_owned(), |choice| choice.text());
         Field::dropdown(id, label, items).selected(selected)
-    }
-
-    /// The values of the items of [`override_field`](Self::override_field).
-    pub(crate) fn override_values(&self) -> Vec<String> {
-        let items = self.override_items().into_iter().map(|(value, _)| value);
-        std::iter::once(DEFAULT_LEVEL.to_owned())
-            .chain(items)
-            .collect()
     }
 
     /// The items of the override field after `default`: the levels, the driver's targets,
@@ -483,33 +610,16 @@ impl LogHandle {
                 (Level::Debug, "setup.log_level.driver_debug"),
                 (Level::Trace, "setup.log_level.driver_trace"),
             ] {
-                let filter = Filter::for_targets(&self.driver_targets, level);
-                items.push((filter.to_string(), texts.text(key)));
+                items.push((Choice::Driver(level).text(), texts.text(key)));
             }
         }
-        if let Some(filter) = self.overridden_filter() {
-            let text = filter.to_string();
+        if let Some(choice) = self.choice() {
+            let text = choice.text();
             if !items.iter().any(|(value, _)| *value == text) {
                 items.push((text.clone(), Text::from(text)));
             }
         }
         items
-    }
-}
-
-/// The override a value of [`LogHandle::override_field`] stands for: `None` for
-/// [`DEFAULT_LEVEL`], else the filter of that text, such as a level name.
-///
-/// It reads any filter: a flow that takes the value from a user checks that it is one of the
-/// items it offered.
-///
-/// # Errors
-///
-/// [`UnknownFilter`] if the value is neither.
-pub fn parse_override(value: &str) -> Result<Option<Filter>, UnknownFilter> {
-    match value {
-        DEFAULT_LEVEL => Ok(None),
-        text => text.parse().map(Some),
     }
 }
 
@@ -550,8 +660,8 @@ pub fn init() -> LogHandle {
     )
 }
 
-/// The filter in the file, if there is one: a level kept by an earlier version is a filter too.
-fn stored_filter(file: &std::path::Path) -> Result<Option<Filter>, String> {
+/// The choice in the file, if there is one: a level kept by an earlier version is a filter too.
+fn stored_choice(file: &std::path::Path) -> Result<Option<Choice>, String> {
     let content = match std::fs::read(file) {
         Ok(content) => content,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -582,10 +692,11 @@ pub fn init_with_level(level: Level) -> LogHandle {
     if let Some(error) = unread {
         tracing::warn!(%error, "RUST_LOG is ignored");
     }
-    match stored_filter(&log.file) {
+    match stored_choice(&log.file) {
         Ok(stored) => {
+            // A choice for the driver applies once it names its targets.
             if let Some(stored) = &stored {
-                log.set_filter(stored);
+                log.set_filter(&log.filter_of(stored));
             }
             *log.overridden
                 .lock()
@@ -810,7 +921,7 @@ mod tests {
         let (_subscriber, mut log) =
             subscriber(Level::Info, Targets::new(), false, false, io::sink);
         log.file = dir.join(LEVEL_FILE);
-        assert_eq!(stored_filter(&log.file), Ok(None));
+        assert_eq!(stored_choice(&log.file), Ok(None));
         let selected = |log: &LogHandle| {
             let field = Field::from(log.override_field("log_level", "Log level", "Default"));
             serde_json::to_value(field.0).unwrap()["field"]["dropdown"]["value"].clone()
@@ -824,7 +935,10 @@ mod tests {
         );
         // A level is kept as before: its name.
         assert_eq!(std::fs::read_to_string(&log.file).unwrap(), "\"debug\"");
-        assert_eq!(stored_filter(&log.file), Ok(Some(Level::Debug.into())));
+        assert_eq!(
+            stored_choice(&log.file),
+            Ok(Some(Choice::Filter(Level::Debug.into())))
+        );
         assert_eq!(selected(&log), "debug");
 
         // A filter is kept as its text; it is no level.
@@ -834,7 +948,10 @@ mod tests {
             std::fs::read_to_string(&log.file).unwrap(),
             "\"my_driver=debug\""
         );
-        assert_eq!(stored_filter(&log.file), Ok(Some(filter.clone())));
+        assert_eq!(
+            stored_choice(&log.file),
+            Ok(Some(Choice::Filter(filter.clone())))
+        );
         assert_eq!(log.overridden_filter(), Some(filter));
         assert_eq!((log.level(), log.overridden_level()), (Level::Info, None));
 
@@ -842,30 +959,85 @@ mod tests {
         log.override_level(None).await.unwrap();
         assert_eq!((log.level(), log.overridden_level()), (Level::Info, None));
         assert_eq!(log.overridden_filter(), None);
-        assert_eq!(stored_filter(&log.file), Ok(None));
+        assert_eq!(stored_choice(&log.file), Ok(None));
 
         // What the user may have edited by hand, and what an earlier version kept.
         for (content, expected) in [
             ("\"WARNING\"", Some("warn")),
             ("\"info,noisy=off\"", Some("info,noisy=off")),
             ("\"info,noisy=loud\"", None),
+            ("\"driver:debug\"", Some("driver:debug")),
+            ("\"driver:loud\"", None),
             ("\"\"", None),
             ("debug", None),
         ] {
             std::fs::write(&log.file, content).unwrap();
-            let stored = stored_filter(&log.file).ok().flatten();
-            let stored = stored.map(|filter| filter.to_string());
+            let stored = stored_choice(&log.file).ok().flatten();
+            let stored = stored.map(|choice| choice.text());
             assert_eq!(stored.as_deref(), expected, "{content}");
         }
         std::fs::remove_dir_all(dir).unwrap();
+    }
 
-        assert_eq!(parse_override("default"), Ok(None));
-        assert_eq!(parse_override("trace"), Ok(Some(Level::Trace.into())));
+    #[tokio::test]
+    async fn a_choice_of_the_field_is_checked_applied_and_kept() {
+        let dir = std::env::temp_dir().join(format!("ucr-log-choice-{}", std::process::id()));
+        let output = Output::default();
+        let (output_of, log) = subscriber(Level::Info, Targets::new(), true, false, output.clone());
+        let mut log = log.with_driver_targets(["my_driver", "ucr_integration"]);
+        log.file = dir.join(LEVEL_FILE);
+        let _default = tracing::subscriber::set_default(output_of);
+
+        // Only what the field offers.
+        for value in ["default", "debug", "driver:debug", "driver:trace"] {
+            assert!(log.offers(value), "{value}");
+        }
+        for value in ["my_driver=debug", "driver:loud", "other=trace", ""] {
+            assert!(!log.offers(value), "{value}");
+            assert!(matches!(
+                log.override_from_field(value).await,
+                Err(OverrideError::NotOffered)
+            ));
+        }
+        assert_eq!(log.overridden_filter(), None);
+
+        // Debug for the driver: kept as such, applied to the targets the driver has now.
+        log.override_from_field("driver:debug").await.unwrap();
         assert_eq!(
-            parse_override("my_driver=trace").map(|filter| filter.map(|f| f.to_string())),
-            Ok(Some("my_driver=trace".to_owned()))
+            std::fs::read_to_string(&log.file).unwrap(),
+            "\"driver:debug\""
         );
-        assert_eq!(parse_override("info,a=loud"), Err(UnknownFilter));
+        assert_eq!(
+            log.overridden_filter().map(|filter| filter.to_string()),
+            Some("my_driver=debug,ucr_integration=debug".to_owned())
+        );
+        assert_eq!(
+            log.overridden_filter(),
+            Some(log.driver_filter(Level::Debug))
+        );
+        assert_eq!(log.overridden_level(), None);
+        debug!(target: "ucr_integration::server", "shown 1");
+        debug!(target: "other", "hidden");
+
+        // A later version of the driver with another target: the kept choice applies to it.
+        let log = log.with_driver_targets(["my_driver", "my_protocol"]);
+        debug!(target: "my_protocol", "shown 2");
+        debug!(target: "ucr_integration", "hidden");
+
+        // Then the default: the driver's targets have the levels without a filter again.
+        log.override_from_field("default").await.unwrap();
+        assert_eq!(log.overridden_filter(), None);
+        debug!(target: "my_driver", "hidden");
+        info!(target: "my_driver", "shown 3");
+        assert!(!log.file.exists());
+        std::fs::remove_dir_all(dir).unwrap();
+
+        let lines = output.lines();
+        let shown: Vec<_> = lines
+            .iter()
+            .map(|line| line.rsplit(' ').next().unwrap())
+            .collect();
+        assert_eq!(shown, ["1", "2", "3"], "{lines:?}");
     }
 
     #[test]
@@ -1109,23 +1281,16 @@ mod tests {
         };
         let levels = ["default", "error", "warn", "info", "debug", "trace"];
         assert_eq!(items(&log).0, levels);
-        assert_eq!(log.override_values(), levels);
 
         // The driver's targets: two more items, with the texts of the library.
         let log = log.with_driver_targets(["my_driver", "my_protocol"]);
         let (ids, selected, field) = items(&log);
-        assert_eq!(
-            ids[6..],
-            [
-                "my_driver=debug,my_protocol=debug",
-                "my_driver=trace,my_protocol=trace"
-            ]
-        );
+        assert_eq!(ids[6..], ["driver:debug", "driver:trace"]);
         assert_eq!(selected, "default");
         let labels = &field["field"]["dropdown"]["items"];
         assert_eq!(labels[6]["label"]["en"], "Debug for this driver only");
         assert_eq!(labels[7]["label"]["de_DE"], "Trace nur für diesen Treiber");
-        assert_eq!(log.override_values(), ids);
+        assert!(ids.iter().all(|id| log.offers(id)));
 
         // An override chosen from the field is selected; one set in code is listed too.
         *log.overridden.lock().unwrap() = Some(ids[6].parse().unwrap());

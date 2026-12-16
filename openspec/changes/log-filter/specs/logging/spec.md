@@ -31,9 +31,10 @@ unchanged. A kept filter that cannot be read SHALL be ignored with a warning.
 
 ### Requirement: The override field offers the driver's own targets
 When the driver has named its own targets, the field for the override SHALL also offer debug and
-trace for these targets only, keeping the default level for the rest, with texts in the languages
+trace for these targets only, kept as such and not as their names, with texts in the languages
 of the library. An override that is none of the offered values SHALL be listed with its text and
-selected. The log level page of the standard flow SHALL accept only the values it offered.
+selected. The driver SHALL be able to check and apply a value; the log level page of the
+standard flow SHALL accept only the values it offered.
 
 #### Scenario: The page of the standard flow
 - **WHEN** a driver that named the target `my_driver` offers the log level, and the user chooses debug for this driver only
@@ -42,6 +43,14 @@ selected. The log level page of the standard flow SHALL accept only the values i
 #### Scenario: A value that was not offered
 - **WHEN** the answer to the log level page has the value `other_crate=trace`, which the page did not offer
 - **THEN** the page is shown again with an error, and the levels stay
+
+#### Scenario: Debug for the driver, then the default
+- **WHEN** the user chooses debug for this driver only, and later the default
+- **THEN** the driver's targets are back at the levels of `RUST_LOG`, the built-in ones or the default level
+
+#### Scenario: A later version with another target
+- **WHEN** the user chose debug for this driver only, and a new version of the driver names one more target
+- **THEN** the new target is at debug too, and the page shows the choice selected
 
 ## MODIFIED Requirements
 

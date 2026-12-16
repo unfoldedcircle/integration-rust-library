@@ -124,45 +124,60 @@ returns changes the levels while the driver runs:
 | `override_level(None)`, `override_filter(None)` | sets the default again and forgets the override |
 | `overridden_level()`, `overridden_filter()` | the override, if there is one; `overridden_level` only if it is a level |
 | `with_driver_targets(targets)` | names the targets of the driver's own code, for the override field |
+| `driver_filter(level)` | the filter of the level for the driver's targets only |
 | `level_field(id, label)` | a dropdown of the levels, with the current one selected |
 | `override_field(id, label, default)` | a dropdown of `default`, the levels and the driver's targets, with the override selected |
+| `offers(value)` | whether the value is one of `override_field`'s |
+| `override_from_field(value)` | applies and keeps the override of a value of `override_field` |
 
 **A filter** is written as `RUST_LOG` is: a level and `target=level` entries, such as `info,my_driver=debug`. A level
 is a filter too. Its levels are laid over those the driver has without it, by target:
 
 1. the built-in level of `mdns_sd`, info;
 2. `RUST_LOG`;
-3. the filter set with `set_filter` or kept as an override, which replaces the one set before.
+3. the filter of the driver: set with `set_filter`, or kept as an override.
 
-A later one replaces the default level if it has one, and the level of each target it names. The other targets keep
-theirs. With `RUST_LOG=debug,noisy=info,my_driver::net=trace`, the filter `my_driver=debug`:
+The levels are computed again from these layers at each change. A later layer replaces the default level if it has
+one, and the level of each target it names; the other targets have the levels of the layers below. The driver has one
+filter at a time: a new one, a level, or `default` replaces the one before, and nothing of it stays. After "Debug for
+this driver only" and then "default", the driver's targets are back at the levels of `RUST_LOG`, the built-in ones or
+the default level. A filter set with `set_filter` lasts until the driver ends; a kept override applies again at the
+next start.
+
+With `RUST_LOG=debug,noisy=info,my_driver::net=trace`, the filter `my_driver=debug`:
 
 | Target | Level | Why |
 |---|---|---|
 | any other | debug | the default level of `RUST_LOG`; the filter has none |
 | `noisy` | info | from `RUST_LOG`; the filter doesn't name it |
 | `my_driver` | debug | from the filter |
-| `my_driver::net` | trace | from `RUST_LOG`: a target applies to the modules below it, and the longest one that matches wins |
+| `my_driver::net` | trace | from `RUST_LOG`: the longest target that matches wins |
 
-**Debug for the driver only.** Name the targets of the driver, usually its crate name:
+A target applies to every record whose target starts with its text: `my_driver` covers `my_driver::net`, and also a
+crate `my_driver_utils`.
+
+**Debug for the driver only.** Name the targets of the driver, usually its crate name, and the library's:
 
 ```rust
-let log = ucr_integration::logging::init().with_driver_targets([env!("CARGO_CRATE_NAME")]);
+let log = ucr_integration::logging::init()
+    .with_driver_targets([env!("CARGO_CRATE_NAME"), "ucr_integration"]);
 ```
 
 `override_field` then also offers "Debug for this driver only" and "Trace for this driver only": the driver's targets
-at debug or trace, everything else at the default level. The records of the library, on the target `ucr_integration`,
-are not the driver's; name it as well to have them at the same level.
+at debug or trace, everything else at the default level. Name `ucr_integration` as above: the library's lines, such as
+the messages with the Remote and the setup, are often the ones a bug report needs. The choice is kept as "the driver's
+targets" (`driver:debug`), not as their names, so a later version of the driver with other targets applies it to its
+own.
 
-`override_level` and `override_filter` are async. They keep the override in the file `log_level.json` in the
-configuration directory (`UC_CONFIG_HOME`, or else the current directory), as the text of the filter; a level is kept
-as its name, as before. `logging::init` starts with that override, whatever `UC_LOG_LEVEL` says. A file that doesn't
-hold a filter is ignored with a warning. If the file can't be written, they return a `ConfigError`, and the level is
-set all the same until the driver ends.
+`override_level`, `override_filter` and `override_from_field` are async. They keep the override in the file
+`log_level.json` in the configuration directory (`UC_CONFIG_HOME`, or else the current directory), as the text of the
+filter, a level as its name as before, or `driver:debug` and `driver:trace`. `logging::init` starts with that override,
+whatever `UC_LOG_LEVEL` says. A file that doesn't hold an override is ignored with a warning. If the file can't be
+written, they return an error, and the override applies all the same until the driver ends.
 
-`logging::parse_override` turns the value of `override_field` into an override: `None` for `default`
-(`logging::DEFAULT_LEVEL`), or else the filter of that text, such as a level name. It reads any filter: a flow that
-gets the value from a user checks that it is one of the items it offered.
+`offers` checks a value of `override_field` and `override_from_field` applies it; a value the field doesn't offer is
+refused with `OverrideError::NotOffered`. `driver_filter(level)` returns the filter of the driver items, for a driver
+that moves a setting of its own to it.
 
 **In the standard setup.** Hand the `LogHandle` to the [standard flow](setup/standard-flow.md):
 
@@ -188,7 +203,7 @@ log.set_level(input.parse("log_level")?);
 ```
 
 `level_field` changes the level of the running driver only. To keep it after a restart, use `override_field`,
-`parse_override` and `override_filter`.
+`offers` and `override_from_field`.
 
 ## Tracing the messages
 

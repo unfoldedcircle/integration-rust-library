@@ -220,8 +220,10 @@ impl DeviceSetup for HubSetup {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // The page of the log level also offers debug for this example only.
-    let log = ucr_integration::logging::init().with_driver_targets([env!("CARGO_CRATE_NAME")]);
+    // The page of the log level also offers debug for this example only, with the lines of the
+    // library: the messages with the Remote and the setup belong in most bug reports.
+    let log = ucr_integration::logging::init()
+        .with_driver_targets([env!("CARGO_CRATE_NAME"), "ucr_integration"]);
 
     let texts = Catalog::builder()
         .language("en_US", include_str!("locales/setup_hub/en_US.json"))

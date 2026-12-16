@@ -123,7 +123,7 @@ Don't carry these over from the old driver:
 | Settings pages after pairing, an extra field on the search or choice page, its own menu entries | `DeviceSetup::SETTINGS_PAGES` with `settings_form` and `apply_settings`; `DeviceSetupFlow::search_field` and `choice_field`; `DeviceSetup::menu_actions` and `action` |
 | A page that waits for a button press on the device, with a loop that polls | `SetupUi::wait_for` in the standard flow, `SetupContext::wait_for` in an own flow |
 | Its own log setup for the systemd journal | `logging::init` |
-| A debug option in its setup | `DeviceSetupFlow::with_log_level`, or `LogHandle::override_level` or `override_filter` in an own flow; `LogHandle::with_driver_targets` for debug of the driver only |
+| A debug option in its setup | `DeviceSetupFlow::with_log_level`, or `LogHandle::override_field` with `override_from_field` in an own flow; `LogHandle::with_driver_targets` for debug of the driver only |
 | A test client that plays the Remote | `RemoteSimulator` of the crate `ucr-integration-testing`, see [Testing a driver](testing.md) |
 
 ## Panics

@@ -1319,7 +1319,7 @@ async fn the_log_level_is_overridden_and_set_back() {
     let field = open(&mut remote).await;
     assert_eq!(field["field"]["dropdown"]["value"], "debug");
     let items = &field["field"]["dropdown"]["items"];
-    assert_eq!(items[6]["id"], "device_setup=debug");
+    assert_eq!(items[6]["id"], "driver:debug");
     assert_eq!(items[6]["label"]["en"], "Debug for this driver only");
     // A value the page did not offer: the page again, and nothing changes.
     answer(&mut remote, json!({ "log_level": "other=trace" })).await;
@@ -1330,7 +1330,7 @@ async fn the_log_level_is_overridden_and_set_back() {
             json!("This choice is not in the list.")
         )
     );
-    answer(&mut remote, json!({ "log_level": "device_setup=debug" })).await;
+    answer(&mut remote, json!({ "log_level": "driver:debug" })).await;
     assert_eq!(result(&mut remote).await.to_string(), OK);
     assert_eq!(
         log.overridden_filter().map(|filter| filter.to_string()),
@@ -1341,7 +1341,7 @@ async fn the_log_level_is_overridden_and_set_back() {
 
     // Back to the default.
     let field = open(&mut remote).await;
-    assert_eq!(field["field"]["dropdown"]["value"], "device_setup=debug");
+    assert_eq!(field["field"]["dropdown"]["value"], "driver:debug");
     answer(&mut remote, json!({ "log_level": "default" })).await;
     assert_eq!(result(&mut remote).await.to_string(), OK);
     assert_eq!(log.level(), Level::Info);
@@ -1351,7 +1351,7 @@ async fn the_log_level_is_overridden_and_set_back() {
         std::fs::write(&file, before).unwrap();
     }
     assert_eq!(kept.unwrap(), "\"debug\"");
-    assert_eq!(kept_filter.unwrap(), "\"device_setup=debug\"");
+    assert_eq!(kept_filter.unwrap(), "\"driver:debug\"");
     assert!(gone);
     assert_eq!(setup.devices.all(), [tv("1")]);
 }

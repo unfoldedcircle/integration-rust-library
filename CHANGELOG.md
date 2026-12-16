@@ -17,8 +17,10 @@ _Changes in the next release_
   one and the levels of the targets it names; the other targets keep theirs. `set_level` and `override_level` are a
   filter of one level, as before.
 - `LogHandle::with_driver_targets(targets)`: the override field, and with it the log level page of the standard setup
-  flow, also offers debug and trace for these targets only. The log level page of the standard flow shows itself again
-  with an error for a value it didn't offer.
+  flow, also offers debug and trace for these targets only. The choice is kept as `driver:debug` or `driver:trace`, so
+  it applies to the targets of a later version too. `driver_filter(level)` returns its filter. `LogHandle::offers` and
+  `override_from_field` check and apply a value of the override field; the log level page of the standard flow shows
+  itself again with an error for a value it didn't offer.
 - `DeviceSetup::merge(&self, stored, edited)`: the standard setup flow stores a device in place of a stored one after
   the settings pages or an own action through it, with the device as it is stored at that moment, so a driver keeps
   what it stored meanwhile, such as a new address. By default the device of the setup, as before.
@@ -67,7 +69,7 @@ _Changes in the next release_
   with cross and packs the archive that installs the driver on the Remote, and a GitHub workflow that attaches it to
   a release. The workflow installs a fixed version of cross.
 - A level the user chooses overrides the default log level (from the code, `UC_LOG_LEVEL` or info) until it is set
-  back, also after a restart: `LogHandle::override_level`, `override_field` and `logging::parse_override`.
+  back, also after a restart: `LogHandle::override_level`, `override_field` and `override_from_field`.
   `DeviceSetupFlow::with_log_level` offers it as the last action of the menu of a later setup, `log_level`.
 - `logging::init` and `init_with_level` read `RUST_LOG`: its level is the default level, before the level from the code
   and `UC_LOG_LEVEL`, and its levels per target, such as `mdns_sd=trace`, apply in addition, also when the level
@@ -229,8 +231,8 @@ _Changes in the next release_
 
 ### Changed
 
-- **BREAKING:** `logging::parse_override` returns `Option<Filter>` instead of `Option<Level>`, and fails with
-  `UnknownFilter`. An override kept as a level name is read as before.
+- **BREAKING:** `logging::parse_override` is replaced by `LogHandle::offers` and `LogHandle::override_from_field`,
+  which know the driver items and check that a value was offered. An override kept as a level name is read as before.
 - `run_until_shutdown`: a second Ctrl-C or SIGTERM while the driver shuts down ends the process at once, with exit code
   130 or 143. Before, tokio kept the signal handler, and a shutdown that hung needed `kill -9`.
 - `logging::init`: an empty `RUST_LOG` counts as not set, and empty entries, such as the one after `info,`, are left
