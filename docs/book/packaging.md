@@ -264,6 +264,9 @@ The template uses `run_until_shutdown`. When it ends, the driver:
 - closes the open connections with WebSocket close code 1001, and drops those not closed after 5 seconds;
 - withdraws the mDNS advertisement.
 
+With `run_until_shutdown`, a second Ctrl-C or SIGTERM while the driver shuts down ends the process at once, also in the
+driver's own code after the call: for a shutdown that hangs, such as one that waits for a device that doesn't answer.
+
 Each method returns `Error::Stopped` if the driver stopped by itself because of an internal failure. Return the result
 from `main`, so that the process ends with an error then.
 

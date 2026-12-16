@@ -221,6 +221,11 @@ _Changes in the next release_
 
 ### Changed
 
+- `run_until_shutdown`: a second Ctrl-C or SIGTERM while the driver shuts down ends the process at once, with exit code
+  130 or 143. Before, tokio kept the signal handler, and a shutdown that hung needed `kill -9`.
+- `logging::init`: an empty `RUST_LOG` counts as not set, and empty entries, such as the one after `info,`, are left
+  out. Both set the level error before. In the line format for the journal, a message with line breaks stays on one
+  line, with spaces in place of the breaks, so the journal keeps it as one entry with its priority.
 - The standard setup flow shows the device page for `remove` also when one device is configured, so the user confirms
   the removal instead of losing the device at once.
 - A dropdown of a setup page without a selected item is sent with its first item as the value, so every UI shows an

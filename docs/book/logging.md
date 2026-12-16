@@ -64,8 +64,9 @@ runtime](#changing-the-level-at-runtime).
 level is ignored, and the default is info.
 
 **`RUST_LOG`** works as usual, with one limit: it is read as a level and `target=level` entries, separated by commas.
-The span and field filters of `EnvFilter` aren't supported. A value that can't be read, such as an unknown level, is
-ignored with a warning.
+The span and field filters of `EnvFilter` aren't supported. Empty entries, such as the one after `info,`, are left out,
+and an empty `RUST_LOG` counts as not set. A value that can't be read, such as an unknown level, is ignored with a
+warning.
 
 ```shell
 RUST_LOG=debug,mdns_sd=trace cargo run
@@ -92,7 +93,8 @@ The output goes to standard output. Its format depends on where it ends up:
 | the systemd journal (`JOURNAL_STREAM` is set) | the priority prefix and the message; no time, level or colour |
 
 systemd sets `JOURNAL_STREAM` for a service whose output goes to the journal, as on the Remote. The journal records the
-time and the priority itself, so the line starts with the priority of its level:
+time and the priority itself, so the line starts with the priority of its level. The journal makes an entry of each
+line, so a message with line breaks is written on one line, with spaces in place of the breaks:
 
 | Level | Prefix | Priority |
 |---|---|---|
