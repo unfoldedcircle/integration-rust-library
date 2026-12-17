@@ -464,4 +464,52 @@ mod tests {
             "http://other:1"
         );
     }
+
+    mod properties {
+        use proptest::prelude::*;
+        use tokio::io::{AsyncWriteExt, duplex};
+
+        use super::*;
+
+        /// Reads the head of `input`, which the peer sends and then closes.
+        fn read(input: Vec<u8>) -> Head {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap();
+            runtime.block_on(async move {
+                let (mut client, mut server) = duplex(16 * 1024);
+                client.write_all(&input).await.unwrap();
+                drop(client);
+                read_head(&mut server).await.unwrap()
+            })
+        }
+
+        proptest! {
+            /// Any bytes end in a head: never more than 8 KiB, and only what was sent.
+            #[test]
+            fn any_bytes_are_read_within_the_limit(
+                input in proptest::collection::vec(any::<u8>(), 0..10 * 1024),
+            ) {
+                let head = read(input.clone());
+                prop_assert!(head.bytes.len() <= MAX_HEAD);
+                prop_assert!(input.starts_with(&head.bytes));
+            }
+
+            /// A complete request without `Upgrade: websocket` is HTTP, with its Host header,
+            /// and its head is read to its end.
+            #[test]
+            fn a_complete_request_is_read(
+                path in "/[a-z0-9/]{0,30}",
+                host in "[a-z0-9.-]{1,20}(:[0-9]{1,5})?",
+                websocket in any::<bool>(),
+            ) {
+                let upgrade = if websocket { "Upgrade: websocket\r\n" } else { "" };
+                let request = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\n{upgrade}\r\n");
+                let head = read(request.clone().into_bytes());
+                prop_assert_eq!(&head.bytes[..], request.as_bytes());
+                prop_assert_eq!(head.http, !websocket);
+                prop_assert_eq!(head.host.as_deref(), Some(host.as_str()));
+            }
+        }
+    }
 }

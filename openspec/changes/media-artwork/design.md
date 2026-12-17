@@ -185,7 +185,7 @@ pub struct PreferredSizes {
 
 #[derive(Debug, Clone, thiserror::Error)]
 #[non_exhaustive]
-pub enum ArtworkError { InvalidUrl, Download(String), Status(u16), Timeout, TooLarge, UnsupportedFormat, Decode(String), Storage(String) }
+pub enum ArtworkError { InvalidUrl, Download(String), Status(u16), Timeout, Busy, TooLarge, UnsupportedFormat, Decode(String), Storage(String) }
 
 pub fn absolute_url(base: &str, url: &str) -> Option<String>;
 
@@ -415,7 +415,14 @@ A driver that sets `image_url` itself calls `clear` first, so that a late result
 | Served requests at a time | 16, of which 8 load their image, 30 s each | 503; dropped |
 | Base64 image | 128 KiB | made a JPEG image; if that is over it too, attribute `null`, warning |
 
-Worst case in memory: about 32 MiB of downloads and 64 MiB for decoding. Usual covers need a few MiB.
+Worst case in memory: about 32 MiB of downloads and 70 MiB for the one image that is decoded, about
+102 MiB together. Usual covers need a few MiB. The image takes its 64 MiB of pixels, and a copy reduced to
+twice the preferred size, at most 3.5 MiB. The Lanczos filter then needs 16 bytes per pixel of the width times
+the new height, at most 7 MiB, and the large image is freed before it. A photo is turned after it is scaled,
+because turning copies the image. Measured for one 4096 x 4096 PNG image with alpha in a process that does
+nothing else: 73 MB at most, 102 MB before this order (macOS, with its cache of freed large blocks off). The
+permit for decoding is held by the thread that decodes, so a load that is dropped does not let a second
+image decode while the first one still does.
 
 ## Risks / Trade-offs
 

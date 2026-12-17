@@ -468,7 +468,8 @@ impl ArtworkStore {
 
     /// The image of the artwork `name` in a size, for a request of a Remote.
     pub(crate) async fn serve(&self, name: &str, size: Size) -> Served {
-        if size == Size::Normal {
+        // The large image has the size of the normal one: the same file, not a copy.
+        if size.dimensions() == Size::Normal.dimensions() {
             return self.resolve(name).await;
         }
         let stem = stem(name, size);
@@ -858,6 +859,10 @@ mod tests {
         let (small, _) = served(&store, &artwork, Size::Small).await.unwrap();
         assert_eq!(small.size(), ImageSize::new(60, 40));
         assert!(dir.0.join(format!("{}-small.jpg", name(&artwork))).exists());
+        // The large one has the size of the normal one: it is that image, not a second file.
+        let (large, _) = served(&store, &artwork, Size::Large).await.unwrap();
+        assert_eq!(large, image);
+        assert!(!dir.0.join(format!("{}-large.jpg", name(&artwork))).exists());
 
         // Not an image: the error says so, and nothing is kept.
         let error = store.load(b"<html></html>".to_vec()).await;

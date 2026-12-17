@@ -129,10 +129,11 @@ entity reports. A limit of 0, or a directory that cannot be written, keeps at mo
 
 ## What is public
 
-The library answers `GET` and `HEAD` for `/artwork/...` on the port of the driver, plain or with TLS, without the
-token of the driver: the Remote downloads images without it. Anyone who can reach the driver and knows the URL of an
-image can read it. Names are random-looking hashes, and nothing else is served, but don't load images that must stay
-secret. A request for an image never makes the driver contact a URL that the driver did not pass to the store.
+The library answers `GET` and `HEAD` for `/artwork/...` on the port of the driver, plain or with TLS, without the token
+of the driver: the Remote downloads images without it. Anyone who can reach the driver and knows the URL of an image can
+read it. Names are random-looking hashes, but they are computed from the key or the URL of the image: who knows these
+can compute the name. Nothing else is served, but don't load images that must stay secret. A request for an image never
+makes the driver contact a URL that the driver did not pass to the store.
 
 Log lines and errors name a URL without its user information, query and headers, so a token in them stays out of the
 log.
@@ -151,4 +152,4 @@ rustls::crypto::aws_lc_rs::default_provider()
 Without it, every download fails with `ArtworkError::Download`. The certificates of the system are needed for https
 only. `ImageRequest` adds headers, such as a token,
 and `accept_invalid_certs(true)` accepts a self-signed certificate of a device. Redirects are followed up to five
-times; headers are dropped when a redirect leads to another host.
+times; headers are dropped when a redirect leads to another origin: another scheme, host or port.

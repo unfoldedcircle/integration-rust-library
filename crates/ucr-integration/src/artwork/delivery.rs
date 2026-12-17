@@ -424,4 +424,57 @@ mod tests {
             assert_eq!(parse_path(invalid), None, "{invalid}");
         }
     }
+
+    mod properties {
+        use proptest::prelude::*;
+
+        use super::*;
+
+        fn size() -> impl Strategy<Value = Size> {
+            prop_oneof![
+                Just(Size::Normal),
+                Just(Size::Small),
+                Just(Size::Medium),
+                Just(Size::Large),
+            ]
+        }
+
+        proptest! {
+            /// A Host header of a request cannot add a path, user information, a query or a
+            /// fragment to the URLs of the artwork.
+            #[test]
+            fn a_connection_base_is_only_a_scheme_and_a_host(
+                secure in any::<bool>(),
+                host in proptest::option::of(".{0,40}"),
+            ) {
+                let local = SocketAddr::from(([192, 168, 1, 20], 9090));
+                let base = connection_base(secure, host.as_deref(), local);
+                let url = Url::parse(&base).unwrap();
+                prop_assert_eq!(url.scheme(), if secure { "https" } else { "http" });
+                prop_assert!(url.host_str().is_some());
+                prop_assert_eq!(url.path(), "/");
+                prop_assert!(url.username().is_empty() && url.password().is_none());
+                prop_assert!(url.query().is_none() && url.fragment().is_none());
+                prop_assert!(!base.ends_with('/'));
+            }
+
+            #[test]
+            fn any_path_is_read_without_panic(path in ".{0,60}") {
+                if let Some((name, _)) = parse_path(&path) {
+                    prop_assert!(!name.is_empty());
+                    prop_assert!(name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
+                }
+            }
+
+            #[test]
+            fn the_path_of_an_artwork_url_is_read_back(
+                prefix in "(/[a-z0-9._-]{1,8}){0,3}",
+                name in "[A-Za-z0-9-]{1,40}",
+                size in size(),
+            ) {
+                let path = format!("{prefix}/artwork/{name}/{}", size.as_str());
+                prop_assert_eq!(parse_path(&path), Some((name.as_str(), size)));
+            }
+        }
+    }
 }

@@ -258,9 +258,8 @@ impl Image {
     /// The image as a data URI, as artwork sent as base64 is. If it is longer than 128 KiB, it
     /// is made a smaller JPEG image; `None` if that is too long as well.
     pub(crate) async fn to_embedded(&self) -> Result<Option<String>, ArtworkError> {
-        let fits = |uri: &String| uri.len() <= MAX_EMBEDDED;
-        if let Some(uri) = Some(self.to_data_uri()).filter(fits) {
-            return Ok(Some(uri));
+        if self.data_uri_len() <= MAX_EMBEDDED {
+            return Ok(Some(self.to_data_uri()));
         }
         let image = self.clone();
         let jpeg = blocking(move || {
@@ -268,7 +267,13 @@ impl Image {
             encode(&decoded, ImageFormat::Jpeg, EMBEDDED_QUALITY)
         })
         .await?;
-        Ok(Some(jpeg.to_data_uri()).filter(fits))
+        Ok((jpeg.data_uri_len() <= MAX_EMBEDDED).then(|| jpeg.to_data_uri()))
+    }
+
+    /// The length of [`to_data_uri`](Self::to_data_uri), without making it.
+    fn data_uri_len(&self) -> usize {
+        let prefix = "data:".len() + self.format.mime().len() + ";base64,".len();
+        prefix + self.bytes.len().div_ceil(3) * 4
     }
 
     fn fit_now(&self, size: ImageSize) -> Result<Self, ArtworkError> {
@@ -279,10 +284,25 @@ impl Image {
             self.decode()?;
             return Ok(self.clone());
         }
-        let mut decoded = self.decode()?;
-        if !size.contains(ImageSize::new(decoded.width(), decoded.height())) {
-            decoded = decoded.resize(size.width, size.height, FilterType::Lanczos3);
+        // Scaled before it is turned: turning copies the image, at its scaled size it is small.
+        let orientation = self.orientation()?;
+        let mut decoded = self.decode_pixels()?;
+        let turned = matches!(
+            orientation,
+            Orientation::Rotate90
+                | Orientation::Rotate270
+                | Orientation::Rotate90FlipH
+                | Orientation::Rotate270FlipH
+        );
+        let stored = if turned {
+            ImageSize::new(size.height, size.width)
+        } else {
+            size
+        };
+        if !stored.contains(ImageSize::new(decoded.width(), decoded.height())) {
+            decoded = scale(decoded, stored);
         }
+        decoded.apply_orientation(orientation);
         let format = match self.format {
             ImageFormat::Jpeg | ImageFormat::Png => self.format,
             _ if transparent(&decoded) => ImageFormat::Png,
@@ -299,15 +319,35 @@ impl Image {
 
     /// Decodes the pixels, within the limits, and applies the orientation.
     fn decode(&self) -> Result<DynamicImage, ArtworkError> {
-        let mut decoder = reader(&self.bytes, self.format).into_decoder()?;
+        let mut decoded = self.decode_pixels()?;
+        decoded.apply_orientation(self.orientation()?);
+        Ok(decoded)
+    }
+
+    /// Decodes the pixels, within the limits, as they are stored.
+    fn decode_pixels(&self) -> Result<DynamicImage, ArtworkError> {
+        let decoder = reader(&self.bytes, self.format).into_decoder()?;
         if decoder.total_bytes() > MAX_DECODED {
             return Err(ArtworkError::TooLarge);
         }
-        let orientation = decoder.orientation()?;
-        let mut decoded = DynamicImage::from_decoder(decoder)?;
-        decoded.apply_orientation(orientation);
-        Ok(decoded)
+        Ok(DynamicImage::from_decoder(decoder)?)
     }
+}
+
+/// The image within `size`. The Lanczos filter needs a buffer of 16 bytes per pixel of the
+/// width times the new height, 31 MiB for an image 4096 pixels wide. A larger image is first
+/// reduced to twice the size by averaging, which needs no buffer but its result.
+fn scale(image: DynamicImage, size: ImageSize) -> DynamicImage {
+    let twice = ImageSize::new(size.width.saturating_mul(2), size.height.saturating_mul(2));
+    let image = if twice.contains(ImageSize::new(image.width(), image.height())) {
+        image
+    } else {
+        let reduced = image.thumbnail(twice.width, twice.height);
+        // Now, not at the end of the function: the large image is not kept while it is filtered.
+        drop(image);
+        reduced
+    };
+    image.resize(size.width, size.height, FilterType::Lanczos3)
 }
 
 /// A reader of the image with the limits of the library.
@@ -367,13 +407,18 @@ fn encode(image: &DynamicImage, format: ImageFormat, quality: u8) -> Result<Imag
 pub(crate) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, ArtworkError> + Send + 'static,
 ) -> Result<T, ArtworkError> {
-    let _permit = DECODING
+    let permit = DECODING
         .acquire()
         .await
         .map_err(|_| ArtworkError::Decode("the decoder is closed".into()))?;
-    tokio::task::spawn_blocking(work)
-        .await
-        .unwrap_or_else(|_| Err(ArtworkError::Decode("the decoder failed".into())))
+    // The permit ends with the work, not with this future: a load that is dropped leaves its
+    // thread decoding, and the next image waits for it.
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        work()
+    })
+    .await
+    .unwrap_or_else(|_| Err(ArtworkError::Decode("the decoder failed".into())))
 }
 
 /// Holds the decoding of images, so that a load waits in a test.
@@ -543,6 +588,40 @@ pub(crate) mod tests {
             let fitted = image.fit(ImageSize::new(480, 480)).await.unwrap();
             assert_eq!(fitted.bytes(), &bytes);
         }
+    }
+
+    #[test]
+    fn the_length_of_a_data_uri_is_known_before_it_is_made() {
+        for len in 0..8 {
+            let image = Image {
+                bytes: vec![7; len].into(),
+                format: ImageFormat::Png,
+                size: ImageSize::new(1, 1),
+            };
+            assert_eq!(image.data_uri_len(), image.to_data_uri().len());
+        }
+    }
+
+    /// One image at a time also when the future of a load is dropped: its thread still decodes.
+    #[tokio::test]
+    async fn a_dropped_load_decodes_to_its_end_before_the_next() {
+        let (started, wait_started) = std::sync::mpsc::channel();
+        let (release, wait_release) = std::sync::mpsc::channel::<()>();
+        let load = tokio::spawn(blocking(move || {
+            started.send(()).unwrap();
+            let _ = wait_release.recv();
+            Ok(())
+        }));
+        tokio::task::spawn_blocking(move || wait_started.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        load.abort();
+        assert!(load.await.unwrap_err().is_cancelled());
+        assert!(DECODING.try_acquire().is_err(), "the thread still decodes");
+        release.send(()).unwrap();
+        let next = tokio::time::timeout(std::time::Duration::from_secs(5), DECODING.acquire());
+        assert!(next.await.is_ok());
     }
 
     #[tokio::test]
