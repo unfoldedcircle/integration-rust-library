@@ -35,10 +35,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-b93cf7a6.js";
+            window.path_to_searchindex_js = "searchindex-f22967c1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-2042b890.js"></script>
+        <script src="toc-ef63b970.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -244,6 +244,7 @@ update is expected:</p>
 <tr><td><code>media_id(id)</code>, <code>media_type(type)</code></td><td>the id the device knows the media by, and its type, such as <code>music</code>, <code>video</code>, <code>movie</code> or <code>tv_show</code></td></tr>
 <tr><td><code>image_url(url)</code></td><td>the image of the media: a URL the Remote can fetch, or a data URI with a base64 image; prefer a URL</td></tr>
 <tr><td><code>image_url_small</code>, <code>image_url_medium</code>, <code>image_url_large</code></td><td>the image in several sizes, instead of <code>image_url</code></td></tr>
+<tr><td><code>artwork(&amp;artwork)</code></td><td>the image the library loaded, scaled and serves, see <a href="artwork.html">Artwork</a></td></tr>
 <tr><td><code>repeat(mode)</code>, <code>shuffle(bool)</code></td><td><code>RepeatMode::Off</code>, <code>All</code> or <code>One</code>, and shuffle</td></tr>
 <tr><td><code>source(name)</code>, <code>source_list(names)</code></td><td>the selected input source, and the ones that can be selected</td></tr>
 <tr><td><code>sound_mode(name)</code>, <code>sound_mode_list(names)</code></td><td>the selected sound mode, and the ones that can be selected</td></tr>
@@ -426,7 +427,8 @@ implemented (501).</p>
     .browsable()
     .playable();
 <span class="boring">}</span></code></pre>
-<p><code>browsable</code>, <code>playable</code> and <code>searchable</code> say what the Remote can do with the item. <code>media_class</code> chooses how the
+<p>A device whose thumbnails the Remote cannot reach directly sets <code>artwork</code> instead, often with deferred artwork, see
+<a href="artwork.html">Artwork</a>. <code>browsable</code>, <code>playable</code> and <code>searchable</code> say what the Remote can do with the item. <code>media_class</code> chooses how the
 Remote shows it, such as <code>album</code>, <code>directory</code> or <code>track</code>. <code>media_type</code> comes back with the id when the item is browsed
 or played. <code>subtitle</code> and <code>duration</code> are optional too.</p>
 <p>The browse of the example <code>media_browse</code> returns the albums at the top level, and the tracks of an album:</p>
@@ -530,7 +532,7 @@ assert_eq!(attributes["media_position"], 0);
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="voice.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="artwork.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -544,7 +546,7 @@ assert_eq!(attributes["media_position"], 0);
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="voice.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="artwork.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>

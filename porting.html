@@ -35,10 +35,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-b93cf7a6.js";
+            window.path_to_searchindex_js = "searchindex-f22967c1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-2042b890.js"></script>
+        <script src="toc-ef63b970.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -254,9 +254,9 @@ its own, answer <code>Ok</code> at once, and let the next command stop it betwee
 <a href="https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/long_command.rs">long_command</a> shows how.</p>
 <h2 id="images-a-url-the-remote-can-fetch"><a class="header" href="#images-a-url-the-remote-can-fetch">Images: a URL the Remote can fetch</a></h2>
 <p><strong>Before:</strong> the driver served images on its WebSocket port, with a plain HTTP request.</p>
-<p><strong>Now:</strong> the library serves only WebSocket on its port. Give <code>MediaPlayerUpdate::image_url</code> a URL of the device, or a
-data URI with a base64 image for a small one. A driver that needs to serve images opens its own listener: the
-Integration API asks for ports above 10000 for a second server socket, and a listener on port 0 gets a free one.</p>
+<p><strong>Now:</strong> give <code>MediaPlayerUpdate::image_url</code> a URL of the device if the Remote can reach it. Otherwise the feature
+<code>artwork</code> loads, scales and caches the image and serves it on the WebSocket port, with the address each Remote
+connected to; see <a href="artwork.html">Artwork</a>. A driver no longer needs a listener of its own for images.</p>
 <h2 id="strict-input-with-a-reason"><a class="header" href="#strict-input-with-a-reason">Strict input, with a reason</a></h2>
 <p><strong>Before:</strong> the driver took what came, and guessed.</p>
 <p><strong>Now:</strong> the library checks the messages of a Remote before they reach the driver. A command with a parameter of the

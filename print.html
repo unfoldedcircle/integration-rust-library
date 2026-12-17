@@ -36,10 +36,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-b93cf7a6.js";
+            window.path_to_searchindex_js = "searchindex-f22967c1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-2042b890.js"></script>
+        <script src="toc-ef63b970.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -1164,6 +1164,7 @@ update is expected:</p>
 <tr><td><code>media_id(id)</code>, <code>media_type(type)</code></td><td>the id the device knows the media by, and its type, such as <code>music</code>, <code>video</code>, <code>movie</code> or <code>tv_show</code></td></tr>
 <tr><td><code>image_url(url)</code></td><td>the image of the media: a URL the Remote can fetch, or a data URI with a base64 image; prefer a URL</td></tr>
 <tr><td><code>image_url_small</code>, <code>image_url_medium</code>, <code>image_url_large</code></td><td>the image in several sizes, instead of <code>image_url</code></td></tr>
+<tr><td><code>artwork(&amp;artwork)</code></td><td>the image the library loaded, scaled and serves, see <a href="#artwork">Artwork</a></td></tr>
 <tr><td><code>repeat(mode)</code>, <code>shuffle(bool)</code></td><td><code>RepeatMode::Off</code>, <code>All</code> or <code>One</code>, and shuffle</td></tr>
 <tr><td><code>source(name)</code>, <code>source_list(names)</code></td><td>the selected input source, and the ones that can be selected</td></tr>
 <tr><td><code>sound_mode(name)</code>, <code>sound_mode_list(names)</code></td><td>the selected sound mode, and the ones that can be selected</td></tr>
@@ -1346,7 +1347,8 @@ implemented (501).</p>
     .browsable()
     .playable();
 <span class="boring">}</span></code></pre>
-<p><code>browsable</code>, <code>playable</code> and <code>searchable</code> say what the Remote can do with the item. <code>media_class</code> chooses how the
+<p>A device whose thumbnails the Remote cannot reach directly sets <code>artwork</code> instead, often with deferred artwork, see
+<a href="#artwork">Artwork</a>. <code>browsable</code>, <code>playable</code> and <code>searchable</code> say what the Remote can do with the item. <code>media_class</code> chooses how the
 Remote shows it, such as <code>album</code>, <code>directory</code> or <code>track</code>. <code>media_type</code> comes back with the id when the item is browsed
 or played. <code>subtitle</code> and <code>duration</code> are optional too.</p>
 <p>The browse of the example <code>media_browse</code> returns the albums at the top level, and the tracks of an album:</p>
@@ -1441,6 +1443,127 @@ let change = remote.expect_event("entity_change").await.unwrap();
 let attributes = &amp;change["msg_data"]["attributes"];
 assert_eq!(attributes["media_position"], 0);
 <span class="boring">}</span></code></pre>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="artwork"><a class="header" href="#artwork">Artwork</a></h1>
+<p>A media player shows the image of what it plays, and a media item a thumbnail. The Remote downloads them from a URL,
+or reads a base64 data URI from the message. This chapter shows when a driver needs the library for that, and how it
+loads, scales, caches and serves images. It needs the feature <code>artwork</code>; downloads from URLs need
+<code>artwork-download</code>.</p>
+<p>The example <a href="https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/artwork.rs"><code>artwork</code></a>
+is a media player whose covers come from bytes, from a URL and from a path of a device.</p>
+<h2 id="which-way-to-choose"><a class="header" href="#which-way-to-choose">Which way to choose</a></h2>
+<ol>
+<li><strong>The device has a URL the Remote can reach:</strong> pass it through with <code>MediaPlayerUpdate::image_url</code> or
+<code>MediaItem::thumbnail</code>. No feature is needed, and nothing is downloaded or changed. This stays the first choice.</li>
+<li><strong>The device sends bytes, has a URL the Remote cannot reach, or needs a token:</strong> load the image with the store of
+the library. It scales the image to the size the Remote shows, keeps it in a cache and serves it on the port of
+the driver.</li>
+<li><strong>A page of media items with many thumbnails:</strong> defer the artwork. The library answers the page at once and loads
+an image only when a Remote requests it.</li>
+</ol>
+<p>A URL or data URI the driver sets itself is never touched, also with the feature on.</p>
+<h2 id="loading-artwork"><a class="header" href="#loading-artwork">Loading artwork</a></h2>
+<p><code>IntegrationHandle::artwork()</code> returns the <code>ArtworkStore</code>. <code>load</code> takes the bytes of an image, an <code>Image</code>, a URL or
+an <code>ImageRequest</code>, and returns the <code>Artwork</code> to report:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let cover = integration.artwork().load(bytes).await?;
+player
+    .update(MediaPlayerUpdate::new().title("So What").artwork(&amp;cover))
+    .await?;
+<span class="boring">}</span></code></pre>
+<p>The Remote gets <code>http://&lt;address&gt;/artwork/&lt;name&gt;/&lt;size&gt;</code>. An update with the same artwork sends nothing new, as with
+any other attribute.</p>
+<p>JPEG, PNG, WebP and GIF (its first frame) are read. An image larger than 480 x 480 is scaled down, keeping its aspect
+ratio; a smaller JPEG or PNG is kept byte for byte. WebP and GIF become PNG if they are transparent, else JPEG. An
+image over 4096 pixels on a side, a download over 8 MiB or one that takes more than 10 seconds is an error, and no
+attribute changes.</p>
+<h3 id="keys"><a class="header" href="#keys">Keys</a></h3>
+<p>The library loads a source once. A source with the same key gives the cached image, also after a restart, and the URL
+stays the same, so a Remote does not download it again. The key is the one set with <code>with_key</code>, else the URL, else the
+bytes:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>// The device reuses the URL for every track: the track names the image.
+let source = ArtworkSource::from("http://192.0.2.5/now_playing.jpg").with_key(track_id);
+<span class="boring">}</span></code></pre>
+<p>An image that changes behind the same URL needs a key. <code>or</code> adds a fallback: the first source that loads is used.
+<code>cached(key)</code> returns artwork that is in the cache without loading anything.</p>
+<h3 id="a-scope-per-device"><a class="header" href="#a-scope-per-device">A scope per device</a></h3>
+<p>A driver with several devices gives each its own scope, so that the same key on two devices names two images, and the
+images of a removed device can be removed:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let artwork = integration.artwork().scoped(device_id);
+// When the device is removed, after its entities:
+artwork.clear().await?;
+<span class="boring">}</span></code></pre>
+<p><code>clear</code> also removes images that an entity still reports: remove the entities first.</p>
+<h3 id="deferred-artwork"><a class="header" href="#deferred-artwork">Deferred artwork</a></h3>
+<p><code>defer(source)</code> returns artwork without loading it. A browse answer with 50 thumbnails goes out at once; each image is
+loaded when a Remote requests it. The library remembers the 1000 most recently used sources and those of artwork in
+use; a request for a source it forgot is answered with 404, and the Remote shows no image.</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let item = MediaItem::new(id, title).artwork(&amp;artwork.defer(cover_url));
+<span class="boring">}</span></code></pre>
+<h3 id="the-image-of-a-player"><a class="header" href="#the-image-of-a-player">The image of a player</a></h3>
+<p>The image of the current track loads while the next track may already start. <code>for_player</code> returns a
+<code>PlayerArtwork</code> that reports only the latest source: <code>show(source)</code> returns at once, and a slow image of the previous
+track never replaces the one of the current track. If the new image does not load within a second, or fails, the
+previous one is cleared. <code>show</code> can be called with every event of the device: it loads a source once, brings the image
+back after a <code>clear_media</code>, and tries a source that failed again after a minute.</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let covers = integration.artwork().for_player(&amp;player);
+// In the event loop of the device:
+covers.show(cover_bytes);
+<span class="boring">}</span></code></pre>
+<p>A driver that sets <code>image_url</code> itself for the same player calls <code>covers.clear()</code> first.</p>
+<h3 id="which-calls-are-synchronous"><a class="header" href="#which-calls-are-synchronous">Which calls are synchronous</a></h3>
+<p><code>defer</code>, <code>scoped</code>, <code>for_player</code>, <code>preferred_sizes</code>, <code>PlayerArtwork::show</code> and <code>clear</code> do no I/O and can be called
+anywhere. <code>load</code>, <code>cached</code>, <code>clear</code> of the store and <code>fetch</code> are <code>async</code>: they read and write files or the network.</p>
+<h3 id="a-device-that-scales-itself"><a class="header" href="#a-device-that-scales-itself">A device that scales itself</a></h3>
+<p><code>preferred_sizes()</code> returns the sizes the Remote shows. <code>fetch(request)</code> downloads an image without scaling or
+caching it, and <code>Image::fit</code>, <code>to_base64</code> and <code>to_data_uri</code> work with it directly, for example for the image of a
+setup page. <code>absolute_url(base, path)</code> completes a path such as <code>/api/image/1</code> with the address of the device.</p>
+<h2 id="the-address-in-the-url"><a class="header" href="#the-address-in-the-url">The address in the URL</a></h2>
+<p>Each Remote gets URLs with the address it connected to: the <code>Host</code> header of its request, else the local address of
+the connection. This needs no setting on the Remote, on another host and in a container with a mapped port. If the
+Remote connects with a <code>.local</code> name and shows no artwork, set the base to an address.</p>
+<p>Set <code>ArtworkConfig::base_url</code> or the environment variable <code>UC_ARTWORK_BASE_URL</code> when a proxy sits in between, such as
+<code>https://nas.example:8443/driver</code>. Every URL then starts with it. The variable wins over the code; <code>bind</code> refuses a
+base that is not an http or https URL with a host, or that has user information, a query or a fragment.</p>
+<h2 id="base64"><a class="header" href="#base64">Base64</a></h2>
+<p><code>ArtworkConfig::delivery(ArtworkDelivery::Embedded)</code> sends a data URI in the message instead of a URL, for a
+proxy that passes only WebSocket. Only the normal size is sent. <code>load</code> fails with <code>ArtworkError::TooLarge</code> for an image
+that is over 128 KiB even as a JPEG image, so you can show an icon of your own; deferred artwork is not sent at all. With the default, an image that does not fit in the cache is sent as base64 as well, with a warning.</p>
+<h2 id="the-cache"><a class="header" href="#the-cache">The cache</a></h2>
+<p>The images are files in <code>artwork</code> in the <a href="#the-environment-variables">data directory</a>, or in the directory
+of <code>ArtworkConfig::cache_dir</code>. They may take 100 MB by default; <code>cache_size_mb</code> or <code>UC_ARTWORK_CACHE_SIZE_MB</code> sets
+another limit, and the variable wins. The least recently used images are removed to make room, never one that an
+entity reports. A limit of 0, or a directory that cannot be written, keeps at most 8 MiB in memory instead.</p>
+<h2 id="what-is-public"><a class="header" href="#what-is-public">What is public</a></h2>
+<p>The library answers <code>GET</code> and <code>HEAD</code> for <code>/artwork/...</code> on the port of the driver, plain or with TLS, without the token
+of the driver: the Remote downloads images without it. Anyone who can reach the driver and knows the URL of an image can
+read it. Names are random-looking hashes, but they are computed from the key or the URL of the image: who knows these
+can compute the name. Nothing else is served, but don’t load images that must stay secret. A request for an image never
+makes the driver contact a URL that the driver did not pass to the store.</p>
+<p>Log lines and errors name a URL without its user information, query and headers, so a token in them stays out of the
+log.</p>
+<h2 id="downloads-and-the-crypto-provider"><a class="header" href="#downloads-and-the-crypto-provider">Downloads and the crypto provider</a></h2>
+<p><code>artwork-download</code> uses <code>reqwest</code> with rustls and no crypto provider of its own, as the feature <code>tls</code> does. Install
+one before the first download, once at the start of <code>main</code>, also if all URLs are http:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>rustls::crypto::aws_lc_rs::default_provider()
+    .install_default()
+    .expect("no other provider is installed");
+<span class="boring">}</span></code></pre>
+<p>Without it, every download fails with <code>ArtworkError::Download</code>. The certificates of the system are needed for https
+only. <code>ImageRequest</code> adds headers, such as a token,
+and <code>accept_invalid_certs(true)</code> accepts a self-signed certificate of a device. Redirects are followed up to five
+times; headers are dropped when a redirect leads to another origin: another scheme, host or port.</p>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="voice-assistants"><a class="header" href="#voice-assistants">Voice assistants</a></h1>
 <p>A voice assistant entity takes voice commands. The user holds the voice button of the Remote and speaks, the Remote
@@ -2779,9 +2902,9 @@ its own, answer <code>Ok</code> at once, and let the next command stop it betwee
 <a href="https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/long_command.rs">long_command</a> shows how.</p>
 <h2 id="images-a-url-the-remote-can-fetch"><a class="header" href="#images-a-url-the-remote-can-fetch">Images: a URL the Remote can fetch</a></h2>
 <p><strong>Before:</strong> the driver served images on its WebSocket port, with a plain HTTP request.</p>
-<p><strong>Now:</strong> the library serves only WebSocket on its port. Give <code>MediaPlayerUpdate::image_url</code> a URL of the device, or a
-data URI with a base64 image for a small one. A driver that needs to serve images opens its own listener: the
-Integration API asks for ports above 10000 for a second server socket, and a listener on port 0 gets a free one.</p>
+<p><strong>Now:</strong> give <code>MediaPlayerUpdate::image_url</code> a URL of the device if the Remote can reach it. Otherwise the feature
+<code>artwork</code> loads, scales and caches the image and serves it on the WebSocket port, with the address each Remote
+connected to; see <a href="#artwork">Artwork</a>. A driver no longer needs a listener of its own for images.</p>
 <h2 id="strict-input-with-a-reason"><a class="header" href="#strict-input-with-a-reason">Strict input, with a reason</a></h2>
 <p><strong>Before:</strong> the driver took what came, and guessed.</p>
 <p><strong>Now:</strong> the library checks the messages of a Remote before they reach the driver. A command with a parameter of the
@@ -3536,11 +3659,13 @@ another host, nothing needs to be set: the defaults work.</p>
 <tr><td><code>UC_DATA_HOME</code></td><td><code>config::data_dir()</code></td><td><code>config_dir()</code></td><td>environment only</td></tr>
 <tr><td><code>UC_LOG_LEVEL</code></td><td>the log level of <code>logging::init</code>: <code>trace</code>, <code>debug</code>, <code>info</code>, <code>warn</code> or <code>error</code></td><td><code>info</code></td><td>code: <code>logging::init_with_level</code> wins</td></tr>
 <tr><td><code>RUST_LOG</code></td><td>the log level and levels per target</td><td>—</td><td>environment: it wins over the code and <code>UC_LOG_LEVEL</code></td></tr>
+<tr><td><code>UC_ARTWORK_CACHE_SIZE_MB</code></td><td>feature <code>artwork</code>: the most the cached images may take, in MB; <code>0</code> keeps them in memory</td><td>100</td><td><strong>environment</strong>: it wins over <code>ArtworkConfig::cache_size_mb</code></td></tr>
+<tr><td><code>UC_ARTWORK_BASE_URL</code></td><td>feature <code>artwork</code>: the start of all artwork URLs, see <a href="#the-address-in-the-url">Artwork</a></td><td>the address each Remote connected to</td><td><strong>environment</strong>: it wins over <code>ArtworkConfig::base_url</code></td></tr>
 </tbody>
 </table>
 </div>
-<p><a href="#logging-and-debugging">Logging and debugging</a> explains the log levels. <code>UC_SETUP_TIMEOUT</code> and <code>RUST_LOG</code> are the settings where
-the environment wins over the code. Set a longer limit for a setup in code
+<p><a href="#logging-and-debugging">Logging and debugging</a> explains the log levels. <code>UC_SETUP_TIMEOUT</code>, <code>RUST_LOG</code> and the two artwork
+variables are the settings where the environment wins over the code. Set a longer limit for a setup in code
 with <code>setup_timeout</code>; whoever runs the driver can still change it. Without either, a setup has no limit of its own: the
 UI of the Remote has its own and aborts the setup.</p>
 <p><code>listen_tls_only</code> (feature <code>tls</code>) does not use <code>UC_INTEGRATION_INTERFACE</code> and <code>UC_INTEGRATION_HTTP_PORT</code>, see

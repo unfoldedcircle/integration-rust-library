@@ -35,10 +35,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-b93cf7a6.js";
+            window.path_to_searchindex_js = "searchindex-f22967c1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-2042b890.js"></script>
+        <script src="toc-ef63b970.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -328,11 +328,13 @@ another host, nothing needs to be set: the defaults work.</p>
 <tr><td><code>UC_DATA_HOME</code></td><td><code>config::data_dir()</code></td><td><code>config_dir()</code></td><td>environment only</td></tr>
 <tr><td><code>UC_LOG_LEVEL</code></td><td>the log level of <code>logging::init</code>: <code>trace</code>, <code>debug</code>, <code>info</code>, <code>warn</code> or <code>error</code></td><td><code>info</code></td><td>code: <code>logging::init_with_level</code> wins</td></tr>
 <tr><td><code>RUST_LOG</code></td><td>the log level and levels per target</td><td>—</td><td>environment: it wins over the code and <code>UC_LOG_LEVEL</code></td></tr>
+<tr><td><code>UC_ARTWORK_CACHE_SIZE_MB</code></td><td>feature <code>artwork</code>: the most the cached images may take, in MB; <code>0</code> keeps them in memory</td><td>100</td><td><strong>environment</strong>: it wins over <code>ArtworkConfig::cache_size_mb</code></td></tr>
+<tr><td><code>UC_ARTWORK_BASE_URL</code></td><td>feature <code>artwork</code>: the start of all artwork URLs, see <a href="artwork.html#the-address-in-the-url">Artwork</a></td><td>the address each Remote connected to</td><td><strong>environment</strong>: it wins over <code>ArtworkConfig::base_url</code></td></tr>
 </tbody>
 </table>
 </div>
-<p><a href="logging.html">Logging and debugging</a> explains the log levels. <code>UC_SETUP_TIMEOUT</code> and <code>RUST_LOG</code> are the settings where
-the environment wins over the code. Set a longer limit for a setup in code
+<p><a href="logging.html">Logging and debugging</a> explains the log levels. <code>UC_SETUP_TIMEOUT</code>, <code>RUST_LOG</code> and the two artwork
+variables are the settings where the environment wins over the code. Set a longer limit for a setup in code
 with <code>setup_timeout</code>; whoever runs the driver can still change it. Without either, a setup has no limit of its own: the
 UI of the Remote has its own and aborts the setup.</p>
 <p><code>listen_tls_only</code> (feature <code>tls</code>) does not use <code>UC_INTEGRATION_INTERFACE</code> and <code>UC_INTEGRATION_HTTP_PORT</code>, see
