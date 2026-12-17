@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-5f7069ac.js";
+            window.path_to_searchindex_js = "searchindex-211aaf61.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-2042b890.js"></script>
@@ -1917,9 +1917,10 @@ when it is offered, <code>add</code> otherwise, and <code>reset</code> for <code
 <p>An action for a device asks for the device on the <strong>device page</strong> (<code>device</code>): a dropdown of the configured devices
 (<code>uc.device</code>), titled with the label of the action. For <code>configure</code> it lists only the devices with a settings form. With
 one device to choose from, and always with <code>single_device</code>, the page is skipped, except for <code>remove</code>: the user confirms
-a removal on the page, also of the only device. The other actions need no device and
-show no device page. The Integration API cannot show a field depending on another one, so the menu cannot ask for a
-device only for some actions.</p>
+a removal on the page, also of the only device. The other actions need no device and show no device page. The
+Integration API cannot show a field depending on another one, so the menu cannot ask for a device only for some actions.
+A device that needs the user, such as a TV that rejected the pairing, is listed as <code>! &lt;name&gt; (&lt;id&gt;): &lt;reason&gt;</code> when
+<code>DeviceSetup::attention</code> returns a reason for it, and an own action for a device preselects the first such device.</p>
 <p>With <code>with_log_level</code>, the menu of the advanced setup has the action <code>log_level</code> as its last entry. It shows a page
 with the field <code>uc.log_level</code>, where the user overrides the log level of the driver or sets it back. It needs no device.</p>
 <p><strong>The advanced setup.</strong> The checkbox <code>uc.expert</code> on the intro page chooses it, for a first and a later setup. Besides the
@@ -2150,6 +2151,15 @@ chooses the player on the device page. The library stores the player it returns 
     )]
 }
 <span class="boring">}</span></code></pre>
+<p>A driver that knows a player has to be paired again, because the player rejected its key, can mark it with
+<code>attention</code>. The device page then shows the reason next to the player and preselects it for the action:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>fn attention(&amp;self, player: &amp;Player) -&gt; Option&lt;Text&gt; {
+    let rejected = self.rejected.lock().unwrap().contains(player.id());
+    rejected.then(|| self.texts.text("device.pair_again"))
+}
+<span class="boring">}</span></code></pre>
 <h2 id="setup_hub-several-hubs-a-page-that-moves-on-by-itself"><a class="header" href="#setup_hub-several-hubs-a-page-that-moves-on-by-itself"><code>setup_hub</code>: several hubs, a page that moves on by itself</a></h2>
 <p>Hubs that are linked with a button on the hub, as the imaginary Acme Hub is. Two are found in the network, any other
 by its IP address in the advanced setup. The imaginary user presses the link button too late the first time.</p>
@@ -2375,6 +2385,7 @@ advanced setup only; a first setup restores with the mode <code>restore</code> o
 <tr><td><code>pair(&amp;self, &amp;mut SetupUi, Found)</code></td><td>required, conversation</td><td>Sets the chosen device up and returns it as it is stored. A device that needs no pairing is returned at once. In a first setup or a reset, the configured devices are replaced only after the last step, so the running driver is still connected to them meanwhile: a device that accepts one connection only may need the driver to let go of it first.</td></tr>
 <tr><td><code>settings_form(&amp;self, page, &amp;Device, &amp;SettingsContext)</code></td><td>optional, declared page</td><td>The form of the settings page for the device, or <code>None</code> to skip it. <code>SettingsContext::is_new()</code> is <code>true</code> after the pairing and <code>false</code> from the menu; <code>SettingsContext::expert()</code> is <code>true</code> in the advanced setup. Without I/O. Default: <code>None</code> for every page, so no settings pages and no <code>configure</code>.</td></tr>
 <tr><td><code>apply_settings(&amp;self, page, Device, &amp;InputValues)</code></td><td>optional, declared page</td><td>Returns the device with the values of the page. An error of the kind <code>InvalidInput</code>, also from <code>InputValues::parse</code>, shows the same page again with the message. Other errors end the setup. Default: the device unchanged.</td></tr>
+<tr><td><code>attention(&amp;self, &amp;Device)</code></td><td>optional</td><td>A reason why a configured device needs the user, such as “Pair again” for a TV that rejected the pairing. The device page lists the device as <code>! &lt;name&gt; (&lt;id&gt;): &lt;reason&gt;</code>, in each language of the reason, and an own action for a device preselects the first marked device. From what the driver knows while it runs, or from the stored device. Without I/O. Default: <code>None</code>.</td></tr>
 <tr><td><code>menu_actions(&amp;self)</code></td><td>optional</td><td>The driver’s own entries in the menu, after those of the library. An id of the library (<code>configure</code>, <code>add</code>, <code>remove</code>, <code>reset</code>, <code>backup</code>, <code>restore</code>, <code>log_level</code>) is left out, with an error in the log. Default: none.</td></tr>
 <tr><td><code>action(&amp;self, &amp;mut SetupUi, action, Option&lt;Device&gt;)</code></td><td>optional, conversation</td><td>Runs the own action with the id <code>action</code>. <code>device</code> is the device the user chose for an action made with <code>MenuAction::for_device</code>. Returns the device to store, or <code>None</code> to change nothing. Default: not supported.</td></tr>
 <tr><td><code>check_restore(&amp;self, &amp;[Device])</code></td><td>optional</td><td>Checks the devices of a backup before they replace the configured devices, after the library’s checks and only for a backup that differs from them: for what only the driver can tell, such as a key that does not load. An error of the kind <code>InvalidInput</code> shows the restore page again with the message and the pasted text, and nothing is replaced; name the device and the problem, never a value. Other errors end the setup. Default: every backup is accepted.</td></tr>

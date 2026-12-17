@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-5f7069ac.js";
+            window.path_to_searchindex_js = "../searchindex-211aaf61.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-2042b890.js"></script>
@@ -341,6 +341,15 @@ chooses the player on the device page. The library stores the player it returns 
         "pair_again",
         self.texts.text("menu.pair_again"),
     )]
+}
+<span class="boring">}</span></code></pre>
+<p>A driver that knows a player has to be paired again, because the player rejected its key, can mark it with
+<code>attention</code>. The device page then shows the reason next to the player and preselects it for the action:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>fn attention(&amp;self, player: &amp;Player) -&gt; Option&lt;Text&gt; {
+    let rejected = self.rejected.lock().unwrap().contains(player.id());
+    rejected.then(|| self.texts.text("device.pair_again"))
 }
 <span class="boring">}</span></code></pre>
 <h2 id="setup_hub-several-hubs-a-page-that-moves-on-by-itself"><a class="header" href="#setup_hub-several-hubs-a-page-that-moves-on-by-itself"><code>setup_hub</code>: several hubs, a page that moves on by itself</a></h2>

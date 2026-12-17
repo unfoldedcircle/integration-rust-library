@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-5f7069ac.js";
+            window.path_to_searchindex_js = "../searchindex-211aaf61.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-2042b890.js"></script>
@@ -225,9 +225,10 @@ when it is offered, <code>add</code> otherwise, and <code>reset</code> for <code
 <p>An action for a device asks for the device on the <strong>device page</strong> (<code>device</code>): a dropdown of the configured devices
 (<code>uc.device</code>), titled with the label of the action. For <code>configure</code> it lists only the devices with a settings form. With
 one device to choose from, and always with <code>single_device</code>, the page is skipped, except for <code>remove</code>: the user confirms
-a removal on the page, also of the only device. The other actions need no device and
-show no device page. The Integration API cannot show a field depending on another one, so the menu cannot ask for a
-device only for some actions.</p>
+a removal on the page, also of the only device. The other actions need no device and show no device page. The
+Integration API cannot show a field depending on another one, so the menu cannot ask for a device only for some actions.
+A device that needs the user, such as a TV that rejected the pairing, is listed as <code>! &lt;name&gt; (&lt;id&gt;): &lt;reason&gt;</code> when
+<code>DeviceSetup::attention</code> returns a reason for it, and an own action for a device preselects the first such device.</p>
 <p>With <code>with_log_level</code>, the menu of the advanced setup has the action <code>log_level</code> as its last entry. It shows a page
 with the field <code>uc.log_level</code>, where the user overrides the log level of the driver or sets it back. It needs no device.</p>
 <p><strong>The advanced setup.</strong> The checkbox <code>uc.expert</code> on the intro page chooses it, for a first and a later setup. Besides the
