@@ -337,6 +337,8 @@ mod tests {
             "home", "menu", "context_menu", "guide", "info", "back", "select_source",
             "select_sound_mode", "record", "my_recordings", "live", "eject", "open_close",
             "audio_track", "subtitle", "settings", "play_media", "clear_playlist", "join", "unjoin",
+            "set_group", "group_volume", "group_volume_up", "group_volume_down",
+            "group_mute_toggle", "group_mute", "group_unmute",
             // A simple command.
             "SLEEP",
         );

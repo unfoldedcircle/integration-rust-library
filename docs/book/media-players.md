@@ -121,10 +121,11 @@ invalid parameter with a bad request (400): `volume` above 100, an unknown repea
 | `Record`, `MyRecordings`, `Live`, `Eject`, `OpenClose`, `AudioTrack`, `Subtitle` | |
 | `PlayMedia { media_id, media_type, action }` | an item, usually one browsing returned; `action` `None` means now |
 | `ClearPlaylist` | |
-| `Join { members }`, `Unjoin`, `UnjoinMembers { members }` | see [speaker groups](#speaker-groups) |
+| `Join { members }`, `Unjoin`, `UnjoinMembers { members }`, `SetGroup { members }` | see [speaker groups](#speaker-groups) |
+| `GroupVolume(level)`, `GroupVolumeUp`, `GroupVolumeDown`, `GroupMuteToggle`, `GroupMute`, `GroupUnmute` | see [speaker groups](#speaker-groups) |
 | `Simple(name)` | a simple command of the entity |
 
-`Seek`, `PlayMedia`, `Join` and `UnjoinMembers` may get more fields later, so match them with `..`. The library does not check a command
+`Seek`, `PlayMedia`, `Join`, `UnjoinMembers` and `SetGroup` may get more fields later, so match them with `..`. The library does not check a command
 against the features of the entity: a handler answers what it does not support with `CommandError::NotImplemented`.
 
 A command id that is not a command of the Integration API reaches the handler as `Simple`, with its name. This is how
@@ -177,8 +178,10 @@ handle
 
 - `group_members` are the players of the group, this player included, with the leader first if the device has one.
   No players means the player is not grouped. Every player of a group reports the same members.
-- `group_candidates` are the players this one can be grouped with: without this player, and with the ones that are
-  members already. The driver decides which players fit together. A Remote offers this list to the user.
+  A permanent group, a player that is a group of other players, reports its speakers and not itself. A member that
+  cannot be removed is marked with `GroupMember::fixed`.
+- `group_candidates` are the players that can be added to the group, without this player. The current members are not
+  needed. The driver decides which players fit together. A Remote offers both lists to the user.
 - **When a group changes, update every player that joined, left or stayed.** A Remote shows the group of each player
   from that player's own members.
 - A player in these lists is any player the driver offers. A Remote does not need to have it configured: it shows the
@@ -191,14 +194,30 @@ The commands:
 
 | Command | What the driver does |
 | --- | --- |
-| `Join { members }` | Adds the players to the group of this player, which keeps playing. Members that are in the group stay. |
+| `Join { members }` | Adds the players to the group of this player. If it is not grouped, it keeps playing and the others follow it. Members that are in the group stay. |
 | `Unjoin` | This player leaves its group. Not an error if it is not grouped. |
-| `UnjoinMembers { members }` | Removes the players from the group of this player, which stays in it. |
+| `UnjoinMembers { members }` | Removes the players from the group of this player, which stays in it. A player of another group is ignored. |
+| `SetGroup { members }` | Makes the group consist of this player and the players. Without players, this player plays alone. |
 
 `members` are entity ids. The library answers a value that is not a list of texts with a bad request (400) and does not
 check the number of players. They can be players the
 Remote has not configured, so answer one the driver does not know with `CommandError::NotFound`. On the wire,
 `Unjoin` and `UnjoinMembers` are the one command `unjoin`, without and with `group_members`.
+
+A command can arrive at any player of a group, also at one that follows a leader. If the device only takes a change at
+the leader or at the permanent group, send it there: the player must not leave its group to form a new one.
+
+### The volume of a group
+
+With the features `GroupVolume` and `GroupMute` a Remote controls all players of a group together. Every player of the
+group reports the same `group_volume` and `group_muted`, and gets the commands `GroupVolume(level)`, `GroupVolumeUp`,
+`GroupVolumeDown`, `GroupMuteToggle`, `GroupMute` and `GroupUnmute`. For a player that is not grouped, they are its own
+volume and mute state. `volume` and `muted` stay those of the single player.
+
+Neither the library nor the Remote calculates a group volume. For a device without one, the driver can do it. A good
+choice is the volume of the loudest player that is switched on. A change moves every player in proportion, so that all
+are at 0 when the group is at 0, and at 100 when it is at 100. `group_muted` is true if every player that can be muted
+is.
 
 ## The play position
 
