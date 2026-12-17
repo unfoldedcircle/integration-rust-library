@@ -35,7 +35,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-32dc3c7b.js";
+            window.path_to_searchindex_js = "searchindex-8a53d05e.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-ef63b970.js"></script>
@@ -258,7 +258,7 @@ covers.show(cover_bytes);
 anywhere. <code>load</code>, <code>cached</code>, <code>clear</code> of the store and <code>fetch</code> are <code>async</code>: they read and write files or the network.</p>
 <h3 id="a-device-that-scales-itself"><a class="header" href="#a-device-that-scales-itself">A device that scales itself</a></h3>
 <p><code>preferred_sizes()</code> returns the sizes the Remote shows. <code>fetch(request)</code> downloads an image without scaling or
-caching it, and <code>Image::fit</code>, <code>to_base64</code> and <code>to_data_uri</code> work with it directly, for example for the image of a
+caching it, from its URL as it is, and <code>Image::fit</code>, <code>to_base64</code> and <code>to_data_uri</code> work with it directly, for example for the image of a
 setup page. <code>absolute_url(base, path)</code> completes a path such as <code>/api/image/1</code> with the address of the device.</p>
 <h2 id="the-address-in-the-url"><a class="header" href="#the-address-in-the-url">The address in the URL</a></h2>
 <p>Each Remote gets URLs with the address it connected to: the <code>Host</code> header of its request, else the local address of
@@ -297,6 +297,47 @@ one before the first download, once at the start of <code>main</code>, also if a
 only. <code>ImageRequest</code> adds headers, such as a token,
 and <code>accept_invalid_certs(true)</code> accepts a self-signed certificate of a device. Redirects are followed up to five
 times; headers are dropped when a redirect leads to another origin: another scheme, host or port.</p>
+<h2 id="images-at-their-size"><a class="header" href="#images-at-their-size">Images at their size</a></h2>
+<p>Many media servers deliver an image at a requested size, but the URL a driver gets usually asks for the original, often
+a poster of several megapixels. Before a download, the library asks for the normal size (480 x 480) when a size rule
+knows the server. These are built in and on by default:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Server</th><th>URL</th><th>What changes</th></tr>
+</thead>
+<tbody>
+<tr><td>Plex</td><td>path with <code>/photo/:/transcode</code></td><td><code>width</code> and <code>height</code>, scaled down together</td></tr>
+<tr><td>Jellyfin, Emby</td><td>path ending in <code>Items/&lt;id&gt;/Images/&lt;type&gt;</code> or <code>…/&lt;index&gt;</code></td><td><code>maxWidth</code> and <code>maxHeight</code></td></tr>
+<tr><td>Google’s image servers</td><td>host under <code>googleusercontent.com</code> or <code>ggpht.com</code>, <code>=s&lt;n&gt;</code> or <code>=w&lt;n&gt;-h&lt;n&gt;</code> suffix</td><td>the size options</td></tr>
+<tr><td>YouTube thumbnails</td><td><code>i.ytimg.com/vi/&lt;id&gt;/sddefault.jpg</code></td><td><code>hqdefault</code>, the same picture smaller</td></tr>
+</tbody>
+</table>
+</div>
+<p>A rule only lowers a size the URL asks for; a URL that asks for no size is left alone. YouTube’s <code>maxresdefault</code> is
+kept: <code>hqdefault</code> has black bars above and below a widescreen video, and the Remote would show them.</p>
+<p>If the request at the size fails, the original URL is loaded, unless the server did not answer within the download time.
+The image keeps the name of its original URL or key, so <code>cached(url)</code> finds it, and a changed rule does not change its
+name. The headers of an <code>ImageRequest</code> and <code>accept_invalid_certs</code> go with the rewritten request only if it has the
+origin of the original URL. Debug logs show the rewrite and a fallback, without the query of the URLs.</p>
+<p>A driver adds rules for its own servers with <code>ArtworkConfig::size_rule</code>, a <code>SizeRule</code> or a closure. Its rules run
+before the built-in ones; the first that returns <code>Some</code> decides, and the URL itself means “as it is”, which exempts a
+URL from the built-in rules. <code>builtin_size_rules(false)</code> turns the built-in ones off.</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>use ucr_integration::artwork::{ArtworkConfig, ImageSize, Url};
+
+// A media server of the driver's devices that takes `?size=`.
+let config = ArtworkConfig::new().size_rule(|url: &amp;Url, size: ImageSize| {
+    if url.path().starts_with("/art/") {
+        let mut url = url.clone();
+        url.set_query(Some(&amp;format!("size={}", size.width.max(size.height))));
+        Some(url)
+    } else {
+        None
+    }
+});
+<span class="boring">}</span></code></pre>
 
                     </main>
 
