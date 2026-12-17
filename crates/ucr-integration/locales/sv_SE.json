@@ -17,7 +17,7 @@
       },
       "backup": {
         "config": "Konfigurerade enheter",
-        "note": "Kopiera texten nedan för att spara en säkerhetskopia av de konfigurerade enheterna.",
+        "note": "Kopiera texten nedan för att spara en säkerhetskopia av de konfigurerade enheterna. Texten kan innehålla inloggningsuppgifter, till exempel lösenord eller parkopplingsnycklar: håll den privat och dela den inte med någon.",
         "title": "Säkerhetskopiering"
       },
       "choice": {

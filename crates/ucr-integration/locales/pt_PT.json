@@ -17,7 +17,7 @@
       },
       "backup": {
         "config": "Dispositivos configurados",
-        "note": "Copia o texto abaixo para guardar uma cópia de segurança dos dispositivos configurados.",
+        "note": "Copia o texto abaixo para guardar uma cópia de segurança dos dispositivos configurados. O texto pode conter credenciais, como palavras-passe ou chaves de emparelhamento: guarda-o em privado e não o partilhes com ninguém.",
         "title": "Cópia de segurança"
       },
       "choice": {

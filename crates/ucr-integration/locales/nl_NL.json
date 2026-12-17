@@ -17,7 +17,7 @@
       },
       "backup": {
         "config": "Geconfigureerde apparaten",
-        "note": "Kopieer de tekst hieronder om een back-up van de geconfigureerde apparaten te bewaren.",
+        "note": "Kopieer de tekst hieronder om een back-up van de geconfigureerde apparaten te bewaren. De tekst kan inloggegevens bevatten, zoals wachtwoorden of koppelingssleutels: houd hem privé en deel hem met niemand.",
         "title": "Back-up"
       },
       "choice": {
