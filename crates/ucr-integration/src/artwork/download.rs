@@ -71,6 +71,20 @@ impl ImageRequest {
         &self.url
     }
 
+    /// The same request for another URL: with the headers and the choice about certificates
+    /// only if the URL has the origin of this one.
+    pub(crate) fn at(&self, url: &Url) -> Self {
+        let same = Url::parse(&self.url).is_ok_and(|own| own.origin() == url.origin());
+        if same {
+            Self {
+                url: url.to_string(),
+                ..self.clone()
+            }
+        } else {
+            Self::new(url.as_str())
+        }
+    }
+
     /// Differs for another set of headers or another choice about certificates.
     pub(crate) fn variant(&self) -> u64 {
         let mut hasher = DefaultHasher::new();

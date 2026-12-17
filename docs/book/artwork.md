@@ -101,7 +101,7 @@ anywhere. `load`, `cached`, `clear` of the store and `fetch` are `async`: they r
 ### A device that scales itself
 
 `preferred_sizes()` returns the sizes the Remote shows. `fetch(request)` downloads an image without scaling or
-caching it, and `Image::fit`, `to_base64` and `to_data_uri` work with it directly, for example for the image of a
+caching it, from its URL as it is, and `Image::fit`, `to_base64` and `to_data_uri` work with it directly, for example for the image of a
 setup page. `absolute_url(base, path)` completes a path such as `/api/image/1` with the address of the device.
 
 ## The address in the URL
@@ -153,3 +153,43 @@ Without it, every download fails with `ArtworkError::Download`. The certificates
 only. `ImageRequest` adds headers, such as a token,
 and `accept_invalid_certs(true)` accepts a self-signed certificate of a device. Redirects are followed up to five
 times; headers are dropped when a redirect leads to another origin: another scheme, host or port.
+
+## Images at their size
+
+Many media servers deliver an image at a requested size, but the URL a driver gets usually asks for the original, often
+a poster of several megapixels. Before a download, the library asks for the normal size (480 x 480) when a size rule
+knows the server. These are built in and on by default:
+
+| Server | URL | What changes |
+| --- | --- | --- |
+| Plex | path with `/photo/:/transcode` | `width` and `height`, scaled down together |
+| Jellyfin, Emby | path ending in `Items/<id>/Images/<type>` or `…/<index>` | `maxWidth` and `maxHeight` |
+| Google's image servers | host under `googleusercontent.com` or `ggpht.com`, `=s<n>` or `=w<n>-h<n>` suffix | the size options |
+| YouTube thumbnails | `i.ytimg.com/vi/<id>/sddefault.jpg` | `hqdefault`, the same picture smaller |
+
+A rule only lowers a size the URL asks for; a URL that asks for no size is left alone. YouTube's `maxresdefault` is
+kept: `hqdefault` has black bars above and below a widescreen video, and the Remote would show them.
+
+If the request at the size fails, the original URL is loaded, unless the server did not answer within the download time.
+The image keeps the name of its original URL or key, so `cached(url)` finds it, and a changed rule does not change its
+name. The headers of an `ImageRequest` and `accept_invalid_certs` go with the rewritten request only if it has the
+origin of the original URL. Debug logs show the rewrite and a fallback, without the query of the URLs.
+
+A driver adds rules for its own servers with `ArtworkConfig::size_rule`, a `SizeRule` or a closure. Its rules run
+before the built-in ones; the first that returns `Some` decides, and the URL itself means "as it is", which exempts a
+URL from the built-in rules. `builtin_size_rules(false)` turns the built-in ones off.
+
+```rust
+use ucr_integration::artwork::{ArtworkConfig, ImageSize, Url};
+
+// A media server of the driver's devices that takes `?size=`.
+let config = ArtworkConfig::new().size_rule(|url: &Url, size: ImageSize| {
+    if url.path().starts_with("/art/") {
+        let mut url = url.clone();
+        url.set_query(Some(&format!("size={}", size.width.max(size.height))));
+        Some(url)
+    } else {
+        None
+    }
+});
+```
