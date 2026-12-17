@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-211aaf61.js";
+            window.path_to_searchindex_js = "searchindex-b93cf7a6.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-2042b890.js"></script>
@@ -934,6 +934,21 @@ driver that has reason to believe the device is back, or that got new credential
 the attempt after it at once, if one is needed. Dropping the handle doesn’t end the supervisor.</p>
 <p>The supervisor ends when the device is removed or the driver stops. A connect function that panics counts as a failed
 attempt. This needs unwinding: with <code>panic = "abort"</code> in the driver’s profile, the driver ends instead.</p>
+<h3 id="retrying-without-a-supervisor"><a class="header" href="#retrying-without-a-supervisor">Retrying without a supervisor</a></h3>
+<p>A driver that runs its own connection state machine on <code>wanted</code>, <code>Link::woken</code> and <code>set_connection</code>, for several
+connections of one device for example, can retry as the supervisor does with <code>supervisor::RetryPolicy</code>. Its <code>default()</code>
+is the policy of <code>Supervisor::new</code>, to read: <code>initial()</code>, <code>max()</code>, <code>min_gap()</code>, <code>stable_after()</code> and <code>jitter()</code>.
+<code>delay(failed, sample)</code> is the delay after <code>failed</code> attempts in a row, with <code>sample</code> a random number in <code>0.0..1.0</code> that
+picks the jitter, and <code>is_stable(uptime)</code> tells whether a connection counts as stable. No I/O: the driver keeps the
+count and the timers, and its devices follow the library when it changes its numbers.</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>use ucr_integration::supervisor::RetryPolicy;
+
+let policy = RetryPolicy::default();
+failed = if policy.is_stable(uptime) { 0 } else { failed + 1 };
+let wait = if failed == 0 { policy.min_gap() } else { policy.delay(failed, random_fraction()) };
+<span class="boring">}</span></code></pre>
 <h3 id="the-connection-and-the-commands"><a class="header" href="#the-connection-and-the-commands">The connection and the commands</a></h3>
 <p>The command handler needs the connection that the connect function made. The example <code>ws_device</code> shares it in an
 <code>Arc&lt;Mutex&lt;Option&lt;_&gt;&gt;&gt;</code>: the connect function puts the client in after <code>connected()</code> and takes it out at the end, and
