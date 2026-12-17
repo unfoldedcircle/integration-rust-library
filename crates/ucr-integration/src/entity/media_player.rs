@@ -1,5 +1,6 @@
 //! The media player entity.
 
+use std::borrow::Cow;
 use std::str::FromStr;
 use std::time::SystemTime;
 
@@ -805,6 +806,87 @@ impl MediaPlayerCommand {
     /// [`CommandError::BadRequest`] if a parameter is missing or invalid.
     pub fn from_name(name: &str, params: Map<String, Value>) -> Result<Self, CommandError> {
         <MediaPlayer as EntityKind>::parse_command(name, params)
+    }
+
+    /// The command id of the Integration API, as a Remote sends it, such as `play_pause`: for
+    /// log lines and error texts, also of a command the driver does not support. The way back
+    /// from [`from_name`](Self::from_name). A [`Simple`](Self::Simple) command is its name. A
+    /// [`Digit`](Self::Digit) above 9, which no Remote sends, is named `digit_9`.
+    ///
+    /// The name stays valid after the command is taken apart: a fixed name is a `'static` text,
+    /// and only the name of a simple command is copied.
+    ///
+    /// ```
+    /// use ucr_integration::entity::MediaPlayerCommand;
+    ///
+    /// assert_eq!(MediaPlayerCommand::PlayPause.name(), "play_pause");
+    /// assert_eq!(MediaPlayerCommand::Digit(3).name(), "digit_3");
+    /// assert_eq!(MediaPlayerCommand::Simple("SLEEP".into()).name(), "SLEEP");
+    /// ```
+    pub fn name(&self) -> Cow<'static, str> {
+        use uc_api::MediaPlayerCommand as Wire;
+        let name: &'static str = match self {
+            Self::On => Wire::On.as_ref(),
+            Self::Off => Wire::Off.as_ref(),
+            Self::Toggle => Wire::Toggle.as_ref(),
+            Self::PlayPause => Wire::PlayPause.as_ref(),
+            Self::Stop => Wire::Stop.as_ref(),
+            Self::Previous => Wire::Previous.as_ref(),
+            Self::Next => Wire::Next.as_ref(),
+            Self::FastForward => Wire::FastForward.as_ref(),
+            Self::Rewind => Wire::Rewind.as_ref(),
+            Self::VolumeUp => Wire::VolumeUp.as_ref(),
+            Self::VolumeDown => Wire::VolumeDown.as_ref(),
+            Self::MuteToggle => Wire::MuteToggle.as_ref(),
+            Self::Mute => Wire::Mute.as_ref(),
+            Self::Unmute => Wire::Unmute.as_ref(),
+            Self::ChannelUp => Wire::ChannelUp.as_ref(),
+            Self::ChannelDown => Wire::ChannelDown.as_ref(),
+            Self::CursorUp => Wire::CursorUp.as_ref(),
+            Self::CursorDown => Wire::CursorDown.as_ref(),
+            Self::CursorLeft => Wire::CursorLeft.as_ref(),
+            Self::CursorRight => Wire::CursorRight.as_ref(),
+            Self::CursorEnter => Wire::CursorEnter.as_ref(),
+            Self::FunctionRed => Wire::FunctionRed.as_ref(),
+            Self::FunctionGreen => Wire::FunctionGreen.as_ref(),
+            Self::FunctionYellow => Wire::FunctionYellow.as_ref(),
+            Self::FunctionBlue => Wire::FunctionBlue.as_ref(),
+            Self::Home => Wire::Home.as_ref(),
+            Self::Menu => Wire::Menu.as_ref(),
+            Self::ContextMenu => Wire::ContextMenu.as_ref(),
+            Self::Guide => Wire::Guide.as_ref(),
+            Self::Info => Wire::Info.as_ref(),
+            Self::Back => Wire::Back.as_ref(),
+            Self::Record => Wire::Record.as_ref(),
+            Self::MyRecordings => Wire::MyRecordings.as_ref(),
+            Self::Live => Wire::Live.as_ref(),
+            Self::Eject => Wire::Eject.as_ref(),
+            Self::OpenClose => Wire::OpenClose.as_ref(),
+            Self::AudioTrack => Wire::AudioTrack.as_ref(),
+            Self::Subtitle => Wire::Subtitle.as_ref(),
+            Self::Settings => Wire::Settings.as_ref(),
+            Self::ClearPlaylist => Wire::ClearPlaylist.as_ref(),
+            Self::Seek { .. } => Wire::Seek.as_ref(),
+            Self::Volume(_) => Wire::Volume.as_ref(),
+            Self::Repeat(_) => Wire::Repeat.as_ref(),
+            Self::Shuffle(_) => Wire::Shuffle.as_ref(),
+            Self::Digit(0) => Wire::Digit_0.as_ref(),
+            Self::Digit(1) => Wire::Digit_1.as_ref(),
+            Self::Digit(2) => Wire::Digit_2.as_ref(),
+            Self::Digit(3) => Wire::Digit_3.as_ref(),
+            Self::Digit(4) => Wire::Digit_4.as_ref(),
+            Self::Digit(5) => Wire::Digit_5.as_ref(),
+            Self::Digit(6) => Wire::Digit_6.as_ref(),
+            Self::Digit(7) => Wire::Digit_7.as_ref(),
+            Self::Digit(8) => Wire::Digit_8.as_ref(),
+            Self::Digit(9) => Wire::Digit_9.as_ref(),
+            Self::Digit(_) => Wire::Digit_9.as_ref(),
+            Self::SelectSource(_) => Wire::SelectSource.as_ref(),
+            Self::SelectSoundMode(_) => Wire::SelectSoundMode.as_ref(),
+            Self::PlayMedia { .. } => Wire::PlayMedia.as_ref(),
+            Self::Simple(name) => return Cow::Owned(name.clone()),
+        };
+        Cow::Borrowed(name)
     }
 }
 

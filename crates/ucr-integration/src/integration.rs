@@ -3,6 +3,7 @@
 use std::fmt;
 use std::future::Future;
 use std::net::SocketAddr;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -157,11 +158,16 @@ impl Integration {
     /// [`run_until`](Self::run_until) does. A second Ctrl-C or SIGTERM while the driver shuts
     /// down, also in the code of the driver after this call, ends the process at once.
     ///
+    /// The signals are caught from this call on. A driver with a long start, which loads its
+    /// configuration or connects its devices before this call, creates a [`ShutdownSignal`] first
+    /// in `main` and runs with `run_until(signal)`: a signal during the start then ends the
+    /// driver cleanly too.
+    ///
     /// # Errors
     ///
     /// [`Error::Stopped`] if the driver stopped by itself because of an internal failure.
     pub async fn run_until_shutdown(self) -> Result<(), Error> {
-        self.run_until(shutdown_signal()).await
+        self.run_until(ShutdownSignal::new()).await
     }
 
     /// Serves Remotes until `shutdown` completes, then shuts down: no new connection is
@@ -699,46 +705,124 @@ async fn listen(addr: SocketAddr) -> Result<(TcpListener, SocketAddr), Error> {
     Ok((socket, bound))
 }
 
-/// Completes when the process is asked to end. A second request while the driver shuts down
-/// ends the process at once, for a shutdown that hangs.
-async fn shutdown_signal() {
-    end_request().await;
-    tracing::info!("shutting down");
-    tokio::spawn(async {
-        let code = end_request().await;
-        tracing::warn!("asked again to end: ending at once");
-        std::process::exit(code);
-    });
+/// The request to end the process: Ctrl-C or, on Unix, the signal SIGTERM, which is how the
+/// Remote stops a driver. It catches the signals from its creation on, so one that comes while
+/// the driver starts is not lost: give it to [`Integration::run_until`], which then shuts down
+/// at once. A second Ctrl-C or SIGTERM while the driver shuts down ends the process at once.
+///
+/// [`Integration::run_until_shutdown`] creates one when it is called. A driver with a long start
+/// creates it first in `main`:
+///
+/// ```no_run
+/// use ucr_integration::{DriverMetadata, Integration, ShutdownSignal};
+///
+/// # async fn example(metadata: DriverMetadata) -> Result<(), ucr_integration::Error> {
+/// // Before the configuration is loaded and the devices are started.
+/// let signal = ShutdownSignal::new();
+/// let integration = Integration::builder(metadata).bind().await?;
+/// // Load the configuration, start the devices.
+/// integration.run_until(signal).await
+/// # }
+/// ```
+///
+/// On Unix, the signals are caught from [`new`](Self::new) on; elsewhere Ctrl-C is caught once
+/// the signal is awaited.
+pub struct ShutdownSignal(Pin<Box<dyn Future<Output = ()> + Send>>);
+
+impl ShutdownSignal {
+    /// Catches Ctrl-C and SIGTERM from now on.
+    ///
+    /// # Panics
+    ///
+    /// Outside a Tokio runtime, as the signal handling of Tokio does.
+    pub fn new() -> Self {
+        let mut requests = EndRequests::new();
+        Self(Box::pin(async move {
+            requests.next().await;
+            tracing::info!("shutting down");
+            // For a shutdown that hangs.
+            tokio::spawn(async move {
+                let code = requests.next().await;
+                tracing::warn!("asked again to end: ending at once");
+                std::process::exit(code);
+            });
+        }))
+    }
 }
 
-/// Completes on Ctrl-C or, on Unix, SIGTERM, with the exit code of a process that the signal
-/// ended: 130 or 143.
-async fn end_request() -> i32 {
-    let interrupt = async {
-        if let Err(error) = tokio::signal::ctrl_c().await {
-            tracing::warn!(%error, "cannot wait for Ctrl-C");
-            std::future::pending::<()>().await;
-        }
-        130
-    };
+impl Default for ShutdownSignal {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Future for ShutdownSignal {
+    type Output = ();
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<()> {
+        self.0.as_mut().poll(cx)
+    }
+}
+
+impl fmt::Debug for ShutdownSignal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ShutdownSignal").finish_non_exhaustive()
+    }
+}
+
+/// The streams of Ctrl-C and, on Unix, SIGTERM, caught from their creation on.
+struct EndRequests {
     #[cfg(unix)]
-    {
-        use tokio::signal::unix::{SignalKind, signal};
-        match signal(SignalKind::terminate()) {
-            Ok(mut terminate) => {
-                tokio::select! {
-                    code = interrupt => code,
-                    _ = terminate.recv() => 143,
+    interrupt: Option<tokio::signal::unix::Signal>,
+    #[cfg(unix)]
+    terminate: Option<tokio::signal::unix::Signal>,
+}
+
+impl EndRequests {
+    fn new() -> Self {
+        #[cfg(unix)]
+        {
+            use tokio::signal::unix::{SignalKind, signal};
+            let catch = |kind, name: &str| {
+                signal(kind)
+                    .inspect_err(|error| tracing::warn!(%error, "cannot wait for {name}"))
+                    .ok()
+            };
+            Self {
+                interrupt: catch(SignalKind::interrupt(), "Ctrl-C"),
+                terminate: catch(SignalKind::terminate(), "SIGTERM"),
+            }
+        }
+        #[cfg(not(unix))]
+        Self {}
+    }
+
+    /// The next request, with the exit code of a process that the signal ended: 130 or 143.
+    async fn next(&mut self) -> i32 {
+        #[cfg(unix)]
+        {
+            async fn recv(signal: Option<&mut tokio::signal::unix::Signal>) {
+                match signal {
+                    Some(signal) => {
+                        signal.recv().await;
+                    }
+                    None => std::future::pending().await,
                 }
             }
-            Err(error) => {
-                tracing::warn!(%error, "cannot wait for SIGTERM");
-                interrupt.await
+            tokio::select! {
+                () = recv(self.interrupt.as_mut()) => 130,
+                () = recv(self.terminate.as_mut()) => 143,
             }
         }
+        #[cfg(not(unix))]
+        {
+            if let Err(error) = tokio::signal::ctrl_c().await {
+                tracing::warn!(%error, "cannot wait for Ctrl-C");
+                std::future::pending::<()>().await;
+            }
+            130
+        }
     }
-    #[cfg(not(unix))]
-    interrupt.await
 }
 
 impl fmt::Debug for IntegrationBuilder {

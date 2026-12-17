@@ -257,17 +257,29 @@ A driver serves Remotes with one of three methods of `Integration`:
 | Method | Serves until |
 |---|---|
 | `run_until_shutdown` | Ctrl-C, or on Unix the signal SIGTERM, which is how the Remote stops a driver |
-| `run_until(future)` | the future completes |
+| `run_until(future)` | the future completes, such as a `ShutdownSignal` |
 | `run` | the task is cancelled |
 
-The template uses `run_until_shutdown`. When it ends, the driver:
+`run_until_shutdown` catches the signals from its call on. A signal that comes before, while the driver loads its
+configuration or connects its devices, ends the process without a clean stop. The Remote can send SIGTERM then too.
+A `ShutdownSignal` catches them from its creation on: create it first in `main`, and run with `run_until(signal)`. A
+signal during the start then ends the driver as one after it does:
+
+```rust
+let signal = ShutdownSignal::new();
+let integration = Integration::builder(metadata).bind().await?;
+// Load the configuration, start the devices.
+integration.run_until(signal).await
+```
+
+The template does so. When the driver stops, it:
 
 - accepts no new connection;
 - closes the open connections with WebSocket close code 1001, and drops those not closed after 5 seconds;
 - withdraws the mDNS advertisement.
 
-With `run_until_shutdown`, a second Ctrl-C or SIGTERM while the driver shuts down ends the process at once, also in the
-driver's own code after the call: for a shutdown that hangs, such as one that waits for a device that doesn't answer.
+With `run_until_shutdown` or a `ShutdownSignal`, a second Ctrl-C or SIGTERM while the driver shuts down ends the
+process at once, also in the driver's own code after the call: for a shutdown that hangs, such as one that waits for a device that doesn't answer.
 
 Each method returns `Error::Stopped` if the driver stopped by itself because of an internal failure. Return the result
 from `main`, so that the process ends with an error then.

@@ -17,7 +17,7 @@
       },
       "backup": {
         "config": "Konfigurierte Geräte",
-        "note": "Den Text unten kopieren, um eine Sicherung der konfigurierten Geräte aufzubewahren.",
+        "note": "Den Text unten kopieren, um eine Sicherung der konfigurierten Geräte aufzubewahren. Der Text kann Zugangsdaten enthalten, etwa Passwörter oder Kopplungsschlüssel: vertraulich aufbewahren und an niemanden weitergeben.",
         "title": "Sichern"
       },
       "choice": {

@@ -295,6 +295,73 @@ mod tests {
 
     use super::*;
 
+    /// The name of each command is the command id it was read from.
+    #[test]
+    fn the_name_of_a_command_is_its_command_id() {
+        // The parameters of every command of a kind, so each one can be read.
+        let media = json!({
+            "media_position": 90, "volume": 50, "repeat": "ALL", "shuffle": true,
+            "source": "HDMI 1", "mode": "Movie", "media_id": "album-7"
+        });
+        let others = json!({
+            "position": 40, "hvac_mode": "HEAT", "temperature": 21, "option": "Red", "value": 3,
+            "code": "0000 006D", "command": "HOME", "sequence": ["UP", "DOWN"]
+        });
+        macro_rules! names {
+            ($kind:ty, $params:ident: $($name:literal),+ $(,)?) => {
+                for name in [$($name),+] {
+                    let params = params::tests::map($params.clone());
+                    let command = <$kind as EntityKind>::parse_command(name, params)
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    assert_eq!(command.name(), name);
+                }
+            };
+        }
+        names!(Button, others: "push");
+        names!(Switch, others: "on", "off", "toggle");
+        names!(Light, others: "on", "off", "toggle");
+        names!(Cover, others: "open", "close", "stop", "position");
+        names!(Climate, others: "on", "off", "hvac_mode", "target_temperature");
+        names!(Select, others: "select_option", "select_first", "select_last", "select_next", "select_previous");
+        names!(Number, others: "set_value", "increment", "decrement");
+        names!(IrEmitter, others: "send_ir", "stop_ir");
+        names!(Remote, others: "on", "off", "toggle", "send_cmd", "send_cmd_sequence");
+        names!(MediaPlayer, media:
+            "on", "off", "toggle", "play_pause", "stop", "previous", "next", "fast_forward",
+            "rewind", "seek", "volume", "volume_up", "volume_down", "mute_toggle", "mute",
+            "unmute", "repeat", "shuffle", "channel_up", "channel_down", "cursor_up",
+            "cursor_down", "cursor_left", "cursor_right", "cursor_enter", "digit_0", "digit_1",
+            "digit_2", "digit_3", "digit_4", "digit_5", "digit_6", "digit_7", "digit_8",
+            "digit_9", "function_red", "function_green", "function_yellow", "function_blue",
+            "home", "menu", "context_menu", "guide", "info", "back", "select_source",
+            "select_sound_mode", "record", "my_recordings", "live", "eject", "open_close",
+            "audio_track", "subtitle", "settings", "play_media", "clear_playlist",
+            // A simple command.
+            "SLEEP",
+        );
+    }
+
+    /// The name stays valid after the command is taken apart, as for a log line once the
+    /// device has answered.
+    #[test]
+    fn the_name_of_a_command_outlives_it() {
+        let command = RemoteCommand::Toggle;
+        let name = command.name();
+        drop(command);
+        assert_eq!(name, "toggle");
+
+        let names = [
+            MediaPlayerCommand::PlayPause,
+            MediaPlayerCommand::Simple("SLEEP".into()),
+        ]
+        .map(|command| {
+            let name = command.name();
+            drop(command);
+            name
+        });
+        assert_eq!(names, ["play_pause", "SLEEP"]);
+    }
+
     /// The commands read `null` as "not set" and refuse a value of another JSON type with 400,
     /// before the handler runs.
     #[test]

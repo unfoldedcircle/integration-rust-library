@@ -37,7 +37,7 @@ pub mod voice;
 
 pub use device::{DeviceConnection, DeviceHandle, Wanted};
 pub use error::Error;
-pub use integration::{Integration, IntegrationBuilder, IntegrationHandle};
+pub use integration::{Integration, IntegrationBuilder, IntegrationHandle, ShutdownSignal};
 pub use metadata::{Developer, DriverMetadata};
 pub use state::{DeviceState, MessageTracing};
 pub use text::Text;

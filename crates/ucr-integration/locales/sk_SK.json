@@ -17,7 +17,7 @@
       },
       "backup": {
         "config": "Nakonfigurované zariadenia",
-        "note": "Skopírujte text nižšie, aby ste si uchovali zálohu nakonfigurovaných zariadení.",
+        "note": "Skopírujte text nižšie, aby ste si uchovali zálohu nakonfigurovaných zariadení. Text môže obsahovať prihlasovacie údaje, napríklad heslá alebo kľúče párovania: uchovajte ho v súkromí a s nikým ho nezdieľajte.",
         "title": "Záloha"
       },
       "choice": {

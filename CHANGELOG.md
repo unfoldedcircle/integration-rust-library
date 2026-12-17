@@ -19,6 +19,9 @@ _Changes in the next release_
   remove the images of a device. `IntegrationBuilder::artwork` with `ArtworkConfig` sets base64 delivery, the base of
   the URLs, all sizes and the cache; `UC_ARTWORK_CACHE_SIZE_MB` and `UC_ARTWORK_BASE_URL` override it. A URL or data
   URI the driver sets with `image_url` or `thumbnail` is sent as before.
+- `DeviceSetup::check_restore(&self, devices)`: the driver checks the devices of a backup before a restore of the
+  standard setup flow replaces the configured devices, such as a credential that does not load. A refused backup
+  shows the restore page again with the driver's message and changes nothing (#167).
 - `logging::Filter`: log levels in the syntax of `RUST_LOG`, such as `info,my_driver=debug`. `LogHandle::set_filter`
   sets one while the driver runs, `override_filter` keeps it as an override in `log_level.json`, and
   `overridden_filter` returns it. A filter is laid over `RUST_LOG` by target: it replaces the default level if it has
@@ -37,6 +40,15 @@ _Changes in the next release_
   device of the setup, as before.
 - `MediaPlayerCommand::from_name(name, params)`: the command with a name of the Integration API and its parameters, as
   the library reads a command of a Remote, for a driver that maps names of its own to commands.
+- `name()` on every typed command, such as `MediaPlayerCommand` and `RemoteCommand`: the command id of the Integration
+  API, for log lines and error texts; a simple command is its name. The name stays valid after the command is taken
+  apart: `&'static str`, and for `MediaPlayerCommand` a `Cow<'static, str>` that copies only a simple command's name.
+- `ShutdownSignal`: catches Ctrl-C and SIGTERM from its creation on, for `Integration::run_until`. A driver with a long
+  start creates it first in `main`, so a stop signal during the start ends it cleanly as well; the template does so.
+  `run_until_shutdown` catches the signals only from its call on.
+- The rustdoc of `RemoteCommand::SendSequence` says that `repeat` repeats the whole sequence, not each command:
+  `[A, B]` with `repeat: 2` is `A B A B`. The example `long_command` repeated each command and now repeats the
+  sequence.
 - For the tests of a command handler, with the feature `testing`: `EntityHandle::for_test(id)` returns a handle of no
   running driver and the `ReportedUpdates` of it. `CommandError::status` is public, and `Entity::definition()` returns
   the definition as a Remote receives it.
@@ -243,6 +255,8 @@ _Changes in the next release_
 
 ### Changed
 
+- The note of the backup page of the standard setup flow (`setup.devices.backup.note`) says, in every language, that
+  the text can contain credentials, such as passwords or pairing keys, and is to be kept private (#168).
 - The journal priorities of `logging::init` are one higher from info on: info is 5 (notice), debug and trace 6
   (informational), with a prefix and with the feature `journald`. The journal of the Remote does not store priority 7,
   so debug lines were missing from the log export. A workaround until the Remote stores the debug level of drivers

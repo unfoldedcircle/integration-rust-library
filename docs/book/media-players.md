@@ -150,6 +150,10 @@ assert_eq!(
 );
 ```
 
+The way back is `name()`: the command id of the API, such as `play_pause`, for log lines and error texts, also of a
+command the driver doesn't support. Every typed command has it, `SwitchCommand` and `RemoteCommand` as well; a simple
+command is its name.
+
 ## The play position
 
 The position is a snapshot, valid at the time it was read. While the state is playing, the Remote counts on from it by
