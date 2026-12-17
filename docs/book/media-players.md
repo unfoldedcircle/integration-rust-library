@@ -63,6 +63,7 @@ update is expected:
 | `media_id(id)`, `media_type(type)` | the id the device knows the media by, and its type, such as `music`, `video`, `movie` or `tv_show` |
 | `image_url(url)` | the image of the media: a URL the Remote can fetch, or a data URI with a base64 image; prefer a URL |
 | `image_url_small`, `image_url_medium`, `image_url_large` | the image in several sizes, instead of `image_url` |
+| `artwork(&artwork)` | the image the library loaded, scaled and serves, see [Artwork](artwork.md) |
 | `repeat(mode)`, `shuffle(bool)` | `RepeatMode::Off`, `All` or `One`, and shuffle |
 | `source(name)`, `source_list(names)` | the selected input source, and the ones that can be selected |
 | `sound_mode(name)`, `sound_mode_list(names)` | the selected sound mode, and the ones that can be selected |
@@ -245,7 +246,8 @@ let album = MediaItem::new("album-7", "Kind of Blue")
     .playable();
 ```
 
-`browsable`, `playable` and `searchable` say what the Remote can do with the item. `media_class` chooses how the
+A device whose thumbnails the Remote cannot reach directly sets `artwork` instead, often with deferred artwork, see
+[Artwork](artwork.md). `browsable`, `playable` and `searchable` say what the Remote can do with the item. `media_class` chooses how the
 Remote shows it, such as `album`, `directory` or `track`. `media_type` comes back with the id when the item is browsed
 or played. `subtitle` and `duration` are optional too.
 

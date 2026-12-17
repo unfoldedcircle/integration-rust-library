@@ -16,13 +16,13 @@ accepted on any path as before. Without the feature, nothing but WebSocket is se
 - **THEN** the WebSocket connection is established
 
 ### Requirement: Downloads take no connections from Remotes
-Requests for artwork SHALL have a limit of their own, 8 at a time, and SHALL NOT count toward the number
-of open connections once they are recognised. A request over the limit SHALL be answered with 503. One
-SHALL be ended after 30 seconds.
+Requests for artwork SHALL have a limit of their own, 16 at a time of which 8 may load their image, and
+SHALL NOT count toward the number of open connections once they are recognised. A request over a limit
+SHALL be answered with 503. One SHALL be ended after 30 seconds.
 
 #### Scenario: Many downloads
-- **WHEN** 8 clients download slowly and a Remote connects
-- **THEN** the Remote is served, and a ninth download receives 503
+- **WHEN** 8 requests wait for images that load slowly and a Remote connects
+- **THEN** the Remote is served, a request for an image in the cache gets it, and one for another image that has to be loaded receives 503
 
 #### Scenario: A client that sends nothing
 - **WHEN** a client connects and sends no complete request

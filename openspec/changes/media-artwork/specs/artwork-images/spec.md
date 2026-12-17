@@ -47,7 +47,7 @@ normal and large size SHALL be 480 x 480, the medium size 100 x 100 and the smal
 - **THEN** the size of the normal image is 480 x 480
 
 ### Requirement: Loading is limited
-A download SHALL end with an error after 10 seconds, when the answer is over 8 MiB, or after 5
+A download, with the wait for others, SHALL end with an error after 10 seconds, when the answer is over 8 MiB, or after 5
 redirects. An image with a side over 4096 pixels, or that needs over 64 MiB to decode, SHALL be refused
 with an error before it is decoded. Decoding and scaling SHALL NOT hold up the other tasks of the
 driver.
@@ -75,6 +75,13 @@ of such a request to another host or port, or from https to http, SHALL be follo
 #### Scenario: A redirect to another host
 - **WHEN** a request with a token header is redirected to another host
 - **THEN** the other host receives the request without the token header
+
+### Requirement: Only files of the library are touched
+In the directory of the cache, the driver SHALL only count and remove files it named itself.
+
+#### Scenario: A directory with images of the driver
+- **WHEN** the directory of the cache also has a `default-cover.png` of the driver and all artwork is removed
+- **THEN** `default-cover.png` is still there
 
 ### Requirement: Loaded artwork is cached
 The driver SHALL keep loaded artwork in its data directory. Loading the same source again SHALL use the
@@ -173,7 +180,12 @@ source. The lookup SHALL NOT download anything, and SHALL return nothing when th
 
 ### Requirement: A failed source is not requested again at once
 After a source failed to load, loading it again within 60 seconds SHALL return the same error without a
-request to the server.
+request to the server, unless it has other headers or another choice about certificates. A download that
+only waited for others SHALL NOT count as a failure of its source.
+
+#### Scenario: A new token
+- **WHEN** a request is answered with 401 and the driver loads the same URL with another token at once
+- **THEN** the server receives the second request
 
 #### Scenario: A missing cover
 - **WHEN** a URL answers with 404 and the driver loads it again 10 seconds later
@@ -190,19 +202,29 @@ first one that loads SHALL be used. When none loads, the error SHALL be the one 
 ### Requirement: The artwork of a player follows the latest source
 A driver SHALL be able to show a source as the artwork of a media player without waiting for it. Once
 loaded, the artwork SHALL be reported for the player, unless another source was shown or the artwork
-was cleared meanwhile. Showing the source that is already shown or being loaded SHALL do nothing.
+was cleared meanwhile. Showing the source that is shown or being loaded SHALL NOT load it again, and
+SHALL bring the image back if the driver cleared it in another way. A source that failed SHALL be loaded
+again when it is shown later.
 
 #### Scenario: A quick track change
 - **WHEN** a driver shows a slow URL and then a fast one
 - **THEN** the player gets the image of the second URL only
+
+#### Scenario: The same track after a stop
+- **WHEN** a driver shows a source, clears the media of the player in an update and shows the source again
+- **THEN** the player has the image again
 
 #### Scenario: Cleared while loading
 - **WHEN** a driver shows a URL and clears the artwork before it is loaded
 - **THEN** the image attributes of the player are `null` and stay so
 
 ### Requirement: An outdated image does not stay
-When a shown source is not loaded within 1 second, or fails, the previous image of the player SHALL be
-cleared. The artwork SHALL still be reported if it loads later. A failure SHALL be logged as a warning.
+The previous image of the player SHALL be cleared when none of the sources shown since is loaded within
+1 second of the first of them, or when one fails. The artwork SHALL still be reported if it loads later. A failure SHALL be logged as a warning.
+
+#### Scenario: The user skips quickly
+- **WHEN** a player has an image and the driver shows a new slow source every 0.8 seconds
+- **THEN** the image is cleared about 1 second after the first of them
 
 #### Scenario: The new cover is missing
 - **WHEN** a driver shows a URL that answers with 404 while the player has the image of the previous track
@@ -211,7 +233,7 @@ cleared. The artwork SHALL still be reported if it loads later. A failure SHALL 
 ### Requirement: Artwork can be loaded when a Remote asks for it
 A driver SHALL be able to get artwork for a source without loading it, and report it at once. The
 source SHALL be loaded when a Remote requests the image. The driver SHALL remember the 1000 most
-recently used sources, and those of artwork in use.
+recently used sources, with at most 16 MiB of image bytes, and those of artwork in use.
 
 #### Scenario: A page of albums
 - **WHEN** a media browser returns 50 items with deferred artwork
@@ -229,7 +251,7 @@ actual format.
 ### Requirement: A server-relative image path can be completed
 A driver SHALL be able to complete an image address with the base URL of its server. An absolute http
 or https URL SHALL be returned unchanged, a path SHALL get the scheme, host and port of the base, and
-anything else SHALL give nothing.
+anything else, such as a path that leads to another host, SHALL give nothing.
 
 #### Scenario: A path of the server
 - **WHEN** a driver completes `/api/image/1?size=l` with the base `http://192.0.2.5:8123/base`

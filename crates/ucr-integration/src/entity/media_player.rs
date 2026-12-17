@@ -569,6 +569,30 @@ impl MediaPlayerUpdate {
         self.set(Attribute::MediaImageUrlLarge, url.into())
     }
 
+    /// Sets the image of the media to artwork of an
+    /// [`ArtworkStore`](crate::artwork::ArtworkStore). Each Remote gets it in the form it can
+    /// show; with [all sizes](crate::artwork::ArtworkConfig::all_sizes), it also sets the
+    /// small, medium and large image. Needs the feature `artwork`.
+    #[cfg(feature = "artwork")]
+    #[must_use]
+    pub fn artwork(mut self, artwork: &crate::artwork::Artwork) -> Self {
+        for (attribute, value) in artwork.player_attributes() {
+            self.attributes.insert(attribute.to_owned(), value);
+        }
+        self
+    }
+
+    /// Clears the image of the media in all sizes.
+    #[cfg(feature = "artwork")]
+    pub(crate) fn clear_images(self) -> Self {
+        self.clear(&[
+            Attribute::MediaImageUrl,
+            Attribute::MediaImageUrlSmall,
+            Attribute::MediaImageUrlMedium,
+            Attribute::MediaImageUrlLarge,
+        ])
+    }
+
     /// Sets the actions [`PlayMedia`](MediaPlayerCommand::PlayMedia) supports. A player with
     /// the feature [`PlayMediaAction`](MediaPlayerFeature::PlayMediaAction) must report them.
     #[must_use]

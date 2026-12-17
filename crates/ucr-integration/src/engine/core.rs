@@ -176,6 +176,12 @@ pub(crate) enum Effect {
     VoiceAudio { session: u64, chunk: Option<Bytes> },
     /// End the handler of a voice session: the session was ended.
     AbortVoice { session: u64 },
+    /// Tell the artwork store which artwork entities report now, and which no longer.
+    #[cfg(feature = "artwork")]
+    Artwork {
+        used: Vec<String>,
+        unused: Vec<String>,
+    },
 }
 
 /// What a voice handler is told about its session.
@@ -388,6 +394,25 @@ fn effective(
     attributes
 }
 
+/// The names of the artwork an entity reports.
+#[cfg(feature = "artwork")]
+fn artwork(attributes: &Map<String, Value>) -> BTreeSet<String> {
+    crate::artwork::names_in(attributes)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Tells the artwork store what changed between the artwork an entity reported and what it
+/// reports now.
+#[cfg(feature = "artwork")]
+fn track_artwork(before: BTreeSet<String>, after: BTreeSet<String>, effects: &mut Vec<Effect>) {
+    if before != after {
+        let used = after.difference(&before).cloned().collect();
+        let unused = before.difference(&after).cloned().collect();
+        effects.push(Effect::Artwork { used, unused });
+    }
+}
+
 /// Adds the value of a sensor to a change of its unit: a Remote takes a unit only with a value.
 fn keep_sensor_value(
     entity_type: &str,
@@ -569,6 +594,12 @@ impl Core {
         self.entities.insert(id.clone(), record);
 
         let mut effects = Vec::new();
+        #[cfg(feature = "artwork")]
+        track_artwork(
+            BTreeSet::new(),
+            artwork(&self.entities[&id].attributes),
+            &mut effects,
+        );
         self.announce(&id, &entity_type, &mut effects);
         // A Remote that subscribed to the id has the entity configured and no state for it.
         let attributes = effective(&self.devices, &self.entities[&id]);
@@ -682,7 +713,11 @@ impl Core {
                     .into_iter()
                     .filter(|(name, value)| record.attributes.get(name) != Some(value))
                     .collect();
+                #[cfg(feature = "artwork")]
+                let before = artwork(&record.attributes);
                 record.attributes.extend(changed.clone());
+                #[cfg(feature = "artwork")]
+                track_artwork(before, artwork(&record.attributes), &mut effects);
                 position::keep_pair(entity_type, &mut changed, &record.attributes);
                 keep_sensor_value(entity_type, &mut changed, &record.attributes);
                 self.publish(&id, changed, &mut effects);
@@ -1246,6 +1281,8 @@ impl Core {
         let Some(record) = self.entities.remove(id) else {
             return;
         };
+        #[cfg(feature = "artwork")]
+        track_artwork(artwork(&record.attributes), BTreeSet::new(), effects);
         if let Some(device) = record.device.and_then(|d| self.devices.get_mut(&d)) {
             device.entities.remove(id);
         }
@@ -1874,6 +1911,8 @@ mod tests {
                     }
                 },
                 Effect::AbortSetup { setup } => json!({ "abort_setup": setup }),
+                #[cfg(feature = "artwork")]
+                Effect::Artwork { used, unused } => json!({ "used": used, "unused": unused }),
                 Effect::StartVoice { session, info } => json!({
                     "start_voice": session,
                     "entity": info.entity_id,
@@ -4846,6 +4885,197 @@ mod tests {
                     prop_assert_eq!(wanted, uses_tv, "after {:?}", step);
                 }
             }
+        }
+    }
+
+    #[cfg(feature = "artwork")]
+    mod artwork {
+        use super::*;
+
+        const PLAYER: &str = "media_player";
+
+        /// The base of the artwork URLs of each Remote: they are connected through different
+        /// addresses.
+        fn base(conn: ConnId) -> &'static str {
+            match conn {
+                1 => "http://127.0.0.1:9090",
+                _ => "http://nas.example:9999",
+            }
+        }
+
+        /// The messages as the Remotes get them: name, receiver and data.
+        fn delivered(effects: &[Effect]) -> Vec<(ConnId, String, Value)> {
+            let sent = effects.iter().filter_map(|effect| match effect {
+                Effect::Send { conn, message } => {
+                    let mut message = message.clone();
+                    crate::artwork::complete(&mut message, base(*conn));
+                    let msg = message.msg.unwrap_or_default();
+                    Some((*conn, msg, message.msg_data.unwrap_or_default()))
+                }
+                _ => None,
+            });
+            sent.collect()
+        }
+
+        /// The image URL each Remote gets in the `entity_change` events.
+        fn images(effects: &[Effect]) -> Vec<(ConnId, Value)> {
+            let changes = delivered(effects).into_iter();
+            let changes = changes.filter(|(_, msg, _)| msg == "entity_change");
+            changes
+                .map(|(conn, _, data)| (conn, data["attributes"]["media_image_url"].clone()))
+                .collect()
+        }
+
+        /// What the store is told about the artwork in use.
+        fn tracked(effects: &[Effect]) -> Vec<(Vec<String>, Vec<String>)> {
+            let tracked = effects.iter().filter_map(|effect| match effect {
+                Effect::Artwork { used, unused } => Some((used.clone(), unused.clone())),
+                _ => None,
+            });
+            tracked.collect()
+        }
+
+        fn reference(name: &str) -> Value {
+            json!(format!("uc-artwork:{name}/normal"))
+        }
+
+        fn url(conn: ConnId, name: &str) -> Value {
+            json!(format!("{}/artwork/{name}/normal", base(conn)))
+        }
+
+        fn player(id: &str, name: &str) -> Entity<Raw> {
+            let image =
+                RawUpdate::new().set("media_image_url", format!("uc-artwork:{name}/normal"));
+            Raw::entity(PLAYER, id, "Player").with_attributes(image)
+        }
+
+        fn strings(names: &[&str]) -> Vec<String> {
+            names.iter().map(|name| (*name).to_owned()).collect()
+        }
+
+        #[test]
+        fn each_remote_gets_urls_with_its_own_address() {
+            let mut core = core_with(&[1, 2]);
+            core.handle(request(1, 3, "get_entity_states", None));
+            subscribe(&mut core, 1, &["mp"]);
+            subscribe(&mut core, 2, &["mp"]);
+
+            // Added and updated.
+            let effects = add(&mut core, player("mp", "abc"));
+            assert_eq!(images(&effects), [(1, url(1, "abc")), (2, url(2, "abc"))]);
+            let effects = update(
+                &mut core,
+                "mp",
+                json!({ "media_image_url": reference("def") }),
+            );
+            assert_eq!(images(&effects), [(1, url(1, "def")), (2, url(2, "def"))]);
+            // The same artwork again: nothing is sent.
+            let effects = update(
+                &mut core,
+                "mp",
+                json!({ "media_image_url": reference("def") }),
+            );
+            assert!(effects.is_empty(), "{effects:?}");
+
+            // The states on request.
+            let effects = core.handle(request(2, 4, "get_entity_states", None));
+            let states = &delivered(&effects)[0].2;
+            assert_eq!(states[0]["attributes"]["media_image_url"], url(2, "def"));
+
+            // A new subscription.
+            core.handle(request(
+                1,
+                5,
+                "unsubscribe_events",
+                Some(json!({ "entity_ids": ["mp"] })),
+            ));
+            let effects = subscribe(&mut core, 1, &["mp"]);
+            assert_eq!(images(&effects), [(1, url(1, "def"))]);
+
+            // The end of standby.
+            core.handle(event(2, "enter_standby"));
+            let effects = update(
+                &mut core,
+                "mp",
+                json!({ "media_image_url": reference("ghi") }),
+            );
+            assert_eq!(images(&effects), [(1, url(1, "ghi"))]);
+            let effects = core.handle(event(2, "exit_standby"));
+            assert_eq!(images(&effects), [(2, url(2, "ghi"))]);
+
+            // A value of the driver stays as it is.
+            let own = json!("http://192.0.2.5/cover.jpg?t=1");
+            let effects = update(&mut core, "mp", json!({ "media_image_url": own }));
+            assert_eq!(images(&effects), [(1, own.clone()), (2, own)]);
+        }
+
+        #[test]
+        fn thumbnails_of_media_answers_get_the_address_of_their_remote() {
+            let mut core = core_with(&[1, 2]);
+            let item = json!({ "media_id": "1", "title": "A", "thumbnail": reference("abc") });
+            for conn in [1, 2] {
+                let answer = json!({ "media": { "media_id": "r", "title": "R", "items": [item] } });
+                let effects = core.handle(Input::MediaFinished {
+                    conn,
+                    req_id: 4,
+                    result: Ok(MediaAnswer::Browse(answer)),
+                });
+                let (_, msg, data) = &delivered(&effects)[0];
+                assert_eq!(msg, "media_browse");
+                assert_eq!(data["media"]["items"][0]["thumbnail"], url(conn, "abc"));
+
+                let answer = json!({ "media": [item] });
+                let effects = core.handle(Input::MediaFinished {
+                    conn,
+                    req_id: 5,
+                    result: Ok(MediaAnswer::Search(answer)),
+                });
+                let (_, msg, data) = &delivered(&effects)[0];
+                assert_eq!(msg, "media_search");
+                assert_eq!(data["media"][0]["thumbnail"], url(conn, "abc"));
+            }
+        }
+
+        #[test]
+        fn the_store_is_told_which_artwork_is_in_use() {
+            let mut core = core(None);
+            let effects = add(&mut core, player("a", "abc"));
+            assert_eq!(tracked(&effects), [(strings(&["abc"]), vec![])]);
+            // Another entity with the same artwork counts on its own.
+            let effects = add(&mut core, player("b", "abc"));
+            assert_eq!(tracked(&effects), [(strings(&["abc"]), vec![])]);
+
+            let all_sizes = json!({
+                "media_image_url": reference("def"),
+                "media_image_url_small": "uc-artwork:def/small",
+            });
+            let effects = update(&mut core, "a", all_sizes);
+            assert_eq!(tracked(&effects), [(strings(&["def"]), strings(&["abc"]))]);
+            // Other attributes change nothing.
+            assert!(tracked(&update(&mut core, "a", json!({ "media_title": "T" }))).is_empty());
+
+            // Cleared.
+            let cleared = json!({ "media_image_url": null, "media_image_url_small": null });
+            let effects = update(&mut core, "a", cleared);
+            assert_eq!(tracked(&effects), [(vec![], strings(&["def"]))]);
+
+            // Removed, also with its device.
+            assert_eq!(
+                tracked(&remove(&mut core, "b")),
+                [(vec![], strings(&["abc"]))]
+            );
+            core.add_device("hub".into(), T).unwrap();
+            let entity = player("c", "ghi");
+            let added = core.add_entity(
+                entity.def,
+                entity.attributes,
+                T,
+                Some(("hub".into(), T)),
+                false,
+            );
+            assert_eq!(tracked(&added.unwrap()), [(strings(&["ghi"]), vec![])]);
+            let (_, effects) = core.remove_device("hub", T);
+            assert_eq!(tracked(&effects), [(vec![], strings(&["ghi"]))]);
         }
     }
 }

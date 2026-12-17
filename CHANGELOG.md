@@ -11,6 +11,14 @@ _Changes in the next release_
 
 ### Added
 
+- Artwork with the features `artwork` and `artwork-download`: `IntegrationHandle::artwork()` returns the
+  `ArtworkStore`, which loads an image from bytes or a URL, scales it to the size the Remote shows, keeps it in a cache
+  with a size limit and serves it on the port of the driver. `MediaPlayerUpdate::artwork` and `MediaItem::artwork`
+  report it; each Remote gets a URL with the address it connected to. `defer` loads a thumbnail only when a Remote
+  requests it, `for_player` shows the latest source of a player and drops late results, `scoped` and `clear` keep and
+  remove the images of a device. `IntegrationBuilder::artwork` with `ArtworkConfig` sets base64 delivery, the base of
+  the URLs, all sizes and the cache; `UC_ARTWORK_CACHE_SIZE_MB` and `UC_ARTWORK_BASE_URL` override it. A URL or data
+  URI the driver sets with `image_url` or `thumbnail` is sent as before.
 - `supervisor::RetryPolicy`: the retry policy of the `Supervisor`, to read, for a driver that runs its own connection
   state machine: `default()` with the supervisor's numbers (`initial`, `max`, `min_gap`, `stable_after`, `jitter`),
   `delay(failed, sample)` and `is_stable(uptime)`, without I/O. The `Supervisor` uses it itself (#169).

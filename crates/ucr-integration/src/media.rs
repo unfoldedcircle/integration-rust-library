@@ -323,6 +323,16 @@ impl MediaItem {
         self
     }
 
+    /// Sets the thumbnail to artwork of an [`ArtworkStore`](crate::artwork::ArtworkStore), such
+    /// as [deferred](crate::artwork::ArtworkStore::defer) artwork. Each Remote gets it in the
+    /// form it can show. Needs the feature `artwork`.
+    #[cfg(feature = "artwork")]
+    #[must_use]
+    pub fn artwork(mut self, artwork: &crate::artwork::Artwork) -> Self {
+        self.thumbnail = artwork.thumbnail();
+        self
+    }
+
     /// Sets the duration in seconds.
     #[must_use]
     pub fn duration(mut self, seconds: u32) -> Self {

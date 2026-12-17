@@ -120,7 +120,7 @@ jobs:
       # Each feature on its own: the jobs above build only none, the default ones and all.
       - name: Build each feature on its own
         run: |
-          for feature in logging journald mdns tls; do
+          for feature in logging journald mdns tls artwork artwork-download; do
             echo "::group::$feature"
             cargo check --lib --no-default-features --features "$feature"
             echo "::endgroup::"

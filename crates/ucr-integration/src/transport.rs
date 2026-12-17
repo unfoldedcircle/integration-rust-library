@@ -1,4 +1,8 @@
-//! The WebSocket server: accepts Remotes and runs one task per connection.
+//! The WebSocket server: accepts Remotes and runs one task per connection. With the feature
+//! `artwork` it also answers requests for artwork.
+
+#[cfg(feature = "artwork")]
+mod http;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -9,9 +13,9 @@ use futures_util::{SinkExt, StreamExt};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc::error::TrySendError;
-use tokio::sync::{Semaphore, mpsc};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 use tokio::task::JoinSet;
-use tokio::time::{Instant, MissedTickBehavior, timeout};
+use tokio::time::{Instant, MissedTickBehavior, timeout, timeout_at};
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::http::StatusCode;
 use tokio_tungstenite::tungstenite::protocol::{CloseFrame, WebSocketConfig};
@@ -26,6 +30,9 @@ use crate::engine::core::{ConnId, Input};
 use crate::engine::{Batch, Command, Link, OUTBOUND_QUEUE, Outbound};
 use crate::protocol::voice::{self, NotProtobuf, VoiceFrame};
 use crate::protocol::{self, trace};
+
+#[cfg(feature = "artwork")]
+pub(crate) use self::http::Serving;
 
 /// The header of the connection request that may carry the token.
 const AUTH_HEADER: &str = "auth-token";
@@ -51,6 +58,9 @@ pub(crate) struct Config {
     /// How many connections may be open at once, in their handshake or not.
     pub(crate) max_connections: usize,
     pub(crate) tracing: MessageTracing,
+    /// The artwork the listeners serve.
+    #[cfg(feature = "artwork")]
+    pub(crate) artwork: Arc<Serving>,
 }
 
 /// A socket Remotes connect to.
@@ -135,18 +145,31 @@ async fn accept(
                     }
                     let conn: ConnId = last_conn.fetch_add(1, Ordering::Relaxed) + 1;
                     let span = info_span!("conn", id = conn, %peer);
-                    let task = secure(
+                    #[cfg(feature = "artwork")]
+                    let local = match stream.local_addr() {
+                        Ok(local) => local,
+                        Err(error) => {
+                            debug!(%error, "connection dropped: its address is not known");
+                            continue;
+                        }
+                    };
+                    let accepted = Accepted {
                         conn,
+                        slot,
+                        #[cfg(feature = "artwork")]
+                        local,
+                        #[cfg(feature = "artwork")]
+                        secure: !matches!(listener.security, Security::Plain),
+                    };
+                    let task = secure(
+                        accepted,
                         stream,
                         listener.security.clone(),
                         config.clone(),
                         commands.clone(),
                         shutdown.clone(),
                     );
-                    connections.spawn(async move {
-                        task.instrument(span).await;
-                        drop(slot);
-                    });
+                    connections.spawn(task.instrument(span));
                 }
                 Err(error) => {
                     warn!(%error, "cannot accept a connection");
@@ -164,9 +187,22 @@ async fn accept(
     }
 }
 
+/// A connection that was accepted.
+struct Accepted {
+    conn: ConnId,
+    /// Its place among the open connections, given back when it ends.
+    slot: OwnedSemaphorePermit,
+    /// The address it was accepted on, and whether it is TLS: the artwork URLs of the Remote
+    /// name them.
+    #[cfg(feature = "artwork")]
+    local: std::net::SocketAddr,
+    #[cfg(feature = "artwork")]
+    secure: bool,
+}
+
 /// Does the TLS handshake of a connection that needs one, then serves the Remote.
 async fn secure(
-    conn: ConnId,
+    accepted: Accepted,
     stream: TcpStream,
     security: Security,
     config: Arc<Config>,
@@ -174,11 +210,11 @@ async fn secure(
     shutdown: CancellationToken,
 ) {
     match security {
-        Security::Plain => connection(conn, stream, config, commands, shutdown).await,
+        Security::Plain => connection(accepted, stream, config, commands, shutdown).await,
         #[cfg(feature = "tls")]
         Security::Tls(acceptor) => {
             match timeout(HANDSHAKE_TIMEOUT, acceptor.accept(stream)).await {
-                Ok(Ok(stream)) => connection(conn, stream, config, commands, shutdown).await,
+                Ok(Ok(stream)) => connection(accepted, stream, config, commands, shutdown).await,
                 Ok(Err(error)) => info!(%error, "connection rejected: TLS handshake failed"),
                 Err(_) => info!("connection rejected: TLS handshake not completed in time"),
             }
@@ -186,17 +222,47 @@ async fn secure(
     }
 }
 
-/// Serves one Remote until its connection ends.
+/// Serves one Remote until its connection ends. With the feature `artwork`, a request for
+/// artwork is answered instead.
 async fn connection<S>(
-    conn: ConnId,
+    accepted: Accepted,
     stream: S,
     config: Arc<Config>,
     commands: mpsc::Sender<Command>,
     shutdown: CancellationToken,
 ) where
-    S: AsyncRead + AsyncWrite + Unpin,
+    S: AsyncRead + AsyncWrite + Unpin + Send,
 {
-    let Some((mut ws, header_auth)) = handshake(stream, &config).await else {
+    let conn = accepted.conn;
+    let deadline = Instant::now() + HANDSHAKE_TIMEOUT;
+    #[cfg(feature = "artwork")]
+    let (stream, artwork_base) = {
+        let mut stream = stream;
+        let head = match timeout_at(deadline, http::read_head(&mut stream)).await {
+            Ok(Ok(head)) => head,
+            Ok(Err(error)) => {
+                info!(%error, "connection rejected");
+                return;
+            }
+            Err(_) => {
+                info!("connection rejected: handshake not completed in time");
+                return;
+            }
+        };
+        let stream = http::Replay::new(head.bytes, stream);
+        let serving = config.artwork.clone();
+        if head.http {
+            tokio::select! {
+                () = shutdown.cancelled() => {}
+                () = http::serve(stream, accepted.slot, serving.clone()) => {}
+            }
+            return;
+        }
+        let base = serving.base(accepted.secure, head.host.as_deref(), accepted.local);
+        (stream, base)
+    };
+    let _slot = accepted.slot;
+    let Some((mut ws, header_auth)) = handshake(stream, &config, deadline).await else {
         return;
     };
 
@@ -205,6 +271,8 @@ async fn connection<S>(
     let link = Link {
         outbound,
         cancel: cancel.clone(),
+        #[cfg(feature = "artwork")]
+        artwork_base,
     };
     let open = Command::Open {
         conn,
@@ -341,9 +409,13 @@ impl Drop for Disconnect {
     }
 }
 
-/// Upgrades the connection to WebSocket. With a token configured, a token in the request must
-/// match; the returned flag tells whether one did.
-async fn handshake<S>(stream: S, config: &Config) -> Option<(WebSocketStream<S>, bool)>
+/// Upgrades the connection to WebSocket, until `deadline`. With a token configured, a token in
+/// the request must match; the returned flag tells whether one did.
+async fn handshake<S>(
+    stream: S,
+    config: &Config,
+    deadline: Instant,
+) -> Option<(WebSocketStream<S>, bool)>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
@@ -368,7 +440,7 @@ where
         .max_frame_size(Some(config.max_message_size));
 
     let upgrade = accept_hdr_async_with_config(stream, check_token, Some(limits));
-    match timeout(HANDSHAKE_TIMEOUT, upgrade).await {
+    match timeout_at(deadline, upgrade).await {
         Ok(Ok(ws)) => Some((ws, header_auth)),
         Ok(Err(error)) => {
             info!(%error, "connection rejected");
