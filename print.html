@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-da081669.js";
+            window.path_to_searchindex_js = "searchindex-32dc3c7b.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-ef63b970.js"></script>
@@ -989,7 +989,7 @@ attempt. This needs unwinding: with <code>panic = "abort"</code> in the driverâ€
 connections of one device for example, can retry as the supervisor does with <code>supervisor::RetryPolicy</code>. Its <code>default()</code>
 is the policy of <code>Supervisor::new</code>, to read: <code>initial()</code>, <code>max()</code>, <code>min_gap()</code>, <code>stable_after()</code> and <code>jitter()</code>.
 <code>delay(failed, sample)</code> is the delay after <code>failed</code> attempts in a row, with <code>sample</code> a random number in <code>0.0..1.0</code> that
-picks the jitter, and <code>is_stable(uptime)</code> tells whether a connection counts as stable. No I/O: the driver keeps the
+picks the jitter (values outside are taken as the nearest end, <code>NaN</code> as <code>0.0</code>), and <code>is_stable(uptime)</code> tells whether a connection counts as stable. No I/O: the driver keeps the
 count and the timers, and its devices follow the library when it changes its numbers.</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
