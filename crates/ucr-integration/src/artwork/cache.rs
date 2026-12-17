@@ -453,6 +453,7 @@ fn scan(dir: &Path) -> io::Result<HashMap<String, Entry>> {
 #[cfg(test)]
 pub(crate) mod tests {
     use std::sync::atomic::AtomicU32;
+    use std::time::Duration;
 
     use super::*;
     use crate::artwork::image::tests::jpeg;
@@ -499,6 +500,19 @@ pub(crate) mod tests {
     /// A stem as the library makes it, from one hex digit.
     fn stem(digit: char) -> String {
         format!("{}-normal", digit.to_string().repeat(32))
+    }
+
+    /// Gives the images of the stems the times of their last use in this order, one second
+    /// apart. The file system of a CI runner can give files written within a few milliseconds
+    /// the same time, and a restart orders images by that time.
+    fn used_in_order(dir: &Path, stems: &[String]) {
+        for (n, stem) in stems.iter().enumerate() {
+            let used = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000 + n as u64);
+            let file = File::options()
+                .write(true)
+                .open(dir.join(format!("{stem}.jpg")));
+            file.unwrap().set_modified(used).unwrap();
+        }
     }
 
     fn files(dir: &Path) -> Vec<String> {
@@ -587,9 +601,11 @@ pub(crate) mod tests {
     async fn a_lowered_limit_applies_at_the_first_write() {
         let dir = TestDir::new();
         let cache = Cache::new(Some(dir.0.clone()), 1_000_000);
-        for stem in ['a', 'b', 'c', 'd'].map(stem) {
-            assert!(cache.put(&stem, &image(), &none()).await);
+        let stems = ['a', 'b', 'c', 'd'].map(stem);
+        for stem in &stems {
+            assert!(cache.put(stem, &image(), &none()).await);
         }
+        used_in_order(&dir.0, &stems);
         let restarted = Cache::new(Some(dir.0.clone()), len() * 2);
         assert!(restarted.put(&stem('e'), &image(), &none()).await);
         assert_eq!(files(&dir.0), [stem('d') + ".jpg", stem('e') + ".jpg"]);
@@ -599,9 +615,11 @@ pub(crate) mod tests {
     async fn a_lowered_limit_applies_at_the_first_use() {
         let dir = TestDir::new();
         let cache = Cache::new(Some(dir.0.clone()), 1_000_000);
-        for stem in ['a', 'b', 'c', 'd'].map(stem) {
-            assert!(cache.put(&stem, &image(), &none()).await);
+        let stems = ['a', 'b', 'c', 'd'].map(stem);
+        for stem in &stems {
+            assert!(cache.put(stem, &image(), &none()).await);
         }
+        used_in_order(&dir.0, &stems);
         let restarted = Cache::new(Some(dir.0.clone()), len() * 2);
         assert!(restarted.contains(&stem('d')).await);
         assert_eq!(files(&dir.0), [stem('c') + ".jpg", stem('d') + ".jpg"]);
