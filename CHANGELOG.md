@@ -11,6 +11,13 @@ _Changes in the next release_
 
 ### Added
 
+- Press-and-hold for the remote entity: `Remote::entity(..).with_press_and_hold()` (feature `stop_send`) gets a held
+  button as one `RemoteCommand::Hold` and one `RemoteCommand::Release { reason: ReleaseReason }`, and a `stop_send`
+  while nothing is held as `RemoteCommand::Stop`. The library answers the repeated requests of a held button, and ends
+  a hold when the button is released, after 300 ms without a request, when the Remote is gone or in standby, when
+  another command of the device arrives, when the entity is removed, and when the driver stops. The order of the
+  commands of a device is kept: a hold owns its device until its release. The example `long_command` sends a held
+  command until its release (#170).
 - Artwork with the features `artwork` and `artwork-download`: `IntegrationHandle::artwork()` returns the
   `ArtworkStore`, which loads an image from bytes or a URL, scales it to the size the Remote shows, keeps it in a cache
   with a size limit and serves it on the port of the driver. `MediaPlayerUpdate::artwork` and `MediaItem::artwork`

@@ -3,6 +3,10 @@
 //! not held up. The next command stops what is still being sent, between two sends: stopping
 //! the task in the middle of a send could leave the device with half a command.
 //!
+//! The entity has press-and-hold: a held button arrives as a `Hold`, which sends the command
+//! until its `Release`, and a `stop_send` with nothing held as a `Stop`, which ends the
+//! repetitions of a `Send`.
+//!
 //! Run it with `cargo run --example long_command` and register it in the Remote as an external
 //! integration with the URL `ws://<address of this computer>:9097`.
 
@@ -53,6 +57,7 @@ async fn main() -> Result<(), Error> {
         .add_entity(
             Remote::entity("remote.tv", "TV")
                 .with_simple_commands(["VOLUME_UP", "VOLUME_DOWN", "CHANNEL_UP"])
+                .with_press_and_hold()
                 .with_attributes(RemoteState::On),
             move |_tv: EntityHandle<Remote>, command: RemoteCommand| {
                 let sending = sending.clone();
@@ -75,6 +80,12 @@ async fn main() -> Result<(), Error> {
                             delay,
                             ..
                         } => (sequence, repeat, delay),
+                        // Held: sent until the release.
+                        RemoteCommand::Hold { command, .. } => (vec![command], u32::MAX, None),
+                        // Stopped above already.
+                        RemoteCommand::Release { .. } | RemoteCommand::Stop { .. } => {
+                            return Ok(());
+                        }
                         _ => return Err(CommandError::NotImplemented("only sending".into())),
                     };
                     let delay = delay.unwrap_or(DEFAULT_DELAY);

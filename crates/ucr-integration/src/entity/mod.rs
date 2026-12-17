@@ -46,7 +46,9 @@ pub use self::number::{
     NumberUpdate,
 };
 pub use self::raw::{Raw, RawCommand, RawUpdate};
-pub use self::remote::{Remote, RemoteCommand, RemoteFeature, RemoteState, RemoteUpdate};
+pub use self::remote::{
+    ReleaseReason, Remote, RemoteCommand, RemoteFeature, RemoteState, RemoteUpdate,
+};
 pub use self::select::{Select, SelectCommand, SelectState, SelectUpdate};
 pub use self::sensor::{Sensor, SensorDeviceClass, SensorState, SensorUpdate, SensorValue};
 pub use self::switch::{
@@ -93,6 +95,14 @@ pub trait EntityKind: sealed::Sealed + Send + Sync + 'static {
 
     #[doc(hidden)]
     fn attributes(update: Self::Update) -> Map<String, Value>;
+
+    /// The command of a held button, for a kind that has them: its start with `release`
+    /// `None`, else its end. `None` for a kind without press-and-hold.
+    #[doc(hidden)]
+    fn held(command: String, release: Option<ReleaseReason>) -> Option<Self::Command> {
+        let _ = (command, release);
+        None
+    }
 
     /// Checks what the kind can check of a definition. The error names the problem.
     #[doc(hidden)]
