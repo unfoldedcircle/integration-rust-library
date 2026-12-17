@@ -176,6 +176,16 @@ fn menu_actions(&self) -> Vec<MenuAction> {
 }
 ```
 
+A driver that knows a player has to be paired again, because the player rejected its key, can mark it with
+`attention`. The device page then shows the reason next to the player and preselects it for the action:
+
+```rust
+fn attention(&self, player: &Player) -> Option<Text> {
+    let rejected = self.rejected.lock().unwrap().contains(player.id());
+    rejected.then(|| self.texts.text("device.pair_again"))
+}
+```
+
 ## `setup_hub`: several hubs, a page that moves on by itself
 
 Hubs that are linked with a button on the hub, as the imaginary Acme Hub is. Two are found in the network, any other

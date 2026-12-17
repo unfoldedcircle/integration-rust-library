@@ -19,9 +19,15 @@ _Changes in the next release_
   remove the images of a device. `IntegrationBuilder::artwork` with `ArtworkConfig` sets base64 delivery, the base of
   the URLs, all sizes and the cache; `UC_ARTWORK_CACHE_SIZE_MB` and `UC_ARTWORK_BASE_URL` override it. A URL or data
   URI the driver sets with `image_url` or `thumbnail` is sent as before.
+- `supervisor::RetryPolicy`: the retry policy of the `Supervisor`, to read, for a driver that runs its own connection
+  state machine: `default()` with the supervisor's numbers (`initial`, `max`, `min_gap`, `stable_after`, `jitter`),
+  `delay(failed, sample)` and `is_stable(uptime)`, without I/O. The `Supervisor` uses it itself (#169).
 - `DeviceSetup::check_restore(&self, devices)`: the driver checks the devices of a backup before a restore of the
   standard setup flow replaces the configured devices, such as a credential that does not load. A refused backup
   shows the restore page again with the driver's message and changes nothing (#167).
+- `DeviceSetup::attention(&self, device)`: a reason why a configured device needs the user, such as a TV that has to
+  be paired again. The device page of the standard setup flow lists the device as `! <name> (<id>): <reason>` and
+  preselects the first marked device for an own action for a device (#166).
 - `logging::Filter`: log levels in the syntax of `RUST_LOG`, such as `info,my_driver=debug`. `LogHandle::set_filter`
   sets one while the driver runs, `override_filter` keeps it as an override in `log_level.json`, and
   `overridden_filter` returns it. A filter is laid over `RUST_LOG` by target: it replaces the default level if it has
