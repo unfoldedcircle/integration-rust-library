@@ -17,7 +17,7 @@
       },
       "backup": {
         "config": "Configured devices",
-        "note": "Copy the text below to keep a backup of the configured devices.",
+        "note": "Copy the text below to keep a backup of the configured devices. The text can contain credentials, such as passwords or pairing keys: keep it private and share it with no one.",
         "title": "Backup"
       },
       "choice": {

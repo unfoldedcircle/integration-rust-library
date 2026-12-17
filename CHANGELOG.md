@@ -244,6 +244,8 @@ _Changes in the next release_
 
 ### Changed
 
+- The note of the backup page of the standard setup flow (`setup.devices.backup.note`) says, in every language, that
+  the text can contain credentials, such as passwords or pairing keys, and is to be kept private (#168).
 - The journal priorities of `logging::init` are one higher from info on: info is 5 (notice), debug and trace 6
   (informational), with a prefix and with the feature `journald`. The journal of the Remote does not store priority 7,
   so debug lines were missing from the log export. A workaround until the Remote stores the debug level of drivers

@@ -17,7 +17,7 @@
       },
       "backup": {
         "config": "Skonfigurowane urządzenia",
-        "note": "Skopiuj poniższy tekst, aby zachować kopię zapasową skonfigurowanych urządzeń.",
+        "note": "Skopiuj poniższy tekst, aby zachować kopię zapasową skonfigurowanych urządzeń. Tekst może zawierać dane uwierzytelniające, takie jak hasła lub klucze parowania: zachowaj go w tajemnicy i nie udostępniaj go nikomu.",
         "title": "Kopia zapasowa"
       },
       "choice": {

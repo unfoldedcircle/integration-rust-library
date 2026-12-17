@@ -25,11 +25,11 @@ module `field_ids` has them for tests: `uc.expert` on the intro page, `uc.mode` 
 restore page, `uc.log_level`, and `uc.info` for the note at the top of a page. A field of the driver whose id starts with `uc.` is left out of the pre-search page
 and the choice page, with an error in the log.
 
-The backup is the list of devices as JSON, in the form the `DeviceStore` keeps them, in a text field to copy; it
-changes nothing. The restore page has the same field, empty: a list pasted there replaces all devices. A text that is
-not a list of devices, a device without an id, or an id twice is refused on the same page, and nothing changes. The
-backup contains what the devices store, credentials included. Both are in the advanced setup only; a first setup
-restores with the mode `restore` of the advanced page.
+The backup is the list of devices as JSON, in the form the `DeviceStore` keeps them, in a text field to copy; it changes
+nothing. The restore page has the same field, empty: a list pasted there replaces all devices. A text that is not a list
+of devices, a device without an id, or an id twice is refused on the same page, and nothing changes. The backup contains
+what the devices store, credentials included, and its note tells the user to keep the text private. Both are in the
+advanced setup only; a first setup restores with the mode `restore` of the advanced page.
 
 ## `DeviceSetup`
 
