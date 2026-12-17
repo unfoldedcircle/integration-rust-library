@@ -200,12 +200,17 @@ impl RetryPolicy {
     /// to a stable connection: the initial delay, doubled per further attempt, at most the
     /// maximum, shortened by `sample` times the jitter. `sample` is a random number in
     /// `0.0..1.0`, given by the caller so that the result can be tested; values outside are
-    /// taken as the nearest end. The supervisor counts the delay from the start of an attempt
+    /// taken as the nearest end, and `NaN` as `0.0`, no shortening. The supervisor counts the delay from the start of an attempt
     /// that never connected, and from the end of a connection that was up.
     pub fn delay(&self, failed: u32, sample: f64) -> Duration {
         let doubled = 2_f64.powi(failed.saturating_sub(1).min(32).cast_signed());
         let delay = (self.initial.as_secs_f64() * doubled).min(self.max.as_secs_f64());
-        Duration::from_secs_f64(delay * (1.0 - sample.clamp(0.0, 1.0) * self.jitter))
+        let sample = if sample.is_nan() {
+            0.0
+        } else {
+            sample.clamp(0.0, 1.0)
+        };
+        Duration::from_secs_f64(delay * (1.0 - sample * self.jitter))
     }
 
     /// Whether a connection that was up for `uptime` counts as stable.
@@ -547,6 +552,27 @@ mod tests {
         assert_eq!(policy.delay(1, 1.0), Duration::from_millis(400));
         assert_eq!(policy.delay(1, 7.0), Duration::from_millis(400));
         assert_eq!(policy.delay(9, 1.0), Duration::from_secs(24));
+    }
+
+    #[test]
+    fn a_sample_out_of_range_is_taken_as_the_nearest_end_and_nan_as_none() {
+        let policy = RetryPolicy::default();
+        for (sample, millis) in [
+            (f64::NAN, 500),
+            (-f64::NAN, 500),
+            (f64::NEG_INFINITY, 500),
+            (-0.5, 500),
+            (-0.0, 500),
+            (1.5, 400),
+            (f64::INFINITY, 400),
+            (f64::MAX, 400),
+        ] {
+            assert_eq!(
+                policy.delay(1, sample),
+                Duration::from_millis(millis),
+                "sample {sample}"
+            );
+        }
     }
 
     #[test]
