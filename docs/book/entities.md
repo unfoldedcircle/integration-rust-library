@@ -246,10 +246,15 @@ makes the Remote send the messages of press-and-hold; the Integration API docume
 
 | What the user does | What the handler gets |
 | --- | --- |
-| Presses the button | `Send { command, .. }`: a tap |
-| Holds it, after about 600 ms | `Hold { command }`, once; the library answers the repeated requests itself |
-| Releases it | `Release { command, reason: ReleaseReason::Released }` |
+| Taps the button | `Send { command, .. }` |
+| Holds it, from the first auto-repeat on, about 600 ms after the press | `Hold { command }`, once; the library answers the repeated requests itself |
+| Releases the held button | `Release { command, reason: ReleaseReason::Released }` |
 | Releases it while nothing is held | `Stop { command: None }`: end what the driver still runs, such as the repeats of a `Send` |
+
+A held button gets no `Send` before its `Hold`: the Remote sends a tap only at the release of a button that was not
+held, as it does for IR. On-screen buttons already work this way. A physical button still sends a tap at the press,
+before the hold, until [remote-ui#127](https://github.com/unfoldedcircle/remote-ui/issues/127) is fixed; a long press
+of OK then opens the app before the long press arrives.
 
 A hold also ends, with its reason, when no request of the button came for 300 ms (`KeepAliveTimeout`), when the Remote
 disconnects or goes to standby (`RemoteGone`), when another command arrives for an entity of the same device

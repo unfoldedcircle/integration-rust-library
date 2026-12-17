@@ -12,7 +12,7 @@
 
 ## 3. Tests, docs and gates
 
-- [x] 3.1 `tests/press_and_hold.rs`: feature, tap-hold-release, keep-alive limit, disconnect, another command, shutdown
+- [x] 3.1 `tests/press_and_hold.rs`: feature, hold-release, keep-alive limit, disconnect, another command, shutdown
 - [x] 3.2 The entities chapter of the book, `device.rs` ordering docs, the example `long_command`, CHANGELOG, gates
 
 ## Workflow follow-up

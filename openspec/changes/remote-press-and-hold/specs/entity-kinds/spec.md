@@ -7,8 +7,8 @@ answered without reaching it, and one `Release` with the reason `Released` at `s
 `stop_send` while nothing is held SHALL reach it as a `Stop`.
 
 #### Scenario: A held volume key
-- **WHEN** a Remote sends `send_cmd` `VOLUME_UP`, then four times with `press: true`, then `stop_send`
-- **THEN** the handler gets a send, a `Hold` and a `Release` of `VOLUME_UP`, and every request is answered `OK`
+- **WHEN** a Remote sends `send_cmd` `VOLUME_UP` four times with `press: true`, then `stop_send`
+- **THEN** the handler gets one `Hold` and one `Release` of `VOLUME_UP`, and every request is answered `OK`
 
 #### Scenario: A stop with nothing held
 - **WHEN** a Remote sends `stop_send` and no button is held

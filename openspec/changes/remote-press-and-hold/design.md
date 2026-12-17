@@ -4,9 +4,13 @@
 
 - The Remote, for an entity with the feature `stop_send`: `send_cmd` with `press: true` and
   `repeat` while a button is held, from the remote screen and on-screen pages; the activity
-  screen does not add `press` (remote-ui#69 item 2). The first request of a press has no
-  `press`: the UI sends the command at the press as a tap and the repeats with `press` from about
-  600 ms on. `stop_send` at every release, without parameters; the core-api draft has
+  screen does not add `press` (remote-ui#69 item 2). The repeats with `press` come from the
+  first auto-repeat on, about 600 ms after the press. A held button must get no tap before its
+  hold, as for IR: a long press of OK on a TV opens a context menu, a tap launches the app. The
+  UI sends the tap at the release for IR and for on-screen buttons, but still at the press for a
+  physical button of an integration's remote entity (remote-ui#127): that is fixed in the UI, not
+  here, because the library cannot tell a tap from the start of a hold without delaying every
+  tap. `stop_send` at every release, without parameters; the core-api draft has
   `{ command }`. Mandatory stop conditions of the draft: `stop_send`, the WebSocket closed,
   standby, no follow-up within 300 ms.
 - Commands of a device run one at a time, FIFO, in a lane

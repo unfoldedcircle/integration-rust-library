@@ -96,26 +96,21 @@ async fn the_entity_has_the_feature_stop_send() {
 }
 
 #[tokio::test]
-async fn a_held_button_is_a_tap_a_hold_and_a_release() {
+async fn a_held_button_is_a_hold_and_a_release() {
     let (_driver, tv, mut remote) = start().await;
-    // The press, then the auto-repeats with `press`, then the release without a command.
-    ok(&mut remote, send("VOLUME_UP", false)).await;
+    // The auto-repeats with `press`, then the release without a command. No tap before them.
     for _ in 0..4 {
         ok(&mut remote, send("VOLUME_UP", true)).await;
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     ok(&mut remote, stop_send()).await;
     assert_eq!(
-        tv.commands(3).await,
-        [
-            "send VOLUME_UP",
-            "hold VOLUME_UP",
-            "release VOLUME_UP Released"
-        ]
+        tv.commands(2).await,
+        ["hold VOLUME_UP", "release VOLUME_UP Released"]
     );
     // Nothing held: a stop for the driver.
     ok(&mut remote, stop_send()).await;
-    assert_eq!(tv.commands(4).await[3], "stop None");
+    assert_eq!(tv.commands(3).await[2], "stop None");
 }
 
 #[tokio::test]

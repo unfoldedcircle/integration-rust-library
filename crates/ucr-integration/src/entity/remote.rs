@@ -30,10 +30,12 @@ use crate::Text;
 /// stream of [`RemoteCommand::Send`]s with a repeat count. The library turns the requests of
 /// the Remote into these two:
 ///
-/// - The Remote sends the command at the press, as a [`Send`](RemoteCommand::Send): a tap.
-///   Held longer, about 600 ms, it sends the command again and again with `press: true`. The
-///   first of these is the [`Hold`](RemoteCommand::Hold); the library answers the others
-///   itself and does not pass them on.
+/// - A tap is a [`Send`](RemoteCommand::Send). A held button is sent again and again with
+///   `press: true`, from its first auto-repeat on, about 600 ms after the press. The first of
+///   these is the [`Hold`](RemoteCommand::Hold); the library answers the others itself and does
+///   not pass them on. A held button gets no `Send` before its `Hold`: the Remote sends the tap
+///   at the release of a button that was not held. Until remote-ui#127 is fixed, the Remote
+///   still sends a tap at the press of a physical button, before the hold.
 /// - The hold ends when the user releases the button (`stop_send`), when no request followed
 ///   for 300 ms, when the Remote is gone or in standby, when another command arrives for an
 ///   entity of the same device, when the entity is removed, and when the driver stops. The
