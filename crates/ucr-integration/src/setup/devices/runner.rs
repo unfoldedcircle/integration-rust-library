@@ -784,8 +784,19 @@ impl<'f, S: DeviceSetup> Run<'f, S> {
                 return Ok(Event::Finished { changed: false });
             }
             Ok(devices) => {
-                self.change = Some(Change::Replace(devices));
-                return Ok(Event::Finished { changed: true });
+                let abort = self.ui.ctx.abort_signal();
+                let checked = self.flow.setup.check_restore(&devices);
+                match unless_aborted(&abort, checked).await {
+                    Ok(()) => {
+                        self.change = Some(Change::Replace(devices));
+                        return Ok(Event::Finished { changed: true });
+                    }
+                    Err(error) if error.kind() == SetupErrorKind::InvalidInput => {
+                        let message = error.message().cloned();
+                        message.unwrap_or_else(|| self.text("error.not_valid"))
+                    }
+                    Err(error) => return Err(error),
+                }
             }
         };
         self.rejected = Some(error);

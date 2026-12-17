@@ -345,6 +345,17 @@ impl DeviceSetup for TvSetup {
         }
     }
 
+    async fn check_restore(&self, devices: &[Tv]) -> Result<(), SetupError> {
+        // Port 1 stands for what only the driver can tell, such as a key that does not load.
+        match devices.iter().find(|tv| tv.port == 1) {
+            Some(tv) => Err(SetupError::invalid_input(format!(
+                "{}: the port is not valid.",
+                tv.name
+            ))),
+            None => Ok(()),
+        }
+    }
+
     fn attention(&self, tv: &Tv) -> Option<Text> {
         self.unpaired
             .contains(&tv.id)
@@ -1681,6 +1692,29 @@ async fn a_text_that_is_not_a_backup_changes_nothing() {
     answer(&mut remote, json!({ "uc.config": "[]" })).await;
     assert_eq!(result(&mut remote).await.to_string(), OK);
     assert_eq!(setup.change().await, DeviceChange::Removed(tv("1")));
+}
+
+#[tokio::test]
+async fn a_backup_the_driver_refuses_changes_nothing() {
+    let mut setup = setup_with(&[tv("1")]).await;
+    let mut remote = setup.remote().await;
+    open_restore(&mut remote).await;
+
+    // Well-formed, but the driver cannot use it: the page again, with its message and the text.
+    let refused = serde_json::to_string(&[tv("2"), Tv { port: 1, ..tv("3") }]).unwrap();
+    answer(&mut remote, json!({ "uc.config": refused })).await;
+    let (text, error) = backup_page(&mut remote).await;
+    assert_eq!(text, refused);
+    assert_eq!(error, "TV 3: the port is not valid.");
+    setup.no_change().await;
+    assert_eq!(setup.devices.all(), [tv("1")]);
+
+    // A backup it accepts replaces the devices.
+    let accepted = serde_json::to_string(&[tv("2")]).unwrap();
+    answer(&mut remote, json!({ "uc.config": accepted })).await;
+    assert_eq!(result(&mut remote).await.to_string(), OK);
+    assert_eq!(setup.change().await, DeviceChange::Removed(tv("1")));
+    assert_eq!(setup.change().await, DeviceChange::Added(tv("2")));
 }
 
 #[cfg(feature = "logging")]

@@ -17,7 +17,7 @@
       },
       "backup": {
         "config": "Määritetyt laitteet",
-        "note": "Kopioi alla oleva teksti säilyttääksesi varmuuskopion määritetyistä laitteista.",
+        "note": "Kopioi alla oleva teksti säilyttääksesi varmuuskopion määritetyistä laitteista. Teksti voi sisältää tunnistetietoja, kuten salasanoja tai pariliitosavaimia: pidä se yksityisenä äläkä jaa sitä kenellekään.",
         "title": "Varmuuskopiointi"
       },
       "choice": {

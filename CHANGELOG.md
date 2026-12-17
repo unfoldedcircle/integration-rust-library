@@ -11,6 +11,9 @@ _Changes in the next release_
 
 ### Added
 
+- `DeviceSetup::check_restore(&self, devices)`: the driver checks the devices of a backup before a restore of the
+  standard setup flow replaces the configured devices, such as a credential that does not load. A refused backup
+  shows the restore page again with the driver's message and changes nothing (#167).
 - `DeviceSetup::attention(&self, device)`: a reason why a configured device needs the user, such as a TV that has to
   be paired again. The device page of the standard setup flow lists the device as `! <name> (<id>): <reason>` and
   preselects the first marked device for an own action for a device (#166).
@@ -247,6 +250,8 @@ _Changes in the next release_
 
 ### Changed
 
+- The note of the backup page of the standard setup flow (`setup.devices.backup.note`) says, in every language, that
+  the text can contain credentials, such as passwords or pairing keys, and is to be kept private (#168).
 - The journal priorities of `logging::init` are one higher from info on: info is 5 (notice), debug and trace 6
   (informational), with a prefix and with the feature `journald`. The journal of the Remote does not store priority 7,
   so debug lines were missing from the log export. A workaround until the Remote stores the debug level of drivers

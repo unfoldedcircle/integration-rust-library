@@ -25,11 +25,11 @@ module `field_ids` has them for tests: `uc.expert` on the intro page, `uc.mode` 
 restore page, `uc.log_level`, and `uc.info` for the note at the top of a page. A field of the driver whose id starts with `uc.` is left out of the pre-search page
 and the choice page, with an error in the log.
 
-The backup is the list of devices as JSON, in the form the `DeviceStore` keeps them, in a text field to copy; it
-changes nothing. The restore page has the same field, empty: a list pasted there replaces all devices. A text that is
-not a list of devices, a device without an id, or an id twice is refused on the same page, and nothing changes. The
-backup contains what the devices store, credentials included. Both are in the advanced setup only; a first setup
-restores with the mode `restore` of the advanced page.
+The backup is the list of devices as JSON, in the form the `DeviceStore` keeps them, in a text field to copy; it changes
+nothing. The restore page has the same field, empty: a list pasted there replaces all devices. A text that is not a list
+of devices, a device without an id, or an id twice is refused on the same page, and nothing changes. The backup contains
+what the devices store, credentials included, and its note tells the user to keep the text private. Both are in the
+advanced setup only; a first setup restores with the mode `restore` of the advanced page.
 
 ## `DeviceSetup`
 
@@ -48,6 +48,7 @@ The part of the setup that differs from driver to driver.
 | `attention(&self, &Device)` | optional | A reason why a configured device needs the user, such as "Pair again" for a TV that rejected the pairing. The device page lists the device as `! <name> (<id>): <reason>`, in each language of the reason, and an own action for a device preselects the first marked device. From what the driver knows while it runs, or from the stored device. Without I/O. Default: `None`. |
 | `menu_actions(&self)` | optional | The driver's own entries in the menu, after those of the library. An id of the library (`configure`, `add`, `remove`, `reset`, `backup`, `restore`, `log_level`) is left out, with an error in the log. Default: none. |
 | `action(&self, &mut SetupUi, action, Option<Device>)` | optional, conversation | Runs the own action with the id `action`. `device` is the device the user chose for an action made with `MenuAction::for_device`. Returns the device to store, or `None` to change nothing. Default: not supported. |
+| `check_restore(&self, &[Device])` | optional | Checks the devices of a backup before they replace the configured devices, after the library's checks and only for a backup that differs from them: for what only the driver can tell, such as a key that does not load. An error of the kind `InvalidInput` shows the restore page again with the message and the pasted text, and nothing is replaced; name the device and the problem, never a value. Other errors end the setup. Default: every backup is accepted. |
 | `merge(&self, Option<&Device>, &Device, Device)` | optional | The device to store in place of a stored one with its id, after the settings pages, an own action or a pairing: from the device before the setup, the device as it is stored at that moment and the device of the setup. Keeps what the running driver stored meanwhile. Without I/O. Default: the device of the setup. |
 
 What a returned device does:

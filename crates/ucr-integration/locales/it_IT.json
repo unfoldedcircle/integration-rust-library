@@ -17,7 +17,7 @@
       },
       "backup": {
         "config": "Dispositivi configurati",
-        "note": "Copia il testo qui sotto per conservare un backup dei dispositivi configurati.",
+        "note": "Copia il testo qui sotto per conservare un backup dei dispositivi configurati. Il testo può contenere credenziali, come password o chiavi di associazione: tienilo privato e non condividerlo con nessuno.",
         "title": "Backup"
       },
       "choice": {

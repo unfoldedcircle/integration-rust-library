@@ -17,7 +17,7 @@
       },
       "backup": {
         "config": "Konfigurált eszközök",
-        "note": "Másold ki az alábbi szöveget, hogy megőrizd a konfigurált eszközök mentését.",
+        "note": "Másold ki az alábbi szöveget, hogy megőrizd a konfigurált eszközök mentését. A szöveg hitelesítő adatokat tartalmazhat, például jelszavakat vagy párosítási kulcsokat: tartsd titokban, és ne oszd meg senkivel.",
         "title": "Mentés"
       },
       "choice": {

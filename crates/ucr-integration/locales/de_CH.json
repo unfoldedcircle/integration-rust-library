@@ -17,7 +17,7 @@
       },
       "backup": {
         "config": "Konfigurierti Grät",
-        "note": "Kopier dr Text unde, zum e Sicherig vo de konfigurierte Grät z bhalte.",
+        "note": "Kopier dr Text unde, zum e Sicherig vo de konfigurierte Grät z bhalte. Dr Text cha Zuegangsdate enthalte, wie Passwörter oder Kopplungsschlüssel: bhalt en für di und gib en niemertem wiiter.",
         "title": "Sichere"
       },
       "choice": {

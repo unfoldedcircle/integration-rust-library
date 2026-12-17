@@ -17,7 +17,7 @@
       },
       "backup": {
         "config": "Appareils configurés",
-        "note": "Copiez le texte ci-dessous pour conserver une sauvegarde des appareils configurés.",
+        "note": "Copiez le texte ci-dessous pour conserver une sauvegarde des appareils configurés. Le texte peut contenir des identifiants, comme des mots de passe ou des clés d'appairage : gardez-le privé et ne le partagez avec personne.",
         "title": "Sauvegarde"
       },
       "choice": {
