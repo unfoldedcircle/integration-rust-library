@@ -59,6 +59,9 @@ pub enum ArtworkError {
     /// The cache cannot be used. The text says why.
     #[error("artwork storage: {0}")]
     Storage(String),
+    /// A [`clear`](super::ArtworkStore::clear) or the stop of the driver ended the load.
+    #[error("the load was ended by a clear or the stop of the driver")]
+    Cleared,
 }
 
 impl From<image::ImageError> for ArtworkError {

@@ -117,8 +117,8 @@ base that is not an http or https URL with a host, or that has user information,
 ## Base64
 
 `ArtworkConfig::delivery(ArtworkDelivery::Embedded)` sends a data URI in the message instead of a URL, for a
-proxy that passes only WebSocket. Only the normal size is sent; an image over 128 KiB and deferred artwork are not sent
-at all. With the default, an image that does not fit in the cache is sent as base64 as well, with a warning.
+proxy that passes only WebSocket. Only the normal size is sent. `load` fails with `ArtworkError::TooLarge` for an image
+that is over 128 KiB even as a JPEG image, so you can show an icon of your own; deferred artwork is not sent at all. With the default, an image that does not fit in the cache is sent as base64 as well, with a warning.
 
 ## The cache
 

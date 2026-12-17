@@ -86,8 +86,9 @@ pub enum ArtworkDelivery {
     /// not fit in the cache is sent as base64.
     #[default]
     Automatic,
-    /// A base64 data URI of the image in the message, for a proxy that passes only WebSocket. Only the normal size is sent; an image over 128 KiB, and deferred artwork,
-    /// is not sent at all.
+    /// A base64 data URI of the image in the message, for a proxy that passes only WebSocket.
+    /// Only the normal size is sent. An image that is over 128 KiB also as a JPEG image cannot
+    /// be loaded, and deferred artwork is not sent at all.
     Embedded,
 }
 
@@ -294,7 +295,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 fn cleared() -> ArtworkError {
-    ArtworkError::Storage("the artwork was cleared".into())
+    ArtworkError::Cleared
 }
 
 fn not_cached() -> ArtworkError {
@@ -345,6 +346,9 @@ impl ArtworkStore {
     /// # Errors
     ///
     /// Why the last source could not be loaded. No attribute is changed.
+    /// [`ArtworkError::TooLarge`] also if the image must be sent as base64 and is over 128 KiB
+    /// even as a JPEG image, and [`ArtworkError::Cleared`] if a
+    /// [`clear`](Self::clear) or the stop of the driver ended the load.
     pub async fn load(&self, source: impl Into<ArtworkSource>) -> Result<Artwork, ArtworkError> {
         let source = source.into();
         let name = self.name_of(&source);
@@ -647,11 +651,10 @@ impl ArtworkStore {
         if self.inner.delivery == ArtworkDelivery::Automatic && loaded.kept {
             return Ok(Artwork::reference(name, self.inner.all_sizes));
         }
+        // The driver gets an error, so that it can show an image of its own.
         let uri = loaded.image.to_embedded().await?;
-        if uri.is_none() {
-            warn!("artwork over 128 KiB has no base64 form: it is not sent");
-        }
-        Ok(Artwork(Form::Embedded(uri.map(Into::into))))
+        let uri = uri.ok_or(ArtworkError::TooLarge)?;
+        Ok(Artwork(Form::Embedded(Some(uri.into()))))
     }
 }
 
@@ -943,8 +946,11 @@ mod tests {
         // Deferred artwork has no base64 form.
         assert_eq!(embedded(&store.defer(jpeg(10, 10))), None);
 
-        // Nor an image whose base64 is over 128 KiB.
-        assert_eq!(embedded(&store.load(noise(480, 480)).await.unwrap()), None);
+        // An image whose base64 is over 128 KiB cannot be loaded: the driver can show its own.
+        assert_eq!(
+            store.load(noise(480, 480)).await,
+            Err(ArtworkError::TooLarge)
+        );
     }
 
     #[tokio::test]
@@ -1285,7 +1291,7 @@ mod tests {
                 tokio::task::yield_now().await;
             }
             store.clear().await.unwrap();
-            assert!(matches!(load.await.unwrap(), Err(ArtworkError::Storage(_))));
+            assert_eq!(load.await.unwrap(), Err(ArtworkError::Cleared));
         }
 
         #[tokio::test]
@@ -1301,7 +1307,7 @@ mod tests {
                 tokio::task::yield_now().await;
             }
             stop.cancel();
-            assert!(matches!(load.await.unwrap(), Err(ArtworkError::Storage(_))));
+            assert_eq!(load.await.unwrap(), Err(ArtworkError::Cleared));
         }
 
         #[tokio::test]

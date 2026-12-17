@@ -77,9 +77,9 @@ them without it.
 
 ### Requirement: A driver can choose base64
 A driver SHALL be able to choose that its artwork is sent as a base64 data URI instead of a URL. The
-JPEG or PNG image SHALL be sent as it is, or as a JPEG image if it is over 128 KiB. Artwork that is still
-over 128 KiB, and deferred artwork, has no base64 form: the attribute SHALL be sent as `null` and a
-warning logged.
+JPEG or PNG image SHALL be sent as it is, or as a JPEG image if it is over 128 KiB. Loading an image that
+is still over 128 KiB SHALL fail as too large, so the driver can show its own. Deferred artwork has no
+base64 form: the attribute SHALL be sent as `null` and a warning logged.
 
 #### Scenario: Base64 chosen
 - **WHEN** a driver that chose base64 loads and reports artwork
@@ -88,6 +88,10 @@ warning logged.
 #### Scenario: An icon with transparency
 - **WHEN** a driver that chose base64 loads and reports a small PNG icon with transparent pixels
 - **THEN** `media_image_url` starts with `data:image/png;base64,` and the icon keeps its transparency
+
+#### Scenario: Too large for base64
+- **WHEN** a driver that chose base64 loads an image that is over 128 KiB also as a JPEG image
+- **THEN** the load fails as too large and no attribute is changed
 
 ### Requirement: All sizes are sent only as URLs
 When the driver turns on all sizes, reporting artwork SHALL also set the small, medium and large image,

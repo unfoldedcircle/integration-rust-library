@@ -185,7 +185,7 @@ pub struct PreferredSizes {
 
 #[derive(Debug, Clone, thiserror::Error)]
 #[non_exhaustive]
-pub enum ArtworkError { InvalidUrl, Download(String), Status(u16), Timeout, Busy, TooLarge, UnsupportedFormat, Decode(String), Storage(String) }
+pub enum ArtworkError { InvalidUrl, Download(String), Status(u16), Timeout, Busy, TooLarge, UnsupportedFormat, Decode(String), Storage(String), Cleared }
 
 pub fn absolute_url(base: &str, url: &str) -> Option<String>;
 
@@ -413,7 +413,7 @@ A driver that sets `image_url` itself calls `clear` first, so that a late result
 | Remembered failures | 256, 60 s each | oldest forgotten |
 | Request head | 8 KiB, 10 s | connection dropped |
 | Served requests at a time | 16, of which 8 load their image, 30 s each | 503; dropped |
-| Base64 image | 128 KiB | made a JPEG image; if that is over it too, attribute `null`, warning |
+| Base64 image | 128 KiB | made a JPEG image; if that is over it too, `load` fails with `TooLarge` |
 
 Worst case in memory: about 32 MiB of downloads and 70 MiB for the one image that is decoded, about
 102 MiB together. Usual covers need a few MiB. The image takes its 64 MiB of pixels, and a copy reduced to
