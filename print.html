@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-5e804179.js";
+            window.path_to_searchindex_js = "searchindex-5f7069ac.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-2042b890.js"></script>
@@ -1875,10 +1875,10 @@ setup. <a href="#the-standard-flow">The standard flow</a> has the details of eac
 in parentheses.</p>
 <p><strong>A first setup</strong>, after the intro page:</p>
 <ol>
-<li><strong>Advanced</strong> (<code>advanced</code>): only in the advanced setup, a dropdown <code>uc.mode</code> with <code>search</code> (selected), <code>address</code>, unless
-the flow is <code>without_address_entry</code>, and <code>restore</code>. With one mode left, the page is skipped. <code>restore</code> shows the
-<strong>restore</strong> page (<code>restore</code>), with an empty text field; the pasted list becomes the devices, without the steps
-below.</li>
+<li><strong>Advanced</strong> (<code>advanced</code>): only in the advanced setup, a dropdown <code>uc.mode</code> with <code>search</code> (selected), <code>address</code>,
+unless the flow is <code>without_address_entry</code>, and <code>restore</code>. With one mode left, the page is skipped. <code>restore</code> shows
+the <strong>restore</strong> page (<code>restore</code>), with an empty text field; the pasted list becomes the devices, without the steps
+below. A list the driver refuses in <code>check_restore</code> shows the page again with its message.</li>
 <li><strong>Pre-search</strong> (<code>search</code>): the driver’s page from <code>search_form</code>, if it returns one: what the search needs, such as
 an account. Not shown on the address path.</li>
 <li><strong>Address</strong> (<code>address</code>): only for the mode <code>address</code>, the address, followed by the fields of the pre-search page.
@@ -1909,7 +1909,7 @@ when it is offered, <code>add</code> otherwise, and <code>reset</code> for <code
 <tr><td><code>remove</code></td><td>a device is configured, not <code>single_device</code></td><td>asks for the device, then removes it</td></tr>
 <tr><td><code>reset</code></td><td>a device is configured, or <code>single_device</code></td><td>the steps of a first setup; replaces all devices</td></tr>
 <tr><td><code>backup</code></td><td>advanced setup, a device is configured</td><td>the devices as JSON text to copy; changes nothing</td></tr>
-<tr><td><code>restore</code></td><td>advanced setup</td><td>an empty text field; a list pasted there replaces the devices</td></tr>
+<tr><td><code>restore</code></td><td>advanced setup</td><td>an empty text field; a list pasted there replaces the devices, once the library’s checks and the driver’s <code>check_restore</code> accept it</td></tr>
 <tr><td>the driver’s own actions</td><td><code>menu_actions</code>; one made with <code>MenuAction::for_device</code> only when a device is configured, one made <code>advanced()</code> only in the advanced setup</td><td>for <code>MenuAction::for_device</code>, asks for the device; then the driver’s conversation <code>action</code>, then store what it returns</td></tr>
 </tbody>
 </table>
@@ -2377,6 +2377,7 @@ advanced setup only; a first setup restores with the mode <code>restore</code> o
 <tr><td><code>apply_settings(&amp;self, page, Device, &amp;InputValues)</code></td><td>optional, declared page</td><td>Returns the device with the values of the page. An error of the kind <code>InvalidInput</code>, also from <code>InputValues::parse</code>, shows the same page again with the message. Other errors end the setup. Default: the device unchanged.</td></tr>
 <tr><td><code>menu_actions(&amp;self)</code></td><td>optional</td><td>The driver’s own entries in the menu, after those of the library. An id of the library (<code>configure</code>, <code>add</code>, <code>remove</code>, <code>reset</code>, <code>backup</code>, <code>restore</code>, <code>log_level</code>) is left out, with an error in the log. Default: none.</td></tr>
 <tr><td><code>action(&amp;self, &amp;mut SetupUi, action, Option&lt;Device&gt;)</code></td><td>optional, conversation</td><td>Runs the own action with the id <code>action</code>. <code>device</code> is the device the user chose for an action made with <code>MenuAction::for_device</code>. Returns the device to store, or <code>None</code> to change nothing. Default: not supported.</td></tr>
+<tr><td><code>check_restore(&amp;self, &amp;[Device])</code></td><td>optional</td><td>Checks the devices of a backup before they replace the configured devices, after the library’s checks and only for a backup that differs from them: for what only the driver can tell, such as a key that does not load. An error of the kind <code>InvalidInput</code> shows the restore page again with the message and the pasted text, and nothing is replaced; name the device and the problem, never a value. Other errors end the setup. Default: every backup is accepted.</td></tr>
 <tr><td><code>merge(&amp;self, Option&lt;&amp;Device&gt;, &amp;Device, Device)</code></td><td>optional</td><td>The device to store in place of a stored one with its id, after the settings pages, an own action or a pairing: from the device before the setup, the device as it is stored at that moment and the device of the setup. Keeps what the running driver stored meanwhile. Without I/O. Default: the device of the setup.</td></tr>
 </tbody>
 </table>

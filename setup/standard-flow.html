@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-5e804179.js";
+            window.path_to_searchindex_js = "../searchindex-5f7069ac.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-2042b890.js"></script>
@@ -183,10 +183,10 @@
 in parentheses.</p>
 <p><strong>A first setup</strong>, after the intro page:</p>
 <ol>
-<li><strong>Advanced</strong> (<code>advanced</code>): only in the advanced setup, a dropdown <code>uc.mode</code> with <code>search</code> (selected), <code>address</code>, unless
-the flow is <code>without_address_entry</code>, and <code>restore</code>. With one mode left, the page is skipped. <code>restore</code> shows the
-<strong>restore</strong> page (<code>restore</code>), with an empty text field; the pasted list becomes the devices, without the steps
-below.</li>
+<li><strong>Advanced</strong> (<code>advanced</code>): only in the advanced setup, a dropdown <code>uc.mode</code> with <code>search</code> (selected), <code>address</code>,
+unless the flow is <code>without_address_entry</code>, and <code>restore</code>. With one mode left, the page is skipped. <code>restore</code> shows
+the <strong>restore</strong> page (<code>restore</code>), with an empty text field; the pasted list becomes the devices, without the steps
+below. A list the driver refuses in <code>check_restore</code> shows the page again with its message.</li>
 <li><strong>Pre-search</strong> (<code>search</code>): the driver’s page from <code>search_form</code>, if it returns one: what the search needs, such as
 an account. Not shown on the address path.</li>
 <li><strong>Address</strong> (<code>address</code>): only for the mode <code>address</code>, the address, followed by the fields of the pre-search page.
@@ -217,7 +217,7 @@ when it is offered, <code>add</code> otherwise, and <code>reset</code> for <code
 <tr><td><code>remove</code></td><td>a device is configured, not <code>single_device</code></td><td>asks for the device, then removes it</td></tr>
 <tr><td><code>reset</code></td><td>a device is configured, or <code>single_device</code></td><td>the steps of a first setup; replaces all devices</td></tr>
 <tr><td><code>backup</code></td><td>advanced setup, a device is configured</td><td>the devices as JSON text to copy; changes nothing</td></tr>
-<tr><td><code>restore</code></td><td>advanced setup</td><td>an empty text field; a list pasted there replaces the devices</td></tr>
+<tr><td><code>restore</code></td><td>advanced setup</td><td>an empty text field; a list pasted there replaces the devices, once the library’s checks and the driver’s <code>check_restore</code> accept it</td></tr>
 <tr><td>the driver’s own actions</td><td><code>menu_actions</code>; one made with <code>MenuAction::for_device</code> only when a device is configured, one made <code>advanced()</code> only in the advanced setup</td><td>for <code>MenuAction::for_device</code>, asks for the device; then the driver’s conversation <code>action</code>, then store what it returns</td></tr>
 </tbody>
 </table>
