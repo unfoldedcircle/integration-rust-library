@@ -388,3 +388,30 @@ the pre-search page from the address page.
 #### Scenario: A field with an id of the library
 - **WHEN** the driver's pre-search page has a field with the id `uc.address`
 - **THEN** the page is shown without it, and the log has an error that names it
+
+### Requirement: The driver can refuse a backup
+Before a restored backup replaces the configured devices, after the library's checks, the
+standard flow SHALL let the driver check its devices. A backup the driver refuses as invalid
+input SHALL show the restore page again with the driver's message and the pasted text, and SHALL
+change nothing.
+
+#### Scenario: A key that does not load
+- **WHEN** the user restores a well-formed backup that the driver refuses as invalid input
+- **THEN** the restore page is shown again with the driver's message and the text, and the devices stay as they were
+
+#### Scenario: An accepted backup
+- **WHEN** the driver accepts the backup
+- **THEN** it replaces the configured devices
+
+### Requirement: A configured device that needs the user is marked
+A driver SHALL be able to give a reason why a configured device needs the user. The device page
+SHALL list such a device with a mark and the reason, in each language of the reason, and SHALL
+preselect the first marked device for an own action for a device.
+
+#### Scenario: A TV that has to be paired again
+- **WHEN** the driver gives TV 2 the reason "Pair again" and the user chooses the own action "pair again" for a device
+- **THEN** the device page lists `! TV 2 (2): Pair again` and has TV 2 selected
+
+#### Scenario: Removing a device
+- **WHEN** a device is marked and the user chooses `remove`
+- **THEN** the device page shows the mark and has the first device selected
