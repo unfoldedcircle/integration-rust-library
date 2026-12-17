@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-24f491c2.js";
+            window.path_to_searchindex_js = "searchindex-5e804179.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-2042b890.js"></script>
@@ -2354,11 +2354,11 @@ module <code>field_ids</code> has them for tests: <code>uc.expert</code> on the 
 <code>uc.choice</code> for the found devices (<code>uc.choice.&lt;device id&gt;</code> for a checkbox each), <code>uc.config</code> on the backup and the
 restore page, <code>uc.log_level</code>, and <code>uc.info</code> for the note at the top of a page. A field of the driver whose id starts with <code>uc.</code> is left out of the pre-search page
 and the choice page, with an error in the log.</p>
-<p>The backup is the list of devices as JSON, in the form the <code>DeviceStore</code> keeps them, in a text field to copy; it
-changes nothing. The restore page has the same field, empty: a list pasted there replaces all devices. A text that is
-not a list of devices, a device without an id, or an id twice is refused on the same page, and nothing changes. The
-backup contains what the devices store, credentials included. Both are in the advanced setup only; a first setup
-restores with the mode <code>restore</code> of the advanced page.</p>
+<p>The backup is the list of devices as JSON, in the form the <code>DeviceStore</code> keeps them, in a text field to copy; it changes
+nothing. The restore page has the same field, empty: a list pasted there replaces all devices. A text that is not a list
+of devices, a device without an id, or an id twice is refused on the same page, and nothing changes. The backup contains
+what the devices store, credentials included, and its note tells the user to keep the text private. Both are in the
+advanced setup only; a first setup restores with the mode <code>restore</code> of the advanced page.</p>
 <h2 id="devicesetup"><a class="header" href="#devicesetup"><code>DeviceSetup</code></a></h2>
 <p>The part of the setup that differs from driver to driver.</p>
 <div class="table-wrapper">
