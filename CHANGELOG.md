@@ -14,6 +14,9 @@ _Changes in the next release_
 - `DeviceSetup::check_restore(&self, devices)`: the driver checks the devices of a backup before a restore of the
   standard setup flow replaces the configured devices, such as a credential that does not load. A refused backup
   shows the restore page again with the driver's message and changes nothing (#167).
+- `DeviceSetup::attention(&self, device)`: a reason why a configured device needs the user, such as a TV that has to
+  be paired again. The device page of the standard setup flow lists the device as `! <name> (<id>): <reason>` and
+  preselects the first marked device for an own action for a device (#166).
 - `logging::Filter`: log levels in the syntax of `RUST_LOG`, such as `info,my_driver=debug`. `LogHandle::set_filter`
   sets one while the driver runs, `override_filter` keeps it as an override in `log_level.json`, and
   `overridden_filter` returns it. A filter is laid over `RUST_LOG` by target: it replaces the default level if it has

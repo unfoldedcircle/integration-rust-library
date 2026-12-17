@@ -54,6 +54,16 @@ impl Text {
             .or_else(|| self.0.values().next().map(String::as_str))
     }
 
+    /// The text made from this one in each of its languages.
+    pub(crate) fn map(&self, f: impl Fn(&str) -> String) -> Text {
+        Text(
+            self.0
+                .iter()
+                .map(|(code, text)| (code.clone(), f(text)))
+                .collect(),
+        )
+    }
+
     /// This text with another one below it, in every language of either. A language one of
     /// them does not have takes its English text, or else its text in any language.
     pub(crate) fn above(&self, below: &Text) -> Text {

@@ -278,6 +278,20 @@ pub trait DeviceSetup: Send + Sync + 'static {
         async { Ok(device) }
     }
 
+    /// Marks a configured device that needs the user, with the reason: a TV that rejected the
+    /// pairing and has to be paired again, for example. `None` for a device that is fine, the
+    /// default.
+    ///
+    /// The device page lists a marked device as `! <name> (<id>): <reason>`, in each language
+    /// of the reason, and preselects the first marked device for an own
+    /// [action for a device](MenuAction::for_device), such as "pair again". It reads what the
+    /// driver knows while it runs as well as the stored device. Without I/O: it is called
+    /// while the page is built.
+    fn attention(&self, device: &Self::Device) -> Option<Text> {
+        let _ = device;
+        None
+    }
+
     /// The driver's own entries in the field [`field_ids::ACTION`] of the menu, after those of the library
     /// and before `log_level`. One made with [`MenuAction::advanced`] is offered only in the
     /// advanced setup. An id of the library (`add`, `configure`, `remove`, `reset`, `backup`,

@@ -45,9 +45,10 @@ when it is offered, `add` otherwise, and `reset` for `single_device` without set
 An action for a device asks for the device on the **device page** (`device`): a dropdown of the configured devices
 (`uc.device`), titled with the label of the action. For `configure` it lists only the devices with a settings form. With
 one device to choose from, and always with `single_device`, the page is skipped, except for `remove`: the user confirms
-a removal on the page, also of the only device. The other actions need no device and
-show no device page. The Integration API cannot show a field depending on another one, so the menu cannot ask for a
-device only for some actions.
+a removal on the page, also of the only device. The other actions need no device and show no device page. The
+Integration API cannot show a field depending on another one, so the menu cannot ask for a device only for some actions.
+A device that needs the user, such as a TV that rejected the pairing, is listed as `! <name> (<id>): <reason>` when
+`DeviceSetup::attention` returns a reason for it, and an own action for a device preselects the first such device.
 
 With `with_log_level`, the menu of the advanced setup has the action `log_level` as its last entry. It shows a page
 with the field `uc.log_level`, where the user overrides the log level of the driver or sets it back. It needs no device.
