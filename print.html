@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-f22967c1.js";
+            window.path_to_searchindex_js = "searchindex-da081669.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-ef63b970.js"></script>
@@ -546,6 +546,56 @@ cases.</p>
 held, start a task, return <code>Ok</code>, and let the next command stop it. The example
 <a href="https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/long_command.rs"><code>long_command</code></a>
 shows how. Don’t block the thread in a handler: use asynchronous I/O or <code>tokio::task::spawn_blocking</code>.</p>
+<h3 id="press-and-hold"><a class="header" href="#press-and-hold">Press and hold</a></h3>
+<p>A <code>Remote</code> entity made with <code>with_press_and_hold()</code> gets a held button as one <code>RemoteCommand::Hold</code> and one
+<code>RemoteCommand::Release</code>, instead of a stream of <code>Send</code>s with a repeat count. It has the feature <code>stop_send</code>, which
+makes the Remote send the messages of press-and-hold; the Integration API documents them as a draft.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>What the user does</th><th>What the handler gets</th></tr>
+</thead>
+<tbody>
+<tr><td>Taps the button</td><td><code>Send { command, .. }</code></td></tr>
+<tr><td>Holds it, from the first auto-repeat on, about 600 ms after the press</td><td><code>Hold { command }</code>, once; the library answers the repeated requests itself</td></tr>
+<tr><td>Releases the held button</td><td><code>Release { command, reason: ReleaseReason::Released }</code></td></tr>
+<tr><td>Releases it while nothing is held</td><td><code>Stop { command: None }</code>: end what the driver still runs, such as the repeats of a <code>Send</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>A held button gets no <code>Send</code> before its <code>Hold</code>: the Remote sends a tap only at the release of a button that was not
+held, as it does for IR. On-screen buttons already work this way. A physical button still sends a tap at the press,
+before the hold, until <a href="https://github.com/unfoldedcircle/remote-ui/issues/127">remote-ui#127</a> is fixed; a long press
+of OK then opens the app before the long press arrives.</p>
+<p>A hold also ends, with its reason, when no request of the button came for 300 ms (<code>KeepAliveTimeout</code>), when the Remote
+disconnects or goes to standby (<code>RemoteGone</code>), when another command arrives for an entity of the same device
+(<code>Replaced</code>), when the entity is removed (<code>Removed</code>), and when the driver stops (<code>Shutdown</code>; the driver waits up to a
+second for it).</p>
+<p>The library keeps the order of the commands of a device: a hold owns the task of its device until its release, so
+nothing runs between a <code>Hold</code> and its <code>Release</code>.</p>
+<ul>
+<li>Every <code>Hold</code> your handler was called with is followed by exactly one <code>Release</code>, before any other command of the
+device, also when the <code>Hold</code> returned an error.</li>
+<li>A <code>Hold</code> that waited behind other commands while the user released the button is not passed on, and no <code>Release</code>
+follows: the device was never told to hold the key.</li>
+<li>Start the long press in <code>Hold</code> and return. The <code>Release</code> waits for the handler, up to the command timeout.</li>
+<li>Answer <code>Stop</code> with <code>Ok</code>, also when nothing runs.</li>
+</ul>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let remote = Remote::entity("remote.tv", "TV")
+    .with_simple_commands(["VOLUME_UP", "VOLUME_DOWN"])
+    .with_press_and_hold();
+
+// In the handler:
+match command {
+    RemoteCommand::Hold { command, .. } =&gt; tv.start_long_press(&amp;command).await?,
+    RemoteCommand::Release { command, .. } =&gt; tv.end_long_press(&amp;command).await?,
+    RemoteCommand::Stop { .. } =&gt; repeats.cancel(),
+    // ...
+}
+<span class="boring">}</span></code></pre>
+<p>The example <code>long_command</code> sends a held command until its release.</p>
 <h2 id="changing-entities-at-runtime"><a class="header" href="#changing-entities-at-runtime">Changing entities at runtime</a></h2>
 <div class="table-wrapper">
 <table>
