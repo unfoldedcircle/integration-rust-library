@@ -238,6 +238,50 @@ held, start a task, return `Ok`, and let the next command stop it. The example
 [`long_command`](https://github.com/unfoldedcircle/integration-rust-sdk/blob/main/crates/ucr-integration/examples/long_command.rs)
 shows how. Don't block the thread in a handler: use asynchronous I/O or `tokio::task::spawn_blocking`.
 
+### Press and hold
+
+A `Remote` entity made with `with_press_and_hold()` gets a held button as one `RemoteCommand::Hold` and one
+`RemoteCommand::Release`, instead of a stream of `Send`s with a repeat count. It has the feature `stop_send`, which
+makes the Remote send the messages of press-and-hold; the Integration API documents them as a draft.
+
+| What the user does | What the handler gets |
+| --- | --- |
+| Presses the button | `Send { command, .. }`: a tap |
+| Holds it, after about 600 ms | `Hold { command }`, once; the library answers the repeated requests itself |
+| Releases it | `Release { command, reason: ReleaseReason::Released }` |
+| Releases it while nothing is held | `Stop { command: None }`: end what the driver still runs, such as the repeats of a `Send` |
+
+A hold also ends, with its reason, when no request of the button came for 300 ms (`KeepAliveTimeout`), when the Remote
+disconnects or goes to standby (`RemoteGone`), when another command arrives for an entity of the same device
+(`Replaced`), when the entity is removed (`Removed`), and when the driver stops (`Shutdown`; the driver waits up to a
+second for it).
+
+The library keeps the order of the commands of a device: a hold owns the task of its device until its release, so
+nothing runs between a `Hold` and its `Release`.
+
+- Every `Hold` your handler was called with is followed by exactly one `Release`, before any other command of the
+  device, also when the `Hold` returned an error.
+- A `Hold` that waited behind other commands while the user released the button is not passed on, and no `Release`
+  follows: the device was never told to hold the key.
+- Start the long press in `Hold` and return. The `Release` waits for the handler, up to the command timeout.
+- Answer `Stop` with `Ok`, also when nothing runs.
+
+```rust
+let remote = Remote::entity("remote.tv", "TV")
+    .with_simple_commands(["VOLUME_UP", "VOLUME_DOWN"])
+    .with_press_and_hold();
+
+// In the handler:
+match command {
+    RemoteCommand::Hold { command, .. } => tv.start_long_press(&command).await?,
+    RemoteCommand::Release { command, .. } => tv.end_long_press(&command).await?,
+    RemoteCommand::Stop { .. } => repeats.cancel(),
+    // ...
+}
+```
+
+The example `long_command` sends a held command until its release.
+
 ## Changing entities at runtime
 
 | Method | What it does |

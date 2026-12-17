@@ -22,6 +22,38 @@ use crate::Text;
 ///     .with_simple_commands(["LENS_MEMORY_1", "LENS_MEMORY_2", "ECO_MODE"])
 ///     .with_attributes(RemoteState::Off);
 /// ```
+///
+/// # Press and hold
+///
+/// A remote entity made with [`with_press_and_hold`](Entity::with_press_and_hold) gets a held
+/// button as one [`RemoteCommand::Hold`] and one [`RemoteCommand::Release`], instead of a
+/// stream of [`RemoteCommand::Send`]s with a repeat count. The library turns the requests of
+/// the Remote into these two:
+///
+/// - The Remote sends the command at the press, as a [`Send`](RemoteCommand::Send): a tap.
+///   Held longer, about 600 ms, it sends the command again and again with `press: true`. The
+///   first of these is the [`Hold`](RemoteCommand::Hold); the library answers the others
+///   itself and does not pass them on.
+/// - The hold ends when the user releases the button (`stop_send`), when no request followed
+///   for 300 ms, when the Remote is gone or in standby, when another command arrives for an
+///   entity of the same device, when the entity is removed, and when the driver stops. The
+///   handler then gets the [`Release`](RemoteCommand::Release) with the
+///   [reason](ReleaseReason).
+///
+/// For the driver:
+///
+/// - Every `Hold` the handler was called with is followed by exactly one `Release` of the same
+///   command, before any other command of the device, also when the `Hold` failed. A `Hold`
+///   that never reached the handler, because the hold ended while it waited behind other
+///   commands, gets none: the device was never told to hold the key.
+/// - Start the long press in `Hold` and return: the `Release` waits for the handler to
+///   return, up to the command timeout.
+/// - A `stop_send` while nothing is held is a [`Stop`](RemoteCommand::Stop): end what the
+///   driver still runs for the entity, such as the repeats of a `Send` it answered early, and
+///   answer `Ok`, also when nothing runs.
+///
+/// The press-and-hold messages of the Integration API are documented as a draft; the Remote
+/// sends them to entities with the feature `stop_send`.
 #[derive(Debug, Clone, Copy)]
 pub struct Remote;
 
@@ -45,10 +77,24 @@ impl Entity<Remote> {
                 RemoteFeature::SendCmd => IntgRemoteFeature::SendCmd,
                 RemoteFeature::OnOff => IntgRemoteFeature::OnOff,
                 RemoteFeature::Toggle => IntgRemoteFeature::Toggle,
+                RemoteFeature::PressAndHold => IntgRemoteFeature::StopSend,
             };
             feature.as_ref().to_owned()
         };
         self.def.features = features.into_iter().map(name).collect();
+        self
+    }
+
+    /// Adds the feature [`RemoteFeature::PressAndHold`]: a held button arrives as one
+    /// [`RemoteCommand::Hold`] and one [`RemoteCommand::Release`], see the
+    /// [`Remote`](Remote#press-and-hold). Call it after
+    /// [`with_features`](Self::with_features), which replaces the features.
+    #[must_use]
+    pub fn with_press_and_hold(mut self) -> Self {
+        let feature = IntgRemoteFeature::StopSend.as_ref();
+        if !self.def.features.iter().any(|f| f == feature) {
+            self.def.features.push(feature.to_owned());
+        }
         self
     }
 
@@ -105,6 +151,30 @@ pub enum RemoteFeature {
     OnOff,
     /// The device has a command that toggles its power.
     Toggle,
+    /// A held button arrives as one [`RemoteCommand::Hold`] and one [`RemoteCommand::Release`],
+    /// see [`with_press_and_hold`](Entity::with_press_and_hold). Its name in the Integration API
+    /// is `stop_send`.
+    PressAndHold,
+}
+
+/// Why a hold ended, in [`RemoteCommand::Release`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ReleaseReason {
+    /// The user released the button (`stop_send`).
+    Released,
+    /// No request of the held button came for the keep-alive limit, 300 ms: the release got
+    /// lost, or the Remote stopped sending.
+    KeepAliveTimeout,
+    /// The Remote that holds the button disconnected, asked to disconnect, or went to standby.
+    RemoteGone,
+    /// Another command arrived for an entity of the same device, or for this entity if it has
+    /// no device.
+    Replaced,
+    /// The entity was removed.
+    Removed,
+    /// The driver stops.
+    Shutdown,
 }
 
 /// The state of the device a remote entity controls.
@@ -186,6 +256,33 @@ pub enum RemoteCommand {
         /// How long to hold each command before it is released.
         hold: Duration,
     },
+    /// A button is held: start the long press of the command. Only for an entity with
+    /// [`RemoteFeature::PressAndHold`], once per hold; a [`Release`](Self::Release) follows.
+    /// Start the long press and return.
+    #[non_exhaustive]
+    Hold {
+        /// The name of the command.
+        command: String,
+    },
+    /// The held button is released, or the hold ended otherwise: end the long press of the
+    /// command. Exactly once after every [`Hold`](Self::Hold) the handler was called with, also
+    /// when it failed. The result is only logged.
+    #[non_exhaustive]
+    Release {
+        /// The name of the command, as in the `Hold`.
+        command: String,
+        /// Why the hold ended.
+        reason: ReleaseReason,
+    },
+    /// The Remote asks to stop sending (`stop_send`) while nothing is held: end what the
+    /// driver still runs for the entity, such as the repeats of a [`Send`](Self::Send) it
+    /// answered early. Answer `Ok` also when nothing runs. Only for an entity with
+    /// [`RemoteFeature::PressAndHold`].
+    #[non_exhaustive]
+    Stop {
+        /// The command to stop. `None` for all: the Remote sends no command today.
+        command: Option<String>,
+    },
 }
 
 impl RemoteCommand {
@@ -199,6 +296,8 @@ impl RemoteCommand {
             Self::Toggle => IntgRemoteCommand::Toggle.as_ref(),
             Self::Send { .. } => IntgRemoteCommand::SendCmd.as_ref(),
             Self::SendSequence { .. } => IntgRemoteCommand::SendCmdSequence.as_ref(),
+            Self::Hold { .. } => IntgRemoteCommand::SendCmd.as_ref(),
+            Self::Release { .. } | Self::Stop { .. } => IntgRemoteCommand::StopSend.as_ref(),
         }
     }
 }
@@ -251,9 +350,19 @@ impl EntityKind for Remote {
                     hold: hold()?,
                 })
             }
-            // `stop_send` is not a documented command of the entity.
-            Ok(IntgRemoteCommand::StopSend) | Err(_) => Err(CommandError::unknown_command(cmd_id)),
+            // The engine passes it only for an entity with press-and-hold and nothing held.
+            Ok(IntgRemoteCommand::StopSend) => Ok(RemoteCommand::Stop {
+                command: params.text("command")?.map(str::to_owned),
+            }),
+            Err(_) => Err(CommandError::unknown_command(cmd_id)),
         }
+    }
+
+    fn held(command: String, release: Option<ReleaseReason>) -> Option<Self::Command> {
+        Some(match release {
+            None => RemoteCommand::Hold { command },
+            Some(reason) => RemoteCommand::Release { command, reason },
+        })
     }
 
     fn validate(features: &[String], options: &Map<String, Value>) -> Result<(), String> {
@@ -447,11 +556,20 @@ mod tests {
                 "{cmd_id}"
             );
         }
-        for cmd_id in ["stop_send", "learn"] {
-            assert!(matches!(
-                parse(cmd_id, json!({})),
-                Err(CommandError::NotImplemented(_))
-            ));
-        }
+        assert!(matches!(
+            parse("learn", json!({})),
+            Err(CommandError::NotImplemented(_))
+        ));
+        // `stop_send` with and without the command, as the Remote sends it today.
+        assert_eq!(
+            parse("stop_send", json!({})),
+            Ok(RemoteCommand::Stop { command: None })
+        );
+        assert_eq!(
+            parse("stop_send", json!({ "command": "VOLUME_UP" })),
+            Ok(RemoteCommand::Stop {
+                command: Some("VOLUME_UP".into())
+            })
+        );
     }
 }

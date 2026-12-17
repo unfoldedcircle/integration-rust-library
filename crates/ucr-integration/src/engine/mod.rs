@@ -23,8 +23,8 @@ use uc_api::ws::WsMessage;
 use self::core::{ConnId, Core, Dispatch, Effect, Input, Instance};
 use crate::device::Use;
 use crate::discovery::Discovery;
-use crate::entity::CommandError;
-use crate::entity::worker::Job;
+use crate::entity::worker::{HeldJob, HoldTicket, Job};
+use crate::entity::{CommandError, ReleaseReason};
 use crate::media::{self, ErasedBrowser};
 use crate::protocol::entity::EntityDef;
 use crate::protocol::outgoing;
@@ -39,6 +39,8 @@ pub(crate) const COMMAND_QUEUE: usize = 256;
 pub(crate) const OUTBOUND_QUEUE: usize = 256;
 /// How long a Remote has to authenticate by message.
 const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long the engine waits at its end for the handlers to release the held buttons.
+const RELEASE_GRACE: Duration = Duration::from_secs(1);
 /// How many browse and search requests run at a time.
 const MAX_BROWSING: usize = 16;
 
@@ -183,25 +185,44 @@ struct EntityLink {
     removed: CancellationToken,
 }
 
-/// The lanes of the entities, by entity id.
+/// The lanes of the entities, by entity id, and the holds handed to them.
 #[derive(Default)]
-struct Workers(HashMap<String, EntityLink>);
+struct Workers {
+    links: HashMap<String, EntityLink>,
+    /// The holds that have not ended, by their number.
+    holds: HashMap<u64, HoldTicket>,
+    /// The holds that ended and may not be released yet.
+    ending: Vec<HoldTicket>,
+}
 
 impl Workers {
     fn remove(&mut self, entity_id: &str) {
-        if let Some(link) = self.0.remove(entity_id) {
+        if let Some(link) = self.links.remove(entity_id) {
             link.removed.cancel();
         }
     }
 
     /// Hands a command to the lane of its entity. Returns the error to answer the command
     /// with if the lane cannot take it.
-    fn dispatch(&self, dispatch: Dispatch) -> Result<(), (ConnId, u32, CommandError)> {
+    fn dispatch(&mut self, dispatch: Dispatch) -> Result<(), (ConnId, u32, CommandError)> {
         let (conn, req_id) = (dispatch.conn, dispatch.req_id);
         let not_found = |id: &str| CommandError::NotFound(format!("entity {id}"));
-        let Some(link) = self.0.get(&dispatch.entity_id) else {
+        // A hold that does not reach its lane has nothing to release.
+        let ticket = dispatch.hold.as_ref().map(|hold| {
+            let ticket = HoldTicket::default();
+            self.holds.insert(hold.id, ticket.clone());
+            ticket
+        });
+        let settle = |ticket: &Option<HoldTicket>| ticket.iter().for_each(HoldTicket::settle);
+        let Some(link) = self.links.get(&dispatch.entity_id) else {
+            settle(&ticket);
             return Err((conn, req_id, not_found(&dispatch.entity_id)));
         };
+        let hold = dispatch.hold.zip(ticket.clone());
+        let hold = hold.map(|(hold, ticket)| HeldJob {
+            command: hold.command,
+            ticket,
+        });
         let error = match link.jobs.try_send(Job {
             conn,
             req_id,
@@ -210,6 +231,7 @@ impl Workers {
             cmd_id: dispatch.cmd_id,
             params: dispatch.params,
             arrived: tokio::time::Instant::now(),
+            hold,
         }) {
             Ok(()) => return Ok(()),
             Err(TrySendError::Full(job)) => {
@@ -218,7 +240,30 @@ impl Workers {
             }
             Err(TrySendError::Closed(job)) => not_found(&job.entity_id),
         };
+        settle(&ticket);
         Err((conn, req_id, error))
+    }
+
+    /// Ends a hold: its lane releases it.
+    fn end_hold(&mut self, hold: u64, reason: ReleaseReason) {
+        if let Some(ticket) = self.holds.remove(&hold) {
+            ticket.end(reason);
+            self.ending.retain(|ending| !ending.is_settled());
+            self.ending.push(ticket);
+        }
+    }
+
+    /// Ends all holds as the driver stops, and waits a moment for their release.
+    async fn release_all(&mut self) {
+        let holds: Vec<u64> = self.holds.keys().copied().collect();
+        for hold in holds {
+            self.end_hold(hold, ReleaseReason::Shutdown);
+        }
+        let pending = self.ending.drain(..).filter(|ticket| !ticket.is_settled());
+        let released = futures_util::future::join_all(pending.map(HoldTicket::settled));
+        if tokio::time::timeout(RELEASE_GRACE, released).await.is_err() {
+            warn!("a held button was not released before the driver stopped");
+        }
     }
 }
 
@@ -291,7 +336,7 @@ pub(crate) async fn run(
                     match executor {
                         Executor::Lane { jobs, key, removed } => {
                             let link = EntityLink { jobs, key, removed };
-                            workers.0.insert(id, link);
+                            workers.links.insert(id, link);
                         }
                         Executor::Voice(handler) => {
                             voice_handlers.insert(id, handler);
@@ -510,6 +555,18 @@ pub(crate) async fn run(
                         link.aborted.cancel();
                     }
                 }
+                Effect::StartHoldTimer { lane, generation } => {
+                    let sender = sender.clone();
+                    tokio::spawn(async move {
+                        tokio::time::sleep(core::HOLD_KEEP_ALIVE).await;
+                        if let Some(sender) = sender.upgrade() {
+                            let timeout = Command::Input(Input::HoldTimeout { lane, generation });
+                            // An error means the engine has stopped.
+                            let _ = sender.send(timeout).await;
+                        }
+                    });
+                }
+                Effect::EndHold { hold, reason } => workers.end_hold(hold, reason),
                 Effect::Dispatch(dispatch) => {
                     if let Err((conn, req_id, error)) = workers.dispatch(dispatch) {
                         let result = Err(error);
@@ -524,6 +581,7 @@ pub(crate) async fn run(
         }
         links.flush();
     }
+    workers.release_all().await;
 }
 
 /// The outcome for the caller and the effects of a change of the registry.
@@ -656,6 +714,7 @@ mod tests {
             entity_id: entity_id.to_owned(),
             cmd_id: "on".to_owned(),
             params: Map::new(),
+            hold: None,
         }
     }
 
@@ -663,7 +722,9 @@ mod tests {
     fn a_command_goes_to_the_worker_of_its_entity() {
         let (jobs, mut jobs_rx) = mpsc::channel(1);
         let mut workers = Workers::default();
-        workers.0.insert("switch-1".to_owned(), entity_link(jobs));
+        workers
+            .links
+            .insert("switch-1".to_owned(), entity_link(jobs));
 
         assert!(workers.dispatch(dispatch("switch-1", 5)).is_ok());
         let job = jobs_rx.try_recv().unwrap();
@@ -680,7 +741,7 @@ mod tests {
         let mut workers = Workers::default();
         let link = entity_link(jobs);
         let removed = link.removed.clone();
-        workers.0.insert("switch-1".to_owned(), link);
+        workers.links.insert("switch-1".to_owned(), link);
 
         assert!(workers.dispatch(dispatch("switch-1", 1)).is_ok());
         assert_eq!(
@@ -707,7 +768,7 @@ mod tests {
         assert!(!removed.is_cancelled());
         workers.remove("switch-1");
         assert!(removed.is_cancelled());
-        assert!(workers.0.is_empty());
+        assert!(workers.links.is_empty());
     }
 
     fn entity_link(jobs: mpsc::Sender<Job>) -> EntityLink {

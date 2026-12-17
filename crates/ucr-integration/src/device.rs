@@ -62,7 +62,9 @@ impl DeviceConnection {
 ///   its entities while it connects.
 /// - [`wanted`](Self::wanted) tells whether a Remote uses the device at the moment.
 /// - Commands for the entities of a device are executed one at a time, in the order they
-///   arrived.
+///   arrived. A held button of a remote entity with
+///   [press-and-hold](crate::entity::Remote#press-and-hold) owns the device until its release:
+///   no other command runs between its `Hold` and its `Release`.
 ///
 /// [`Connecting`](DeviceConnection::Connecting) is optional: a driver can go from
 /// [`Disconnected`](DeviceConnection::Disconnected) to
