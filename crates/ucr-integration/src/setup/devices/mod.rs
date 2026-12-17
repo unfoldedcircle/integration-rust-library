@@ -306,6 +306,25 @@ pub trait DeviceSetup: Send + Sync + 'static {
         async { Err(SetupError::not_supported()) }
     }
 
+    /// Checks the devices of a backup before they replace the configured devices, for what the
+    /// library cannot know: a credential that does not load, or a value outside the range the
+    /// driver accepts. Called after the library's own checks (a list of devices, ids not empty
+    /// and given once) and only if the backup differs from the configured devices.
+    ///
+    /// An error of the kind [`InvalidInput`](super::SetupErrorKind::InvalidInput) shows the
+    /// restore page again with the message and the pasted text, and nothing is replaced. Name
+    /// the device and the problem, never a value: a backup can hold credentials. Any other
+    /// error ends the setup. Default: every backup is accepted.
+    ///
+    /// The call is dropped when the setup is aborted.
+    fn check_restore(
+        &self,
+        devices: &[Self::Device],
+    ) -> impl Future<Output = Result<(), SetupError>> + Send {
+        let _ = devices;
+        async { Ok(()) }
+    }
+
     /// The device to store in place of a stored device with its id: after the settings pages
     /// of a configured device, an own [`action`](Self::action), or the pairing of a device
     /// that is configured already, as in a reset.
