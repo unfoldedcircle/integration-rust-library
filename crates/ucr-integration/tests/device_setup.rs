@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 use tracing_subscriber::fmt::MakeWriter;
+use ucr_integration::Text;
 use ucr_integration::config::{
     ConfigStore, DeviceChange, DeviceChanges, DeviceConfig, DeviceStore,
 };
@@ -102,6 +103,8 @@ struct TvSetup {
     own_address: bool,
     /// The own actions of the menu.
     actions: Vec<MenuAction>,
+    /// The ids of the TVs that need to be paired again.
+    unpaired: Vec<String>,
 }
 
 impl Default for TvSetup {
@@ -119,6 +122,7 @@ impl Default for TvSetup {
                 MenuAction::for_device("repair", "Pair again"),
                 MenuAction::new("info", "Information"),
             ],
+            unpaired: Vec::new(),
         }
     }
 }
@@ -339,6 +343,12 @@ impl DeviceSetup for TvSetup {
             }
             _ => Err(SetupError::not_supported()),
         }
+    }
+
+    fn attention(&self, tv: &Tv) -> Option<Text> {
+        self.unpaired
+            .contains(&tv.id)
+            .then(|| Text::en("Pair again").with("de", "Erneut koppeln"))
     }
 
     fn merge(&self, before: Option<&Tv>, stored: &Tv, edited: Tv) -> Tv {
@@ -1268,6 +1278,44 @@ async fn a_device_changed_to_another_id_takes_the_place_of_the_chosen_one() {
     assert_eq!(setup.change().await, DeviceChange::Removed(tv("2")));
     assert_eq!(setup.change().await, DeviceChange::Added(seven.clone()));
     assert_eq!(setup.devices.all(), [tv("1"), seven, tv("3")]);
+}
+
+/// The items of the dropdown of the next page, with their labels, and its value.
+async fn dropdown(remote: &mut RemoteSimulator) -> (Value, Value) {
+    let event = setup_event(remote).await;
+    let dropdown = &event["require_user_action"]["input"]["settings"][0]["field"]["dropdown"];
+    let items = dropdown["items"].as_array().unwrap();
+    let labels = items.iter().map(|item| json!([item["id"], item["label"]]));
+    (labels.collect(), dropdown["value"].clone())
+}
+
+#[tokio::test]
+async fn a_device_that_needs_attention_is_marked() {
+    let tvs = TvSetup {
+        unpaired: vec!["2".into()],
+        ..TvSetup::default()
+    };
+    let mut setup = setup_with_flow(&[tv("1"), tv("2")], tvs, |flow| flow).await;
+    let mut remote = setup.remote().await;
+    let marked = json!([
+        ["1", { "en": "TV 1 (1)" }],
+        ["2", { "en": "! TV 2 (2): Pair again", "de": "! TV 2 (2): Erneut koppeln" }],
+    ]);
+
+    // An own action for a device: the marked TV shows its reason and is preselected.
+    start(&mut remote, true).await;
+    assert_eq!(page(&mut remote).await.0, "Configuration mode");
+    answer(&mut remote, json!({ "uc.action": "repair" })).await;
+    assert_eq!(dropdown(&mut remote).await, (marked.clone(), json!("2")));
+    abort(&mut remote).await;
+
+    // Configuring or removing: marked, but the first TV stays selected.
+    start(&mut remote, true).await;
+    assert_eq!(page(&mut remote).await.0, "Configuration mode");
+    answer(&mut remote, json!({ "uc.action": "remove" })).await;
+    assert_eq!(dropdown(&mut remote).await, (marked, json!("1")));
+    abort(&mut remote).await;
+    setup.no_change().await;
 }
 
 #[tokio::test]

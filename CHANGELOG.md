@@ -11,6 +11,9 @@ _Changes in the next release_
 
 ### Added
 
+- `DeviceSetup::attention(&self, device)`: a reason why a configured device needs the user, such as a TV that has to
+  be paired again. The device page of the standard setup flow lists the device as `! <name> (<id>): <reason>` and
+  preselects the first marked device for an own action for a device (#166).
 - `logging::Filter`: log levels in the syntax of `RUST_LOG`, such as `info,my_driver=debug`. `LogHandle::set_filter`
   sets one while the driver runs, `override_filter` keeps it as an override in `log_level.json`, and
   `overridden_filter` returns it. A filter is laid over `RUST_LOG` by target: it replaces the default level if it has
