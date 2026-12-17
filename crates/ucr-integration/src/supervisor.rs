@@ -82,6 +82,9 @@
 //!
 //! After [`ConnectError::Unauthorized`] the supervisor does not try again by itself, only at
 //! such a wake or `retry`.
+//!
+//! A driver that runs its own connection state machine can read these numbers and the
+//! formula in [`RetryPolicy`].
 
 use std::collections::hash_map::RandomState;
 use std::future::Future;
@@ -125,13 +128,97 @@ pub enum ConnectError {
     Unauthorized(String),
 }
 
+/// When a connection is tried again: the policy of the [`Supervisor`], to read.
+///
+/// For a driver that runs its own connection state machine on the lifecycle of a device
+/// ([`wanted`](crate::DeviceHandle::wanted), [`woken`](Link::woken),
+/// [`set_connection`](crate::DeviceHandle::set_connection)) without a supervisor, so that its
+/// devices try again as the supervisor's do, also when the library changes its numbers.
+/// [`Default`] is the policy of [`Supervisor::new`]. No I/O.
+///
+/// ```
+/// use std::time::Duration;
+/// use ucr_integration::supervisor::RetryPolicy;
+///
+/// let policy = RetryPolicy::default();
+/// // After the first failed attempt: half a second, shortened by up to a fifth.
+/// assert_eq!(policy.delay(1, 0.0), Duration::from_millis(500));
+/// assert!(policy.delay(1, 0.99) >= Duration::from_millis(400));
+/// // A connection that was up for 30 seconds is made again at once when it ends.
+/// assert!(policy.is_stable(Duration::from_secs(30)));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RetryPolicy {
+    initial: Duration,
+    max: Duration,
+    min_gap: Duration,
+    stable_after: Duration,
+    jitter: f64,
+}
+
+impl Default for RetryPolicy {
+    fn default() -> Self {
+        Self {
+            initial: INITIAL_DELAY,
+            max: MAX_DELAY,
+            min_gap: MIN_GAP,
+            stable_after: STABLE_AFTER,
+            jitter: JITTER,
+        }
+    }
+}
+
+impl RetryPolicy {
+    /// The delay before the second attempt: half a second.
+    pub fn initial(&self) -> Duration {
+        self.initial
+    }
+
+    /// The longest delay between attempts: 30 seconds.
+    pub fn max(&self) -> Duration {
+        self.max
+    }
+
+    /// The least time between the end of an attempt and the start of the next one, also after
+    /// a stable connection, a wake or a retry: 50 milliseconds.
+    pub fn min_gap(&self) -> Duration {
+        self.min_gap
+    }
+
+    /// How long a connection has to be up to count as stable: 30 seconds. After a stable
+    /// connection the next attempt is made at once and the delays start over.
+    pub fn stable_after(&self) -> Duration {
+        self.stable_after
+    }
+
+    /// The largest part by which a delay is shortened at random: a fifth, 0.2.
+    pub fn jitter(&self) -> f64 {
+        self.jitter
+    }
+
+    /// The delay before the next attempt, after `failed` attempts in a row that did not lead
+    /// to a stable connection: the initial delay, doubled per further attempt, at most the
+    /// maximum, shortened by `sample` times the jitter. `sample` is a random number in
+    /// `0.0..1.0`, given by the caller so that the result can be tested; values outside are
+    /// taken as the nearest end. The supervisor counts the delay from the start of an attempt
+    /// that never connected, and from the end of a connection that was up.
+    pub fn delay(&self, failed: u32, sample: f64) -> Duration {
+        let doubled = 2_f64.powi(failed.saturating_sub(1).min(32).cast_signed());
+        let delay = (self.initial.as_secs_f64() * doubled).min(self.max.as_secs_f64());
+        Duration::from_secs_f64(delay * (1.0 - sample.clamp(0.0, 1.0) * self.jitter))
+    }
+
+    /// Whether a connection that was up for `uptime` counts as stable.
+    pub fn is_stable(&self, uptime: Duration) -> bool {
+        uptime >= self.stable_after
+    }
+}
+
 /// Keeps a device connected while a Remote uses it. See the [module](self).
 #[derive(Debug)]
 pub struct Supervisor {
     device: DeviceHandle,
-    initial_delay: Duration,
-    max_delay: Duration,
-    stable_after: Duration,
+    policy: RetryPolicy,
     release_grace: Duration,
 }
 
@@ -140,9 +227,7 @@ impl Supervisor {
     pub fn new(device: &DeviceHandle) -> Self {
         Self {
             device: device.clone(),
-            initial_delay: INITIAL_DELAY,
-            max_delay: MAX_DELAY,
-            stable_after: STABLE_AFTER,
+            policy: RetryPolicy::default(),
             release_grace: RELEASE_GRACE,
         }
     }
@@ -151,8 +236,8 @@ impl Supervisor {
     /// default is half a second and 30 seconds. A delay counts from the start of the attempt
     /// that failed. Delays below 50 milliseconds are taken as 50 milliseconds.
     pub fn backoff(mut self, initial: Duration, max: Duration) -> Self {
-        self.initial_delay = initial.max(MIN_GAP);
-        self.max_delay = max.max(self.initial_delay);
+        self.policy.initial = initial.max(self.policy.min_gap);
+        self.policy.max = max.max(self.policy.initial);
         self
     }
 
@@ -161,7 +246,7 @@ impl Supervisor {
     /// from being tried without a pause. After a stable connection, the next attempt still
     /// waits at least 50 milliseconds.
     pub fn stable_after(mut self, uptime: Duration) -> Self {
-        self.stable_after = uptime;
+        self.policy.stable_after = uptime;
         self
     }
 
@@ -289,18 +374,18 @@ impl Supervisor {
             // that took long has waited already. After a connection, from its end.
             let ended = Instant::now();
             let since = if up.get().is_some() { ended } else { started };
-            let stable = up.get().is_some_and(|up| up.elapsed() >= self.stable_after);
+            let stable = up
+                .get()
+                .is_some_and(|up| self.policy.is_stable(up.elapsed()));
             failed = if stable { 0 } else { failed + 1 };
             let delay = match (unauthorized, failed) {
                 (true, _) => None,
                 (false, 0) => {
                     // Never in a tight loop, also not after a stable connection.
-                    tokio::time::sleep_until(ended + MIN_GAP).await;
+                    tokio::time::sleep_until(ended + self.policy.min_gap).await;
                     continue;
                 }
-                (false, failed) => {
-                    Some(delay(failed, self.initial_delay, self.max_delay, jitter()))
-                }
+                (false, failed) => Some(self.policy.delay(failed, jitter())),
             };
             settled = DeviceConnection::Unreachable;
             if self.device.set_connection(settled).await.is_err() {
@@ -321,7 +406,7 @@ impl Supervisor {
                 },
             }
             // Never in a tight loop, also not after a wake or a retry.
-            tokio::time::sleep_until(ended + MIN_GAP).await;
+            tokio::time::sleep_until(ended + self.policy.min_gap).await;
         }
         debug!(device = id, "the supervisor of the device ended");
     }
@@ -334,15 +419,6 @@ impl Drop for Attempt {
     fn drop(&mut self) {
         self.0.abort();
     }
-}
-
-/// The delay before the attempt that follows `failed` attempts in a row: the initial delay,
-/// doubled per further attempt, at most the maximum, shortened by up to a fifth. `jitter` is
-/// in `0.0..=1.0`.
-fn delay(failed: u32, initial: Duration, max: Duration, jitter: f64) -> Duration {
-    let doubled = 2_f64.powi(failed.saturating_sub(1).min(32).cast_signed());
-    let delay = (initial.as_secs_f64() * doubled).min(max.as_secs_f64());
-    Duration::from_secs_f64(delay * (1.0 - jitter.clamp(0.0, 1.0) * JITTER))
 }
 
 /// A random number in `0.0..1.0`. The standard library seeds each `RandomState` anew.
@@ -442,24 +518,35 @@ impl Link {
 mod tests {
     use super::*;
 
-    const INITIAL: Duration = Duration::from_millis(500);
-    const MAX: Duration = Duration::from_secs(30);
+    #[test]
+    fn the_policy_has_the_numbers_of_the_supervisor() {
+        let policy = RetryPolicy::default();
+        assert_eq!(policy.initial(), Duration::from_millis(500));
+        assert_eq!(policy.max(), Duration::from_secs(30));
+        assert_eq!(policy.min_gap(), Duration::from_millis(50));
+        assert_eq!(policy.stable_after(), Duration::from_secs(30));
+        assert!((policy.jitter() - 0.2).abs() < f64::EPSILON);
+        assert!(!policy.is_stable(Duration::from_millis(29_999)));
+        assert!(policy.is_stable(Duration::from_secs(30)));
+    }
 
     #[test]
     fn the_delay_doubles_up_to_the_maximum() {
+        let policy = RetryPolicy::default();
         let delays: Vec<_> = (1..=8)
-            .map(|failed| delay(failed, INITIAL, MAX, 0.0).as_millis())
+            .map(|failed| policy.delay(failed, 0.0).as_millis())
             .collect();
         assert_eq!(delays, [500, 1000, 2000, 4000, 8000, 16000, 30000, 30000]);
-        assert_eq!(delay(u32::MAX, INITIAL, MAX, 0.0), MAX);
+        assert_eq!(policy.delay(u32::MAX, 0.0), policy.max());
     }
 
     #[test]
     fn the_delay_is_shortened_by_up_to_a_fifth() {
-        assert_eq!(delay(1, INITIAL, MAX, 0.5), Duration::from_millis(450));
-        assert_eq!(delay(1, INITIAL, MAX, 1.0), Duration::from_millis(400));
-        assert_eq!(delay(1, INITIAL, MAX, 7.0), Duration::from_millis(400));
-        assert_eq!(delay(9, INITIAL, MAX, 1.0), Duration::from_secs(24));
+        let policy = RetryPolicy::default();
+        assert_eq!(policy.delay(1, 0.5), Duration::from_millis(450));
+        assert_eq!(policy.delay(1, 1.0), Duration::from_millis(400));
+        assert_eq!(policy.delay(1, 7.0), Duration::from_millis(400));
+        assert_eq!(policy.delay(9, 1.0), Duration::from_secs(24));
     }
 
     #[test]

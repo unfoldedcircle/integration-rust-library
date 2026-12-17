@@ -263,6 +263,23 @@ the attempt after it at once, if one is needed. Dropping the handle doesn't end 
 The supervisor ends when the device is removed or the driver stops. A connect function that panics counts as a failed
 attempt. This needs unwinding: with `panic = "abort"` in the driver's profile, the driver ends instead.
 
+### Retrying without a supervisor
+
+A driver that runs its own connection state machine on `wanted`, `Link::woken` and `set_connection`, for several
+connections of one device for example, can retry as the supervisor does with `supervisor::RetryPolicy`. Its `default()`
+is the policy of `Supervisor::new`, to read: `initial()`, `max()`, `min_gap()`, `stable_after()` and `jitter()`.
+`delay(failed, sample)` is the delay after `failed` attempts in a row, with `sample` a random number in `0.0..1.0` that
+picks the jitter, and `is_stable(uptime)` tells whether a connection counts as stable. No I/O: the driver keeps the
+count and the timers, and its devices follow the library when it changes its numbers.
+
+```rust
+use ucr_integration::supervisor::RetryPolicy;
+
+let policy = RetryPolicy::default();
+failed = if policy.is_stable(uptime) { 0 } else { failed + 1 };
+let wait = if failed == 0 { policy.min_gap() } else { policy.delay(failed, random_fraction()) };
+```
+
 ### The connection and the commands
 
 The command handler needs the connection that the connect function made. The example `ws_device` shares it in an
