@@ -11,6 +11,11 @@ _Changes in the next release_
 
 ### Added
 
+- Artwork downloads ask well-known media servers for the image at the size the library needs: built-in size rules for
+  Plex transcode URLs, Jellyfin and Emby image URLs, the size suffix of Google's image servers and YouTube `sddefault`
+  thumbnails, on by default. A driver adds its own with `ArtworkConfig::size_rule` (a `SizeRule` or a closure) and turns
+  the built-in ones off with `builtin_size_rules(false)`. The original URL is the fallback, and the image keeps its name
+  (#180).
 - Press-and-hold for the remote entity: `Remote::entity(..).with_press_and_hold()` (feature `stop_send`) gets a held
   button as one `RemoteCommand::Hold` and one `RemoteCommand::Release { reason: ReleaseReason }`, and a `stop_send`
   while nothing is held as `RemoteCommand::Stop`. The library answers the repeated requests of a held button, and ends

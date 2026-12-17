@@ -34,6 +34,8 @@ mod delivery;
 mod download;
 mod image;
 mod player;
+#[cfg(feature = "artwork-download")]
+mod size;
 mod source;
 
 use std::collections::{HashMap, HashSet};
@@ -48,6 +50,8 @@ use futures_util::future::{BoxFuture, Shared};
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
+#[cfg(feature = "artwork-download")]
+use tracing::debug;
 use tracing::warn;
 
 use self::cache::Cache;
@@ -59,6 +63,8 @@ pub(crate) use self::delivery::{
 pub use self::download::ImageRequest;
 pub use self::image::{ArtworkError, Image, ImageFormat, ImageSize, PreferredSizes};
 pub use self::player::PlayerArtwork;
+#[cfg(feature = "artwork-download")]
+pub use self::size::{SizeRule, Url};
 use self::source::Origin;
 pub(crate) use self::source::redacted;
 pub use self::source::{ArtworkSource, absolute_url};
@@ -107,6 +113,8 @@ pub struct ArtworkConfig {
     all_sizes: bool,
     cache_dir: Option<PathBuf>,
     cache_size_mb: Option<u32>,
+    #[cfg(feature = "artwork-download")]
+    size_rules: size::SizeRules,
 }
 
 impl ArtworkConfig {
@@ -158,6 +166,26 @@ impl ArtworkConfig {
         self
     }
 
+    /// Adds a rule that asks a server for an image at the size the library needs. The rules of
+    /// the driver run before the built-in ones, in the order they were added. See
+    /// [`SizeRule`]. Needs the feature `artwork-download`.
+    #[cfg(feature = "artwork-download")]
+    #[must_use]
+    pub fn size_rule(mut self, rule: impl SizeRule) -> Self {
+        self.size_rules.driver.push(Arc::new(rule));
+        self
+    }
+
+    /// Sets whether the built-in size rules apply: Plex, Jellyfin and Emby, Google's image
+    /// servers and YouTube thumbnails. On by default. See [`SizeRule`]. Needs the feature
+    /// `artwork-download`.
+    #[cfg(feature = "artwork-download")]
+    #[must_use]
+    pub fn builtin_size_rules(mut self, on: bool) -> Self {
+        self.size_rules.builtin = on;
+        self
+    }
+
     /// The settings with those of the environment, which rank above the code, and the base of
     /// the URLs if one is set.
     pub(crate) fn resolve(
@@ -188,6 +216,8 @@ impl ArtworkConfig {
             all_sizes: self.all_sizes,
             dir: Some(dir),
             limit: u64::from(megabytes) * 1_000_000,
+            #[cfg(feature = "artwork-download")]
+            size_rules: self.size_rules,
         };
         Ok((settings, base))
     }
@@ -201,6 +231,8 @@ pub(crate) struct Settings {
     dir: Option<PathBuf>,
     /// Bytes.
     limit: u64,
+    #[cfg(feature = "artwork-download")]
+    size_rules: size::SizeRules,
 }
 
 /// Loads, scales and caches the artwork of a driver. Get it from
@@ -235,6 +267,8 @@ struct Inner {
     warned_deferred: AtomicBool,
     #[cfg(feature = "artwork-download")]
     downloader: download::Downloader,
+    #[cfg(feature = "artwork-download")]
+    size_rules: size::SizeRules,
 }
 
 #[derive(Default)]
@@ -289,6 +323,20 @@ pub(crate) enum Served {
     Busy,
 }
 
+/// Whether the original URL is loaded after the request at the size failed with `error`: not if
+/// the server did not answer, nor if nothing is known about it.
+#[cfg(feature = "artwork-download")]
+fn falls_back(error: &ArtworkError) -> bool {
+    !matches!(error, ArtworkError::Timeout | ArtworkError::Busy)
+}
+
+/// The image in the normal size.
+async fn fit(bytes: Bytes) -> Result<Image, ArtworkError> {
+    Image::from_bytes(bytes)?
+        .fit(Size::Normal.dimensions())
+        .await
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     // The data stays consistent: no code that changes it can panic.
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -316,6 +364,8 @@ impl ArtworkStore {
             warned_deferred: AtomicBool::new(false),
             #[cfg(feature = "artwork-download")]
             downloader: download::Downloader::new(),
+            #[cfg(feature = "artwork-download")]
+            size_rules: settings.size_rules,
         };
         Self {
             inner: Arc::new(inner),
@@ -331,6 +381,8 @@ impl ArtworkStore {
             all_sizes: false,
             dir: None,
             limit: 0,
+            #[cfg(feature = "artwork-download")]
+            size_rules: size::SizeRules::default(),
         };
         Self::new(settings, CancellationToken::new())
     }
@@ -340,8 +392,10 @@ impl ArtworkStore {
     /// used. Several loads of the same source at a time load it once, and a source that failed
     /// is not loaded again for a minute: the same error is returned.
     ///
-    /// A download ends after 10 seconds, or at 8 MiB. An image that does not fit in the cache
-    /// is not kept and is sent as base64, with a warning.
+    /// A download ends after 10 seconds, or at 8 MiB. With the feature `artwork-download`, a URL
+    /// that a `SizeRule` knows is first requested at the preferred size, and at its original
+    /// URL if that fails. An image that does not fit in the cache is not kept and is sent as
+    /// base64, with a warning.
     ///
     /// # Errors
     ///
@@ -382,8 +436,8 @@ impl ArtworkStore {
         PlayerArtwork::new(self.clone(), player.clone())
     }
 
-    /// Downloads an image without scaling or caching it, within the limits of a download.
-    /// Needs the feature `artwork-download`.
+    /// Downloads an image without scaling or caching it, within the limits of a download, from
+    /// its URL as it is: no [`SizeRule`] applies. Needs the feature `artwork-download`.
     ///
     /// # Errors
     ///
@@ -707,14 +761,37 @@ impl Inner {
     async fn fetch_and_fit(&self, origin: Origin) -> Result<Image, ArtworkError> {
         let bytes = match origin {
             #[cfg(feature = "artwork-download")]
-            Origin::Request(request) => self.downloader.get(&request).await?,
+            Origin::Request(request) => return self.download_and_fit(&request).await,
             Origin::Static(bytes) => Bytes::from_static(bytes),
             Origin::Bytes(bytes) => bytes,
             Origin::Dropped => return Err(not_cached()),
         };
-        Image::from_bytes(bytes)?
-            .fit(Size::Normal.dimensions())
-            .await
+        fit(bytes).await
+    }
+
+    /// Downloads the image at the size the library needs if a size rule knows how, else, or if
+    /// that fails, at its URL.
+    #[cfg(feature = "artwork-download")]
+    async fn download_and_fit(&self, request: &ImageRequest) -> Result<Image, ArtworkError> {
+        if let Some(url) = self
+            .size_rules
+            .rewrite(request.url(), Size::Normal.dimensions())
+        {
+            let original = redacted(request.url());
+            debug!(url = %original, sized = %redacted(url.as_str()), "requesting the image at its size");
+            let sized = match self.downloader.get(&request.at(&url)).await {
+                Ok(bytes) => fit(bytes).await,
+                Err(error) => Err(error),
+            };
+            match sized {
+                Ok(image) => return Ok(image),
+                Err(error) if !falls_back(&error) => return Err(error),
+                Err(error) => {
+                    debug!(url = %original, %error, "the image at its size failed: loading the original");
+                }
+            }
+        }
+        fit(self.downloader.get(request).await?).await
     }
 
     /// Writes a loaded image to the cache, unless its load was cancelled.
@@ -817,6 +894,8 @@ mod tests {
             all_sizes: false,
             dir: dir.map(|dir| dir.0.clone()),
             limit,
+            #[cfg(feature = "artwork-download")]
+            size_rules: size::SizeRules::default(),
         }
     }
 
@@ -1323,6 +1402,125 @@ mod tests {
             let icon = image.fit(ImageSize::new(100, 100)).await.unwrap();
             assert_eq!(icon.size(), ImageSize::new(100, 67));
             assert!(icon.to_data_uri().starts_with("data:image/png;base64,"));
+        }
+    }
+
+    /// Size rules: the image is requested at its size, the original is the fallback.
+    #[cfg(feature = "artwork-download")]
+    mod sized {
+        use std::sync::Arc;
+
+        use super::super::download::tests::{Received, Reply, Server, provider};
+        use super::super::size::{SizeRule, SizeRules, Url};
+        use super::*;
+
+        const TRANSCODE: &str = "/photo/:/transcode?width=1000&height=1000&url=%2Fa";
+        const SIZED: &str = "/photo/:/transcode?width=480&height=480&url=%2Fa";
+
+        fn store_with(dir: &TestDir, size_rules: SizeRules) -> ArtworkStore {
+            let mut settings = settings(Some(dir), ArtworkDelivery::Automatic, 100_000_000);
+            settings.size_rules = size_rules;
+            ArtworkStore::new(settings, CancellationToken::new())
+        }
+
+        #[tokio::test]
+        async fn the_image_is_requested_at_its_size_and_named_by_its_url() {
+            provider();
+            let server = Server::start(|_| Reply::Image(jpeg(480, 480))).await;
+            let url = format!("{}{TRANSCODE}", server.url);
+            let dir = TestDir::new();
+            let store = store(&dir);
+            let artwork = store.load(url.as_str()).await.unwrap();
+            assert_eq!(server.paths(), [SIZED]);
+            assert_eq!(store.cached(&url).await, Some(artwork));
+        }
+
+        #[tokio::test]
+        async fn the_original_is_the_fallback() {
+            provider();
+            let server = Server::start(|path| match path {
+                SIZED => Reply::Status(404),
+                _ => Reply::Image(jpeg(100, 100)),
+            })
+            .await;
+            let url = format!("{}{TRANSCODE}", server.url);
+            let dir = TestDir::new();
+            let store = store(&dir);
+            let artwork = store.load(url.as_str()).await.unwrap();
+            assert_eq!(server.paths(), [SIZED, TRANSCODE]);
+            assert_eq!(store.cached(&url).await, Some(artwork));
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn a_server_that_does_not_answer_is_not_asked_again() {
+            provider();
+            let server = Server::start(|_| Reply::Silent).await;
+            let url = format!("{}{TRANSCODE}", server.url);
+            let store = ArtworkStore::detached();
+            assert_eq!(store.load(url.as_str()).await, Err(ArtworkError::Timeout));
+        }
+
+        #[test]
+        fn the_original_is_loaded_unless_the_server_did_not_answer() {
+            for error in [ArtworkError::Timeout, ArtworkError::Busy] {
+                assert!(!falls_back(&error), "{error}");
+            }
+            for error in [
+                ArtworkError::Status(404),
+                ArtworkError::TooLarge,
+                ArtworkError::InvalidUrl,
+                ArtworkError::Download("refused".into()),
+                ArtworkError::Decode("not an image".into()),
+            ] {
+                assert!(falls_back(&error), "{error}");
+            }
+        }
+
+        #[tokio::test]
+        async fn headers_go_only_to_the_origin_of_the_url() {
+            provider();
+            let other = Server::start(|_| Reply::Image(jpeg(10, 10))).await;
+            let server = Server::start(|_| Reply::Image(jpeg(10, 10))).await;
+            let elsewhere = Url::parse(&format!("{}/small.jpg", other.url)).unwrap();
+            let same = Url::parse(&format!("{}/small.jpg", server.url)).unwrap();
+            let token = |received: &Received| {
+                let mut headers = received.headers.iter();
+                headers.any(|(name, value)| name == "x-token" && value == "secret")
+            };
+            for (to, with_token) in [(elsewhere, false), (same, true)] {
+                let target = to.clone();
+                let rule = move |_: &Url, _: ImageSize| Some(target.clone());
+                let rules = SizeRules {
+                    driver: vec![Arc::new(rule) as Arc<dyn SizeRule>],
+                    builtin: true,
+                };
+                let dir = TestDir::new();
+                let request = ImageRequest::new(format!("{}/cover.jpg", server.url))
+                    .header("X-Token", "secret");
+                store_with(&dir, rules).load(request).await.unwrap();
+                let received = if with_token { &server } else { &other };
+                let last = received.received.lock().unwrap().last().cloned().unwrap();
+                assert_eq!(last.path, "/small.jpg");
+                assert_eq!(token(&last), with_token, "{to}");
+            }
+            assert!(!server.paths().contains(&"/cover.jpg".to_owned()));
+        }
+
+        #[tokio::test]
+        async fn the_built_in_rules_can_be_turned_off() {
+            provider();
+            let server = Server::start(|_| Reply::Image(jpeg(10, 10))).await;
+            let dir = TestDir::new();
+            let rules = SizeRules {
+                driver: Vec::new(),
+                builtin: false,
+            };
+            let store = store_with(&dir, rules);
+            store
+                .load(format!("{}{TRANSCODE}", server.url))
+                .await
+                .unwrap();
+            assert_eq!(server.paths(), [TRANSCODE]);
         }
     }
 }
