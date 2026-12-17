@@ -11,6 +11,9 @@ _Changes in the next release_
 
 ### Added
 
+- `supervisor::RetryPolicy`: the retry policy of the `Supervisor`, to read, for a driver that runs its own connection
+  state machine: `default()` with the supervisor's numbers (`initial`, `max`, `min_gap`, `stable_after`, `jitter`),
+  `delay(failed, sample)` and `is_stable(uptime)`, without I/O. The `Supervisor` uses it itself (#169).
 - `DeviceSetup::check_restore(&self, devices)`: the driver checks the devices of a backup before a restore of the
   standard setup flow replaces the configured devices, such as a credential that does not load. A refused backup
   shows the restore page again with the driver's message and changes nothing (#167).
