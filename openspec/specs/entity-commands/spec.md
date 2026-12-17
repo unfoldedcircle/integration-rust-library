@@ -135,3 +135,11 @@ The library SHALL return the definition of an entity as a Remote receives it in
 #### Scenario: The features of a switch
 - **WHEN** a switch is defined with the feature toggle
 - **THEN** its definition has the type `switch` and the features `["toggle"]`
+
+### Requirement: A typed command names its command id
+Each typed command SHALL return the command id of the Integration API that it is read from; a
+simple command SHALL return its name.
+
+#### Scenario: The name of a media player command
+- **WHEN** a handler gets the command `play_pause` of a media player
+- **THEN** the name of the typed command is `play_pause`
