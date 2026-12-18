@@ -98,7 +98,7 @@ force.
 ## Tooling
 
 **Reading needs nothing** — it is all Markdown. **Authoring** needs Node 22.20+ and the OpenSpec
-CLI (`npx @fission-ai/openspec@2.3.0`). OpenSpec works with many AI coding tools — Claude Code,
+CLI (`npx @fission-ai/openspec@2.4.1`). OpenSpec works with many AI coding tools — Claude Code,
 Cursor, GitHub Copilot, Codex, Gemini CLI and others — and without any:
 `openspec init --tools <tool> --scope project` installs the skills for the tool you use
 (`openspec init --help` lists them): `/openspec-propose`, `/openspec-apply-change`,
